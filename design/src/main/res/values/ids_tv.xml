@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <item name="tag_tv_focus_active" type="id" />
+    <item name="tag_tv_orig_foreground" type="id" />
+    <item name="tag_tv_orig_translation_z" type="id" />
+    <item name="tag_tv_recycler_hooked" type="id" />
+</resources>

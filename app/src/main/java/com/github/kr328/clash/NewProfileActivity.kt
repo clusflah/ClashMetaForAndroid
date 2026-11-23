@@ -13,8 +13,10 @@ import com.github.kr328.clash.common.util.setUUID
 import com.github.kr328.clash.design.NewProfileDesign
 import com.github.kr328.clash.design.R
 import com.github.kr328.clash.design.model.ProfileProvider
+import com.github.kr328.clash.design.util.TvCompat
 import com.github.kr328.clash.design.util.showExceptionToast
 import com.github.kr328.clash.service.model.Profile
+import com.github.kr328.clash.util.RemoteInputController
 import com.github.kr328.clash.util.withProfile
 import io.github.g00fy2.quickie.QRResult
 import io.github.g00fy2.quickie.QRResult.QRError
@@ -60,9 +62,8 @@ class NewProfileActivity : BaseActivity<NewProfileDesign>() {
                                     is ProfileProvider.Url ->
                                         create(Profile.Type.Url, name)
 
-                                    is ProfileProvider.QR -> {
-                                        null
-                                    }
+                                    is ProfileProvider.QR,
+                                    is ProfileProvider.RemoteInput -> null
 
                                     is ProfileProvider.External -> {
                                         val data = p.get()
@@ -91,7 +92,23 @@ class NewProfileActivity : BaseActivity<NewProfileDesign>() {
                         }
 
                         is NewProfileDesign.Request.LaunchScanner -> {
-                            scanLauncher.launch(null)
+                            try {
+                                scanLauncher.launch(null)
+                            } catch (_: Exception) {
+                                val imported = RemoteInputController.showForProfiles(
+                                    activity = self,
+                                    autoCloseOnFirstSuccess = true
+                                )
+                                if (imported) finish()
+                            }
+                        }
+
+                        NewProfileDesign.Request.LaunchRemoteInput -> {
+                            val imported = RemoteInputController.showForProfiles(
+                                activity = self,
+                                autoCloseOnFirstSuccess = true
+                            )
+                            if (imported) finish()
                         }
                     }
                 }
@@ -160,11 +177,22 @@ class NewProfileActivity : BaseActivity<NewProfileDesign>() {
                 ProfileProvider.External(name.toString(), summary.toString(), icon, intent)
             }
 
-            listOf(
-                ProfileProvider.File(self),
-                ProfileProvider.Url(self),
-                ProfileProvider.QR(self)
-            ) + providers
+            val builtIn = if (TvCompat.isTelevision(self)) {
+                listOf(
+                    ProfileProvider.RemoteInput(self),
+                    ProfileProvider.Url(self),
+                    ProfileProvider.File(self),
+                )
+            } else {
+                listOf(
+                    ProfileProvider.File(self),
+                    ProfileProvider.Url(self),
+                    ProfileProvider.QR(self),
+                    ProfileProvider.RemoteInput(self),
+                )
+            }
+
+            builtIn + providers
         }
     }
 
@@ -196,5 +224,4 @@ class NewProfileActivity : BaseActivity<NewProfileDesign>() {
             )
         }
     }
-
 }

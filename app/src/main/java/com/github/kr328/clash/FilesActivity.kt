@@ -2,26 +2,33 @@
 
 package com.github.kr328.clash
 
-import android.Manifest
+import android.content.ActivityNotFoundException
 import android.content.Intent
-import android.content.pm.PackageManager
 import android.net.Uri
-import android.os.Build
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.core.content.ContextCompat
 import com.github.kr328.clash.common.util.grantPermissions
 import com.github.kr328.clash.common.util.ticker
 import com.github.kr328.clash.common.util.uuid
 import com.github.kr328.clash.design.FilesDesign
+import com.github.kr328.clash.design.R
+import com.github.kr328.clash.design.model.File
+import com.github.kr328.clash.design.util.TvCompat
+import com.github.kr328.clash.design.util.TvFocusController
 import com.github.kr328.clash.design.util.showExceptionToast
 import com.github.kr328.clash.remote.FilesClient
 import com.github.kr328.clash.service.model.Profile
+import com.github.kr328.clash.util.RemoteInputController
 import com.github.kr328.clash.util.fileName
 import com.github.kr328.clash.util.withProfile
+import com.google.android.material.dialog.MaterialAlertDialogBuilder
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.selects.select
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withContext
 import java.util.*
 import java.util.concurrent.TimeUnit
+import kotlin.coroutines.resume
 
 class FilesActivity : BaseActivity<FilesDesign>() {
     override suspend fun main() {
@@ -81,20 +88,8 @@ class FilesActivity : BaseActivity<FilesDesign>() {
                                 client.renameDocument(it.file.id, newName)
                             }
                             is FilesDesign.Request.ImportFile -> {
-                                val uri: Uri? = startActivityForResult(
-                                    ActivityResultContracts.GetContent(),
-                                    "*/*"
-                                )
-
-                                if (uri != null) {
-                                    if (it.file == null) {
-                                        val name = design.requestFileName(uri.fileName ?: "File")
-
-                                        client.importDocument(stack.last(), uri, name)
-                                    } else {
-                                        client.copyDocument(it.file!!.id, uri)
-                                    }
-                                }
+                                val parentDocId = stack.lastOrNull() ?: root
+                                handleFileImport(design, client, parentDocId, it.file)
                             }
                             is FilesDesign.Request.ExportFile -> {
                                 val uri: Uri? = startActivityForResult(
@@ -119,6 +114,69 @@ class FilesActivity : BaseActivity<FilesDesign>() {
                     }
                 }
             }
+        }
+    }
+
+    private suspend fun handleFileImport(
+        design: FilesDesign,
+        client: FilesClient,
+        parentDocId: String,
+        targetFile: File?,
+    ) {
+        val hasLocalPicker = packageManager.queryIntentActivities(
+            Intent(Intent.ACTION_GET_CONTENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*"),
+            0
+        ).isNotEmpty()
+
+        if (!hasLocalPicker) {
+            RemoteInputController.showForDocumentUpload(this, client, parentDocId, targetFile)
+            return
+        }
+
+        if (TvCompat.isTelevision(this)) {
+            val usePhone = chooseImportMethodOnTv() ?: return
+            if (usePhone) {
+                RemoteInputController.showForDocumentUpload(this, client, parentDocId, targetFile)
+                return
+            }
+        }
+
+        try {
+            val uri: Uri? = startActivityForResult(
+                ActivityResultContracts.GetContent(),
+                "*/*"
+            )
+            if (uri != null) {
+                if (targetFile == null) {
+                    val name = design.requestFileName(uri.fileName ?: "File")
+                    client.importDocument(parentDocId, uri, name)
+                } else {
+                    client.copyDocument(targetFile.id, uri)
+                }
+            }
+        } catch (_: ActivityNotFoundException) {
+            RemoteInputController.showForDocumentUpload(this, client, parentDocId, targetFile)
+        }
+    }
+
+    private suspend fun chooseImportMethodOnTv(): Boolean? = withContext(Dispatchers.Main) {
+        val items = arrayOf(
+            getString(R.string.tv_import_via_phone),
+            getString(R.string.tv_import_via_local_picker)
+        )
+        suspendCancellableCoroutine { cont ->
+            val dialog = MaterialAlertDialogBuilder(this@FilesActivity)
+                .setTitle(R.string.tv_choose_import_method)
+                .setItems(items) { d, which ->
+                    if (cont.isActive) cont.resume(which == 0)
+                    d.dismiss()
+                }
+                .setOnCancelListener {
+                    if (cont.isActive) cont.resume(null)
+                }
+                .show()
+            TvFocusController.enhanceShownDialog(dialog)
+            cont.invokeOnCancellation { dialog.dismiss() }
         }
     }
 

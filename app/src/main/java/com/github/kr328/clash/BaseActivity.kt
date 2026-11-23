@@ -4,6 +4,7 @@ import android.app.ActivityManager
 import android.content.res.Configuration
 import android.os.Build
 import android.os.Bundle
+import android.view.KeyEvent
 import android.view.View
 import androidx.activity.result.contract.ActivityResultContract
 import androidx.appcompat.app.AppCompatActivity
@@ -14,9 +15,11 @@ import com.github.kr328.clash.common.compat.isLightStatusBarsCompat
 import com.github.kr328.clash.common.compat.isSystemBarsTranslucentCompat
 import com.github.kr328.clash.core.bridge.ClashException
 import com.github.kr328.clash.design.Design
+import com.github.kr328.clash.design.R
 import com.github.kr328.clash.design.model.DarkMode
 import com.github.kr328.clash.design.store.UiStore
 import com.github.kr328.clash.design.ui.DayNight
+import com.github.kr328.clash.design.util.TvFocusController
 import com.github.kr328.clash.design.util.resolveThemedBoolean
 import com.github.kr328.clash.design.util.resolveThemedColor
 import com.github.kr328.clash.design.util.showExceptionToast
@@ -30,22 +33,23 @@ import java.util.*
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.coroutines.resume
 import kotlin.coroutines.suspendCoroutine
-import com.github.kr328.clash.design.R
 
 abstract class BaseActivity<D : Design<*>> : AppCompatActivity(),
     CoroutineScope by MainScope(),
     Broadcasts.Observer {
-    
+
     protected val uiStore by lazy { UiStore(this) }
     protected val events = Channel<Event>(Channel.UNLIMITED)
     protected var activityStarted: Boolean = false
     protected val clashRunning: Boolean
         get() = Remote.broadcasts.clashRunning
+    protected val tvFocusController by lazy { TvFocusController(this) }
     protected var design: D? = null
         set(value) {
             field = value
             if (value != null) {
                 setContentView(value.root)
+                tvFocusController.onContentDesignReady(value.root)
             } else {
                 setContentView(View(this))
             }
@@ -89,6 +93,7 @@ abstract class BaseActivity<D : Design<*>> : AppCompatActivity(),
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         applyDayNight()
+        tvFocusController.attachToActivity(this)
 
         // Apply excludeFromRecents setting to all app tasks.
         checkNotNull(getSystemService<ActivityManager>()).appTasks.forEach { task ->
@@ -99,6 +104,18 @@ abstract class BaseActivity<D : Design<*>> : AppCompatActivity(),
             main()
         }
     }
+
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (onTvKeyShortcut(event)) {
+            return true
+        }
+        if (tvFocusController.handleKeyEvent(this, event)) {
+            return true
+        }
+        return super.dispatchKeyEvent(event)
+    }
+
+    protected open fun onTvKeyShortcut(event: KeyEvent): Boolean = false
 
     override fun onStart() {
         super.onStart()
@@ -115,6 +132,7 @@ abstract class BaseActivity<D : Design<*>> : AppCompatActivity(),
     }
 
     override fun onDestroy() {
+        tvFocusController.detach()
         design?.cancel()
         cancel()
         super.onDestroy()
@@ -205,7 +223,7 @@ abstract class BaseActivity<D : Design<*>> : AppCompatActivity(),
 
         window.isAllowForceDarkCompat = false
         window.isSystemBarsTranslucentCompat = true
-        
+
         window.statusBarColor = resolveThemedColor(android.R.attr.statusBarColor)
         window.navigationBarColor = resolveThemedColor(android.R.attr.navigationBarColor)
 

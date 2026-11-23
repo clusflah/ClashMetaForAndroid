@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="remote_input">手機端輸入</string>
+    <string name="import_from_phone_summary">手機掃碼或區域網路網頁推送訂閱位址與 YAML 設定檔</string>
+    <string name="remote_input_properties_summary">透過手機瀏覽器掃碼填入訂閱位址、更新間隔或上傳設定檔</string>
+    <string name="remote_input_dialog_desc">請確保手機與電視連接同一區域網路/Wi-Fi，使用手機相機或瀏覽器掃碼（或直接開啟下方位址），即可傳送訂閱連結或上傳本機設定檔。</string>
+    <string name="remote_input_doc_upload_title">手機端上傳檔案</string>
+    <string name="remote_input_doc_upload_desc">請使用同一區域網路下的手機掃碼或開啟下方位址，直接上傳 YAML 設定或規則集檔案至電視。</string>
+    <string name="remote_input_waiting">等待手機掃碼連線…</string>
+    <string name="remote_input_connected">手機已連線，等待推送訂閱或設定檔…</string>
+    <string name="remote_input_processing">正在接收並驗證設定：%1$s…</string>
+    <string name="remote_input_success">已成功匯入設定：%1$s</string>
+    <string name="remote_input_filled">已從手機填入設定參數：%1$s</string>
+    <string name="remote_input_failed">匯入失敗：%1$s</string>
+    <string name="remote_input_no_lan_ip">未偵測到區域網路 IPv4 位址，請檢查 Wi-Fi 或網路線連線</string>
+    <string name="remote_input_refresh_ip">重新整理網路</string>
+    <string name="remote_input_server_error">無法啟動區域網路接收服務：%1$s</string>
+    <string name="tv_choose_import_method">選擇匯入方式</string>
+    <string name="tv_import_via_phone">手機端掃碼上傳檔案（推薦）</string>
+    <string name="tv_import_via_local_picker">從本機儲存空間選擇檔案</string>
+</resources>

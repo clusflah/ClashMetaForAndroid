@@ -1,18 +1,20 @@
 package com.github.kr328.clash
 
+import android.view.KeyEvent
 import com.github.kr328.clash.common.util.intent
 import com.github.kr328.clash.common.util.setUUID
 import com.github.kr328.clash.common.util.uuid
 import com.github.kr328.clash.design.PropertiesDesign
+import com.github.kr328.clash.design.R
 import com.github.kr328.clash.design.ui.ToastDuration
 import com.github.kr328.clash.design.util.showExceptionToast
 import com.github.kr328.clash.service.model.Profile
+import com.github.kr328.clash.util.RemoteInputController
 import com.github.kr328.clash.util.withProfile
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.selects.select
-import com.github.kr328.clash.design.R
 
 class PropertiesActivity : BaseActivity<PropertiesDesign>() {
     private var canceled: Boolean = false
@@ -63,10 +65,25 @@ class PropertiesActivity : BaseActivity<PropertiesDesign>() {
                         PropertiesDesign.Request.Commit -> {
                             design.verifyAndCommit()
                         }
+                        PropertiesDesign.Request.RemoteInput -> {
+                            RemoteInputController.showForProperties(
+                                activity = this@PropertiesActivity,
+                                design = design,
+                                onCommitRequested = { design.requestCommit() }
+                            )
+                        }
                     }
                 }
             }
         }
+    }
+
+    override fun onTvKeyShortcut(event: KeyEvent): Boolean {
+        if (event.action == KeyEvent.ACTION_DOWN && event.keyCode == KeyEvent.KEYCODE_MENU) {
+            design?.requestRemoteInput()
+            return true
+        }
+        return false
     }
 
     override fun onBackPressed() {

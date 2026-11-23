@@ -44,7 +44,7 @@
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:layout_centerVertical="true"
-                    android:layout_toStartOf="@id/add_view">
+                    android:layout_toStartOf="@id/remote_input_view">
 
                     <ImageView
                         android:id="@+id/update_view"
@@ -56,11 +56,30 @@
                         android:clickable="true"
                         android:contentDescription="@string/_new"
                         android:focusable="true"
+                        android:nextFocusRight="@id/remote_input_view"
                         android:onClick="@{() -> self.requestUpdateAll()}"
                         android:padding="@dimen/toolbar_image_action_padding"
                         android:src="@drawable/ic_baseline_sync"
                         android:visibility="gone" />
                 </FrameLayout>
+
+                <ImageView
+                    android:id="@+id/remote_input_view"
+                    android:layout_width="@dimen/item_tailing_component_size"
+                    android:layout_height="@dimen/item_tailing_component_size"
+                    android:layout_centerVertical="true"
+                    android:layout_gravity="end|center_vertical"
+                    android:layout_marginStart="@dimen/item_tailing_margin"
+                    android:layout_toStartOf="@id/add_view"
+                    android:background="?attr/selectableItemBackgroundBorderless"
+                    android:clickable="true"
+                    android:contentDescription="@string/remote_input"
+                    android:focusable="true"
+                    android:nextFocusLeft="@id/update_view"
+                    android:nextFocusRight="@id/add_view"
+                    android:onClick="@{() -> self.requestRemoteInput()}"
+                    android:padding="@dimen/toolbar_image_action_padding"
+                    android:src="@drawable/ic_baseline_phonelink" />
 
                 <ImageView
                     android:id="@+id/add_view"
@@ -74,6 +93,7 @@
                     android:clickable="true"
                     android:contentDescription="@string/_new"
                     android:focusable="true"
+                    android:nextFocusLeft="@id/remote_input_view"
                     android:onClick="@{() -> self.requestCreate()}"
                     android:padding="@dimen/toolbar_image_action_padding"
                     android:src="@drawable/ic_baseline_add" />

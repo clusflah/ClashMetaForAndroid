@@ -1,15 +1,14 @@
 package com.github.kr328.clash
 
-import android.content.BroadcastReceiver
-import android.content.Context
-import android.content.Intent
-import android.content.IntentFilter
+import android.view.KeyEvent
 import com.github.kr328.clash.common.util.intent
 import com.github.kr328.clash.common.util.setUUID
 import com.github.kr328.clash.common.util.ticker
 import com.github.kr328.clash.design.ProfilesDesign
+import com.github.kr328.clash.design.R
 import com.github.kr328.clash.design.ui.ToastDuration
 import com.github.kr328.clash.service.model.Profile
+import com.github.kr328.clash.util.RemoteInputController
 import com.github.kr328.clash.util.withProfile
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.isActive
@@ -18,7 +17,6 @@ import kotlinx.coroutines.selects.select
 import kotlinx.coroutines.withContext
 import java.util.*
 import java.util.concurrent.TimeUnit
-import com.github.kr328.clash.design.R
 
 class ProfilesActivity : BaseActivity<ProfilesDesign>() {
     override suspend fun main() {
@@ -42,6 +40,14 @@ class ProfilesActivity : BaseActivity<ProfilesDesign>() {
                     when (it) {
                         ProfilesDesign.Request.Create ->
                             startActivity(NewProfileActivity::class.intent)
+                        ProfilesDesign.Request.RemoteInput -> {
+                            RemoteInputController.showForProfiles(
+                                activity = this@ProfilesActivity,
+                                autoCloseOnFirstSuccess = false,
+                                onChanged = { design.fetch() }
+                            )
+                            design.fetch()
+                        }
                         ProfilesDesign.Request.UpdateAll ->
                             withProfile {
                                 try {
@@ -49,10 +55,9 @@ class ProfilesActivity : BaseActivity<ProfilesDesign>() {
                                         if (p.imported && p.type != Profile.Type.File)
                                             update(p.uuid)
                                     }
-                                }
-                                finally {
+                                } finally {
                                     withContext(Dispatchers.Main) {
-                                        design.finishUpdateAll();
+                                        design.finishUpdateAll()
                                     }
                                 }
                             }
@@ -88,6 +93,14 @@ class ProfilesActivity : BaseActivity<ProfilesDesign>() {
         }
     }
 
+    override fun onTvKeyShortcut(event: KeyEvent): Boolean {
+        if (event.action == KeyEvent.ACTION_DOWN && event.keyCode == KeyEvent.KEYCODE_MENU) {
+            design?.requestRemoteInput()
+            return true
+        }
+        return false
+    }
+
     private suspend fun ProfilesDesign.fetch() {
         withProfile {
             patchProfiles(queryAll())
@@ -95,10 +108,10 @@ class ProfilesActivity : BaseActivity<ProfilesDesign>() {
     }
 
     override fun onProfileUpdateCompleted(uuid: UUID?) {
-        if(uuid == null)
-            return;
+        if (uuid == null)
+            return
         launch {
-            var name: String? = null;
+            var name: String? = null
             withProfile {
                 name = queryByUUID(uuid)?.name
             }
@@ -108,18 +121,19 @@ class ProfilesActivity : BaseActivity<ProfilesDesign>() {
             )
         }
     }
+
     override fun onProfileUpdateFailed(uuid: UUID?, reason: String?) {
-        if(uuid == null)
-            return;
+        if (uuid == null)
+            return
         launch {
-            var name: String? = null;
+            var name: String? = null
             withProfile {
                 name = queryByUUID(uuid)?.name
             }
             design?.showToast(
                 getString(R.string.toast_profile_updated_failed, name, reason),
                 ToastDuration.Long
-            ){
+            ) {
                 setAction(R.string.edit) {
                     startActivity(PropertiesActivity::class.intent.setUUID(uuid))
                 }

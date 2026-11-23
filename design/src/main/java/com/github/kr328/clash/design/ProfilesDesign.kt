@@ -10,8 +10,8 @@ import android.view.animation.Animation
 import android.view.animation.AnimationUtils
 import com.github.kr328.clash.design.adapter.ProfileAdapter
 import com.github.kr328.clash.design.databinding.DesignProfilesBinding
-import com.github.kr328.clash.design.databinding.DialogProfilesMenuBinding
 import com.github.kr328.clash.design.databinding.DialogProfileQrCodeBinding
+import com.github.kr328.clash.design.databinding.DialogProfilesMenuBinding
 import com.github.kr328.clash.design.dialog.AppBottomSheetDialog
 import com.github.kr328.clash.design.ui.ToastDuration
 import com.github.kr328.clash.design.util.*
@@ -30,6 +30,7 @@ class ProfilesDesign(context: Context) : Design<ProfilesDesign.Request>(context)
     sealed class Request {
         object UpdateAll : Request()
         object Create : Request()
+        object RemoteInput : Request()
         data class Active(val profile: Profile) : Request()
         data class Update(val profile: Profile) : Request()
         data class Edit(val profile: Profile) : Request()
@@ -47,7 +48,7 @@ class ProfilesDesign(context: Context) : Design<ProfilesDesign.Request>(context)
         set(value) {
             adapter.states.allUpdating = value
         }
-    private val rotateAnimation : Animation = AnimationUtils.loadAnimation(context, R.anim.rotate_infinite)
+    private val rotateAnimation: Animation = AnimationUtils.loadAnimation(context, R.anim.rotate_infinite)
 
     override val root: View
         get() = binding.root
@@ -101,21 +102,26 @@ class ProfilesDesign(context: Context) : Design<ProfilesDesign.Request>(context)
 
         dialog.setContentView(binding.root)
         dialog.show()
+        TvFocusController.enhanceShownDialog(dialog)
     }
 
     fun requestUpdateAll() {
-        allUpdating = true;
+        allUpdating = true
         changeUpdateAllButtonStatus()
         requests.trySend(Request.UpdateAll)
     }
 
     fun finishUpdateAll() {
-        allUpdating = false;
+        allUpdating = false
         changeUpdateAllButtonStatus()
     }
 
     fun requestCreate() {
         requests.trySend(Request.Create)
+    }
+
+    fun requestRemoteInput() {
+        requests.trySend(Request.RemoteInput)
     }
 
     private fun requestActive(profile: Profile) {
@@ -185,6 +191,7 @@ class ProfilesDesign(context: Context) : Design<ProfilesDesign.Request>(context)
                     }
                     .show()
 
+                TvFocusController.enhanceShownDialog(dialog)
                 continuation.invokeOnCancellation { dialog.dismiss() }
             }
         }

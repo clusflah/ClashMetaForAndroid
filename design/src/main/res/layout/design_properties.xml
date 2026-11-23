@@ -56,6 +56,15 @@
                         android:textAppearance="@style/TextAppearance.MaterialComponents.Body2" />
                 </LinearLayout>
 
+                <com.github.kr328.clash.design.view.ActionLabel
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginVertical="@dimen/properties_element_margin_vertical"
+                    android:onClick="@{() -> self.requestRemoteInput()}"
+                    app:icon="@drawable/ic_baseline_phonelink"
+                    app:subtext="@string/remote_input_properties_summary"
+                    app:text="@string/remote_input" />
+
                 <com.github.kr328.clash.design.view.ActionTextField
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
@@ -95,7 +104,7 @@
                     app:enabled="@{profile.type != Type.File}"
                     app:icon="@drawable/ic_outline_update"
                     app:placeholder="@string/at_least_15_minutes"
-                    app:text="@{profile.interval == 0 ? @string/disabled : @string/format_minutes(profile.interval / 1000 / 60)}"
+                    app:text="@{profile.interval == 0 ? @string/disabled : @string/format_minutes(profile.interval)}"
                     app:title="@string/auto_update" />
 
                 <com.github.kr328.clash.design.view.ActionLabel
@@ -126,7 +135,24 @@
                     android:layout_height="wrap_content"
                     android:layout_alignParentStart="true"
                     android:layout_centerVertical="true"
-                    android:layout_toStartOf="@id/action_layout" />
+                    android:layout_toStartOf="@id/remote_input_bar_view" />
+
+                <ImageView
+                    android:id="@+id/remote_input_bar_view"
+                    android:layout_width="@dimen/item_tailing_component_size"
+                    android:layout_height="@dimen/item_tailing_component_size"
+                    android:layout_centerVertical="true"
+                    android:layout_marginStart="@dimen/item_tailing_margin"
+                    android:layout_toStartOf="@id/action_layout"
+                    android:background="?attr/selectableItemBackgroundBorderless"
+                    android:clickable="true"
+                    android:contentDescription="@string/remote_input"
+                    android:focusable="true"
+                    android:nextFocusRight="@id/save_view"
+                    android:onClick="@{() -> self.requestRemoteInput()}"
+                    android:padding="@dimen/toolbar_image_action_padding"
+                    android:src="@drawable/ic_baseline_phonelink"
+                    android:visibility="@{processing ? View.GONE : View.VISIBLE}" />
 
                 <FrameLayout
                     android:id="@+id/action_layout"
@@ -143,6 +169,7 @@
                         android:visibility="@{processing ? View.VISIBLE : View.GONE}" />
 
                     <ImageView
+                        android:id="@+id/save_view"
                         android:layout_width="@dimen/item_tailing_component_size"
                         android:layout_height="@dimen/item_tailing_component_size"
                         android:layout_gravity="end|center_vertical"
@@ -150,6 +177,7 @@
                         android:clickable="true"
                         android:contentDescription="@string/save"
                         android:focusable="true"
+                        android:nextFocusLeft="@id/remote_input_bar_view"
                         android:onClick="@{() -> self.requestCommit()}"
                         android:padding="@dimen/toolbar_image_action_padding"
                         android:src="@drawable/ic_baseline_save"

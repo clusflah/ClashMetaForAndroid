@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="remote_input">Phone Remote Input</string>
+    <string name="import_from_phone_summary">Scan QR code on phone to push subscription URL or YAML file over LAN</string>
+    <string name="remote_input_properties_summary">Push subscription URL, parameters, or YAML file from your phone browser</string>
+    <string name="remote_input_dialog_desc">Connect phone and TV to the same Wi-Fi/LAN, then scan the QR code or open the address below in your phone browser to send subscription URLs or config files.</string>
+    <string name="remote_input_doc_upload_title">Upload File from Phone</string>
+    <string name="remote_input_doc_upload_desc">Scan the QR code with your phone on the same LAN to upload a configuration or provider file directly to TV.</string>
+    <string name="remote_input_waiting">Waiting for phone connection…</string>
+    <string name="remote_input_connected">Phone connected. Ready to receive configuration…</string>
+    <string name="remote_input_processing">Receiving and validating configuration: %1$s…</string>
+    <string name="remote_input_success">Imported successfully: %1$s</string>
+    <string name="remote_input_filled">Filled profile settings from phone: %1$s</string>
+    <string name="remote_input_failed">Import failed: %1$s</string>
+    <string name="remote_input_no_lan_ip">No LAN IPv4 detected. Please check Wi-Fi or Ethernet connection.</string>
+    <string name="remote_input_refresh_ip">Refresh IP</string>
+    <string name="remote_input_server_error">Unable to start local HTTP receiver: %1$s</string>
+    <string name="tv_choose_import_method">Choose Import Method</string>
+    <string name="tv_import_via_phone">Upload from Phone via QR / LAN (Recommended)</string>
+    <string name="tv_import_via_local_picker">Select from Local Storage</string>
+</resources>

@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="remote_input">手机端输入</string>
+    <string name="import_from_phone_summary">手机扫码或局域网网页推送订阅地址与 YAML 配置文件</string>
+    <string name="remote_input_properties_summary">通过手机浏览器扫码填入订阅地址、更新间隔或上传配置文件</string>
+    <string name="remote_input_dialog_desc">请确保手机与电视连接同一局域网/Wi-Fi，使用手机相机或浏览器扫码（或直接访问下方地址），即可发送订阅链接或上传本地配置文件。</string>
+    <string name="remote_input_doc_upload_title">手机端上传文件</string>
+    <string name="remote_input_doc_upload_desc">请使用同一局域网下的手机扫码或访问下方地址，直接上传 YAML 配置或规则集文件到电视。</string>
+    <string name="remote_input_waiting">等待手机扫码连接…</string>
+    <string name="remote_input_connected">手机已连接，等待推送订阅或配置文件…</string>
+    <string name="remote_input_processing">正在接收并验证配置：%1$s…</string>
+    <string name="remote_input_success">已成功导入配置：%1$s</string>
+    <string name="remote_input_filled">已从手机填入配置参数：%1$s</string>
+    <string name="remote_input_failed">导入失败：%1$s</string>
+    <string name="remote_input_no_lan_ip">未检测到局域网 IPv4 地址，请检查 Wi-Fi 或网线连接</string>
+    <string name="remote_input_refresh_ip">刷新网络</string>
+    <string name="remote_input_server_error">无法启动局域网接收服务：%1$s</string>
+    <string name="tv_choose_import_method">选择导入方式</string>
+    <string name="tv_import_via_phone">手机端扫码上传文件（推荐）</string>
+    <string name="tv_import_via_local_picker">从本机存储选择文件</string>
+</resources>

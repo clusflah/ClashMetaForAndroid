@@ -21,6 +21,7 @@ class PropertiesDesign(context: Context) : Design<PropertiesDesign.Request>(cont
     sealed class Request {
         object Commit : Request()
         object BrowseFiles : Request()
+        object RemoteInput : Request()
     }
 
     private val binding = DesignPropertiesBinding
@@ -71,6 +72,7 @@ class PropertiesDesign(context: Context) : Design<PropertiesDesign.Request>(cont
                     .setOnDismissListener { if (!ctx.isCompleted) ctx.resume(false) }
                     .show()
 
+                TvFocusController.enhanceShownDialog(dialog)
                 ctx.invokeOnCancellation { dialog.dismiss() }
             }
         }
@@ -164,6 +166,10 @@ class PropertiesDesign(context: Context) : Design<PropertiesDesign.Request>(cont
 
     fun requestBrowseFiles() {
         requests.trySend(Request.BrowseFiles)
+    }
+
+    fun requestRemoteInput() {
+        requests.trySend(Request.RemoteInput)
     }
 
     private fun ModelProgressBarConfigure.applyFrom(status: FetchStatus) {
