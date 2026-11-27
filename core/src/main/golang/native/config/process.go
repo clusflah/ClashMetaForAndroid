@@ -18,10 +18,12 @@ import (
 
 var processors = []processor{
 	patchExternalController, // must before patchOverride, so we only apply ExternalController in Override settings
+	patchExtendedOverride,
 	patchOverride,
 	patchGeneral,
 	patchProfile,
 	patchDns,
+	patchLoopbackRules,
 	patchTun,
 	patchListeners,
 	patchProviders,
@@ -36,6 +38,201 @@ func patchOverride(cfg *config.RawConfig, _ string) error {
 	}
 	if err := json.NewDecoder(strings.NewReader(ReadOverride(OverrideSlotSession))).Decode(cfg); err != nil {
 		log.Warnln("Apply session override: %s", err.Error())
+	}
+
+	return nil
+}
+
+func patchExtendedOverride(cfg *config.RawConfig, _ string) error {
+	ext := ParseExtendedOverride()
+	if !ext.Enabled {
+		return nil
+	}
+
+	// 1. Prefer .mrs binary rule-set / memory-conservative geodata loader
+	if ext.PreferMrsBinary {
+		cfg.GeodataMode = true
+		if cfg.GeodataLoader == "" {
+			cfg.GeodataLoader = "memconservative"
+		}
+	}
+
+	// 2. DNS Template presets
+	switch strings.ToLower(strings.TrimSpace(ext.DnsTemplate)) {
+	case "china_doh":
+		cfg.DNS.Enable = true
+		cfg.DNS.EnhancedMode = C.DNSFakeIP
+		cfg.DNS.DefaultNameserver = []string{"223.5.5.5", "119.29.29.29"}
+		cfg.DNS.NameServer = []string{
+			"https://dns.alidns.com/dns-query",
+			"https://doh.pub/dns-query",
+		}
+		cfg.DNS.Fallback = []string{
+			"https://cloudflare-dns.com/dns-query",
+			"https://dns.google/dns-query",
+		}
+		cfg.DNS.FallbackFilter.GeoIP = true
+		cfg.DNS.FallbackFilter.GeoIPCode = "CN"
+	case "privacy_dot":
+		cfg.DNS.Enable = true
+		cfg.DNS.EnhancedMode = C.DNSFakeIP
+		cfg.DNS.DefaultNameserver = []string{"1.1.1.1", "8.8.8.8"}
+		cfg.DNS.NameServer = []string{
+			"tls://1.1.1.1:853",
+			"tls://8.8.8.8:853",
+		}
+	}
+
+	// 3. Regex proxy filtering (include / exclude) with safe proxy-group reference cleanup
+	if ext.ProxyIncludeRegex != "" || ext.ProxyExcludeRegex != "" {
+		var incRe, excRe *regexp2.Regexp
+		var err error
+		if ext.ProxyIncludeRegex != "" {
+			incRe, err = regexp2.Compile(ext.ProxyIncludeRegex, regexp2.IgnoreCase)
+			if err != nil {
+				return fmt.Errorf("extended override proxy-include-regex: %w", err)
+			}
+		}
+		if ext.ProxyExcludeRegex != "" {
+			excRe, err = regexp2.Compile(ext.ProxyExcludeRegex, regexp2.IgnoreCase)
+			if err != nil {
+				return fmt.Errorf("extended override proxy-exclude-regex: %w", err)
+			}
+		}
+
+		if len(cfg.Proxy) > 0 {
+			removed := map[string]struct{}{}
+			filtered := make([]map[string]any, 0, len(cfg.Proxy))
+
+			for _, proxy := range cfg.Proxy {
+				name, _ := proxy["name"].(string)
+				keep := true
+				if incRe != nil {
+					if matched, _ := incRe.MatchString(name); !matched {
+						keep = false
+					}
+				}
+				if keep && excRe != nil {
+					if matched, _ := excRe.MatchString(name); matched {
+						keep = false
+					}
+				}
+				if keep {
+					filtered = append(filtered, proxy)
+				} else if name != "" {
+					removed[name] = struct{}{}
+				}
+			}
+
+			// Guard: only apply filter if at least one proxy remains (or proxy-providers exist)
+			if len(filtered) > 0 || len(cfg.ProxyProvider) > 0 {
+				cfg.Proxy = filtered
+				if len(removed) > 0 {
+					pruneRemovedProxiesFromGroups(cfg, removed)
+				}
+			} else {
+				log.Warnln("Extended override proxy regex filtered out all proxies; keeping original proxy list")
+			}
+		}
+	}
+
+	// 4. Prepend & Append custom rules
+	if len(ext.PrependRules) > 0 {
+		clean := cleanRuleLines(ext.PrependRules)
+		if len(clean) > 0 {
+			cfg.Rule = append(clean, cfg.Rule...)
+		}
+	}
+
+	if len(ext.AppendRules) > 0 {
+		clean := cleanRuleLines(ext.AppendRules)
+		if len(clean) > 0 {
+			insertIdx := len(cfg.Rule)
+			for i := len(cfg.Rule) - 1; i >= 0; i-- {
+				trimmed := strings.ToUpper(strings.TrimSpace(cfg.Rule[i]))
+				if strings.HasPrefix(trimmed, "MATCH,") {
+					insertIdx = i
+				} else {
+					break
+				}
+			}
+			merged := make([]string, 0, len(cfg.Rule)+len(clean))
+			merged = append(merged, cfg.Rule[:insertIdx]...)
+			merged = append(merged, clean...)
+			merged = append(merged, cfg.Rule[insertIdx:]...)
+			cfg.Rule = merged
+		}
+	}
+
+	return nil
+}
+
+func cleanRuleLines(rules []string) []string {
+	out := make([]string, 0, len(rules))
+	for _, r := range rules {
+		t := strings.TrimSpace(r)
+		if t == "" || strings.HasPrefix(t, "#") {
+			continue
+		}
+		out = append(out, t)
+	}
+	return out
+}
+
+func pruneRemovedProxiesFromGroups(cfg *config.RawConfig, removed map[string]struct{}) {
+	for _, group := range cfg.ProxyGroup {
+		rawProxies, ok := group["proxies"].([]any)
+		if !ok || len(rawProxies) == 0 {
+			continue
+		}
+		kept := make([]any, 0, len(rawProxies))
+		for _, item := range rawProxies {
+			s, ok := item.(string)
+			if !ok {
+				continue
+			}
+			if _, isRemoved := removed[s]; !isRemoved {
+				kept = append(kept, s)
+			}
+		}
+		if len(kept) == 0 {
+			_, hasUse := group["use"]
+			_, hasIncludeAll := group["include-all"]
+			if !hasUse && !hasIncludeAll {
+				kept = append(kept, "DIRECT")
+			}
+		}
+		group["proxies"] = kept
+	}
+}
+
+func patchLoopbackRules(cfg *config.RawConfig, _ string) error {
+	// Prevent loopback traffic (e.g. System Proxy + TUN local listener 127.x.y.z)
+	// from matching remote proxy rules and causing EOF loopback deadlocks.
+	if len(cfg.Rule) == 0 {
+		return nil
+	}
+
+	hasV4 := false
+	hasV6 := false
+	for _, r := range cfg.Rule {
+		u := strings.ToUpper(strings.TrimSpace(r))
+		if strings.HasPrefix(u, "IP-CIDR,127.0.0.0/8,") {
+			hasV4 = true
+		} else if strings.HasPrefix(u, "IP-CIDR6,::1/128,") {
+			hasV6 = true
+		}
+	}
+
+	prefix := make([]string, 0, 2)
+	if !hasV4 {
+		prefix = append(prefix, "IP-CIDR,127.0.0.0/8,DIRECT,no-resolve")
+	}
+	if !hasV6 {
+		prefix = append(prefix, "IP-CIDR6,::1/128,DIRECT,no-resolve")
+	}
+	if len(prefix) > 0 {
+		cfg.Rule = append(prefix, cfg.Rule...)
 	}
 
 	return nil

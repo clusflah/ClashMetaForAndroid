@@ -28,6 +28,18 @@ class UiStore(context: Context) {
         values = DarkMode.values()
     )
 
+    // "small" (0.85), "default" (1.0), "large" (1.15), "xlarge" (1.3)
+    var fontScalePreset: String by store.string(
+        key = "font_scale_preset",
+        defaultValue = "default"
+    )
+
+    // "system", "zh-CN", "zh-TW", "en"
+    var appLanguage: String by store.string(
+        key = "app_language",
+        defaultValue = "system"
+    )
+
     var hideAppIcon: Boolean by store.boolean(
         key = "hide_app_icon",
         defaultValue = context.packageManager.getComponentEnabledSetting(context.mainActivityAlias)
@@ -45,6 +57,16 @@ class UiStore(context: Context) {
     var proxyExcludeNotSelectable by store.boolean(
         key = "proxy_exclude_not_selectable",
         defaultValue = false,
+    )
+
+    var proxyHideTimeout by store.boolean(
+        key = "proxy_hide_timeout",
+        defaultValue = false,
+    )
+
+    var proxyFavorites by store.stringSet(
+        key = "proxy_favorites",
+        defaultValue = emptySet(),
     )
 
     var proxyLine: Int by store.int(
@@ -78,6 +100,34 @@ class UiStore(context: Context) {
         key = "access_control_system_app",
         defaultValue = false,
     )
+
+    // WebDAV Sync config
+    var webDavUrl: String by store.string(
+        key = "webdav_url",
+        defaultValue = ""
+    )
+
+    var webDavUsername: String by store.string(
+        key = "webdav_username",
+        defaultValue = ""
+    )
+
+    var webDavPassword: String by store.string(
+        key = "webdav_password",
+        defaultValue = ""
+    )
+
+    var webDavRemoteDir: String by store.string(
+        key = "webdav_remote_dir",
+        defaultValue = "cmfa-backups"
+    )
+
+    fun fontScaleMultiplier(): Float = when (fontScalePreset) {
+        "small" -> 0.85f
+        "large" -> 1.15f
+        "xlarge" -> 1.30f
+        else -> 1.0f
+    }
 
     companion object {
         private const val PREFERENCE_NAME = "ui"

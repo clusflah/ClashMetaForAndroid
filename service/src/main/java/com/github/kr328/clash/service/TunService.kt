@@ -13,12 +13,16 @@ import com.github.kr328.clash.service.clash.clashRuntime
 import com.github.kr328.clash.service.clash.module.*
 import com.github.kr328.clash.service.model.AccessControlMode
 import com.github.kr328.clash.service.store.ServiceStore
+import com.github.kr328.clash.service.util.IPNet
 import com.github.kr328.clash.service.util.cancelAndJoinBlocking
 import com.github.kr328.clash.service.util.parseCIDR
 import com.github.kr328.clash.service.util.sendClashStarted
 import com.github.kr328.clash.service.util.sendClashStopped
 import kotlinx.coroutines.*
 import kotlinx.coroutines.selects.select
+import java.net.Inet4Address
+import java.net.Inet6Address
+import java.net.InetAddress
 
 class TunService : VpnService(), CoroutineScope by CoroutineScope(Dispatchers.Default) {
     private val self: TunService
@@ -31,20 +35,24 @@ class TunService : VpnService(), CoroutineScope by CoroutineScope(Dispatchers.De
 
         val close = install(CloseModule(self))
         val tun = install(TunModule(self))
-        val config = install(ConfigurationModule(self))
-        val network = install(NetworkObserveModule(self))
 
-        if (store.dynamicNotification)
-            install(DynamicNotificationModule(self))
-        else
-            install(StaticNotificationModule(self))
-
-        install(AppListCacheModule(self))
-        install(TimeZoneModule(self))
-        install(SuspendModule(self))
-
+        // Open TUN and register VpnService.protect() BEFORE loading profile so outbound sockets
+        // (such as WireGuard) created during config load are properly protected and never loop into TUN.
         try {
             tun.open()
+
+            val config = install(ConfigurationModule(self))
+            val network = install(NetworkObserveModule(self))
+
+            if (store.dynamicNotification)
+                install(DynamicNotificationModule(self))
+            else
+                install(StaticNotificationModule(self))
+
+            install(AppListCacheModule(self))
+            install(TimeZoneModule(self))
+            install(SuspendModule(self))
+            install(ProviderRefreshModule(self))
 
             while (isActive) {
                 val quit = select<Boolean> {
@@ -122,12 +130,21 @@ class TunService : VpnService(), CoroutineScope by CoroutineScope(Dispatchers.De
 
     private fun TunModule.open() {
         val store = ServiceStore(self)
+        val ipv4 = parseValidCidr(store.tunIpv4Cidr, isV6 = false)
+            ?: IPNet(TUN_GATEWAY, TUN_SUBNET_PREFIX)
+        val ipv6 = parseValidCidr(store.tunIpv6Cidr, isV6 = true)
+            ?: IPNet(TUN_GATEWAY6, TUN_SUBNET_PREFIX6)
+        val portal4 = nextHostAddress(ipv4.ip) ?: TUN_PORTAL
+        val portal6 = nextHostAddress(ipv6.ip) ?: TUN_PORTAL6
+        val dns4 = portal4
+        val dns6 = portal6
+        val mtu = store.tunMtu.coerceIn(1280, 9000)
 
         val device = with(Builder()) {
             // Interface address
-            addAddress(TUN_GATEWAY, TUN_SUBNET_PREFIX)
+            addAddress(ipv4.ip, ipv4.prefix)
             if (store.allowIpv6) {
-                addAddress(TUN_GATEWAY6, TUN_SUBNET_PREFIX6)
+                addAddress(ipv6.ip, ipv6.prefix)
             }
 
             // Route
@@ -142,9 +159,9 @@ class TunService : VpnService(), CoroutineScope by CoroutineScope(Dispatchers.De
                 }
 
                 // Route of virtual DNS
-                addRoute(TUN_DNS, 32)
+                addRoute(dns4, 32)
                 if (store.allowIpv6) {
-                    addRoute(TUN_DNS6, 128)
+                    addRoute(dns6, 128)
                 }
             } else {
                 addRoute(NET_ANY, 0)
@@ -172,15 +189,15 @@ class TunService : VpnService(), CoroutineScope by CoroutineScope(Dispatchers.De
             setBlocking(false)
 
             // Mtu
-            setMtu(TUN_MTU)
+            setMtu(mtu)
 
             // Session Name
             setSession("Clash")
 
             // Virtual Dns Server
-            addDnsServer(TUN_DNS)
+            addDnsServer(dns4)
             if (store.allowIpv6) {
-                addDnsServer(TUN_DNS6)
+                addDnsServer(dns6)
             }
 
             // Open MainActivity
@@ -198,14 +215,23 @@ class TunService : VpnService(), CoroutineScope by CoroutineScope(Dispatchers.De
                 setMetered(false)
             }
 
-            // System Proxy
+            // System Proxy: always exclude loopback & local proxy listener host to prevent EOF loops
             if (Build.VERSION.SDK_INT >= 29 && store.systemProxy) {
                 listenHttp()?.let {
+                    val host = it.address.hostAddress ?: "127.0.0.1"
+                    val exclusions = buildList {
+                        addAll(HTTP_PROXY_LOOPBACK_LIST)
+                        add(host)
+                        addAll(HTTP_PROXY_BLACK_LIST)
+                        if (store.bypassPrivateNetwork) {
+                            addAll(HTTP_PROXY_LOCAL_LIST)
+                        }
+                    }.distinct()
                     setHttpProxy(
                         ProxyInfo.buildDirectProxy(
-                            it.address.hostAddress,
+                            host,
                             it.port,
-                            HTTP_PROXY_BLACK_LIST + if (store.bypassPrivateNetwork) HTTP_PROXY_LOCAL_LIST else emptyList()
+                            exclusions
                         )
                     )
                 }
@@ -215,13 +241,20 @@ class TunService : VpnService(), CoroutineScope by CoroutineScope(Dispatchers.De
                 allowBypass()
             }
 
+            val dnsHijackTargets = if (store.dnsHijacking) {
+                if (store.allowIpv6) "$NET_ANY,$NET_ANY6" else NET_ANY
+            } else {
+                if (store.allowIpv6) "$dns4,$dns6" else dns4
+            }
+
             TunModule.TunDevice(
                 fd = establish()?.detachFd()
                     ?: throw NullPointerException("Establish VPN rejected by system"),
                 stack = store.tunStackMode,
-                gateway = "$TUN_GATEWAY/$TUN_SUBNET_PREFIX" + if (store.allowIpv6) ",$TUN_GATEWAY6/$TUN_SUBNET_PREFIX6" else "",
-                portal = TUN_PORTAL + if (store.allowIpv6) ",$TUN_PORTAL6" else "",
-                dns = if (store.dnsHijacking) NET_ANY else (TUN_DNS + if (store.allowIpv6) ",$TUN_DNS6" else ""),
+                gateway = "${ipv4.ip}/${ipv4.prefix}" + if (store.allowIpv6) ",${ipv6.ip}/${ipv6.prefix}" else "",
+                portal = portal4 + if (store.allowIpv6) ",$portal6" else "",
+                dns = dnsHijackTargets,
+                mtu = mtu,
             )
         }
 
@@ -236,15 +269,18 @@ class TunService : VpnService(), CoroutineScope by CoroutineScope(Dispatchers.De
         private const val TUN_GATEWAY6 = "fdfe:dcba:9876::1"
         private const val TUN_PORTAL = "172.19.0.2"
         private const val TUN_PORTAL6 = "fdfe:dcba:9876::2"
-        private const val TUN_DNS = TUN_PORTAL
-        private const val TUN_DNS6 = TUN_PORTAL6
         private const val NET_ANY = "0.0.0.0"
         private const val NET_ANY6 = "::"
 
-        private val HTTP_PROXY_LOCAL_LIST: List<String> = listOf(
+        private val HTTP_PROXY_LOOPBACK_LIST: List<String> = listOf(
             "localhost",
             "*.local",
             "127.*",
+            "::1",
+            "[::1]"
+        )
+
+        private val HTTP_PROXY_LOCAL_LIST: List<String> = listOf(
             "10.*",
             "172.16.*",
             "172.17.*",
@@ -262,5 +298,27 @@ class TunService : VpnService(), CoroutineScope by CoroutineScope(Dispatchers.De
             "100ime-iat-api.xfyun.cn",
             "*360buyimg.com",
         )
+
+        fun parseValidCidr(raw: String, isV6: Boolean): IPNet? {
+            return runCatching {
+                val parsed = parseCIDR(raw.trim())
+                val addr = InetAddress.getByName(parsed.ip)
+                val validAddr = if (isV6) addr is Inet6Address else addr is Inet4Address
+                val validPrefix = if (isV6) parsed.prefix in 64..126 else parsed.prefix in 8..30
+                if (validAddr && validPrefix) parsed else null
+            }.getOrNull()
+        }
+
+        fun nextHostAddress(ip: String): String? {
+            return runCatching {
+                val bytes = InetAddress.getByName(ip).address.clone()
+                for (i in bytes.lastIndex downTo 0) {
+                    val v = (bytes[i].toInt() and 0xFF) + 1
+                    bytes[i] = (v and 0xFF).toByte()
+                    if (v <= 0xFF) break
+                }
+                InetAddress.getByAddress(bytes).hostAddress
+            }.getOrNull()
+        }
     }
 }

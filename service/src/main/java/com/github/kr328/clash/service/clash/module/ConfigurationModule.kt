@@ -13,6 +13,7 @@ import com.github.kr328.clash.service.store.ServiceStore
 import com.github.kr328.clash.service.util.importedDir
 import com.github.kr328.clash.service.util.sendProfileLoaded
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.selects.select
 import java.util.*
 
@@ -59,15 +60,11 @@ class ConfigurationModule(service: Service) : Module<ConfigurationModule.LoadExc
 
                 Clash.setAgeSecretKey(active.ageSecretKey?.takeIf { it.isNotBlank() })
 
-                applyTvLowMemoryPreset()
+                applyRuntimeMemoryAndSessionPreset()
 
                 Clash.load(service.importedDir.resolve(active.uuid.toString())).await()
 
-                val remove = SelectionDao().querySelections(active.uuid)
-                    .filterNot { Clash.patchSelector(it.proxy, it.selected) }
-                    .map { it.proxy }
-
-                SelectionDao().removeSelections(active.uuid, remove)
+                restoreSavedSelections(active.uuid)
 
                 StatusProvider.currentProfile = active.name
 
@@ -80,18 +77,59 @@ class ConfigurationModule(service: Service) : Module<ConfigurationModule.LoadExc
         }
     }
 
-    private fun applyTvLowMemoryPreset() {
-        val lowMemEnabled = store.tvLowMemoryMode
-        val limitBytes = TvDeviceInfo.recommendedGoMemoryLimitBytes(service, lowMemEnabled)
-        Clash.setMemoryLimit(limitBytes)
+    /**
+     * Restore saved proxy selections reliably even when profiles contain rule-providers or
+     * proxy-providers that finish hydrating asynchronously. Never destructively remove saved
+     * selections for groups that still exist in the loaded profile.
+     */
+    private suspend fun restoreSavedSelections(profileUuid: UUID) {
+        val saved = SelectionDao().querySelections(profileUuid)
+        if (saved.isEmpty()) return
+
+        val failedFirstPass = saved.filterNot { Clash.patchSelector(it.proxy, it.selected) }
+        if (failedFirstPass.isEmpty()) return
+
+        // Brief retry window for provider-backed groups to settle
+        delay(1200)
+
+        val existingGroups = runCatching { Clash.queryGroupNames(false).toSet() }
+            .getOrDefault(emptySet())
+
+        val staleGroups = failedFirstPass
+            .filterNot { Clash.patchSelector(it.proxy, it.selected) }
+            .map { it.proxy }
+            .filter { existingGroups.isNotEmpty() && it !in existingGroups }
+
+        if (staleGroups.isNotEmpty()) {
+            SelectionDao().removeSelections(profileUuid, staleGroups)
+        }
+    }
+
+    private fun applyRuntimeMemoryAndSessionPreset() {
+        val explicitMb = store.goMemoryLimitMb
+        val limitBytes = when {
+            explicitMb > 0 -> explicitMb.toLong() * 1024L * 1024L
+            explicitMb == 0 -> 0L
+            else -> TvDeviceInfo.recommendedGoMemoryLimitBytes(service, store.tvLowMemoryMode)
+        }
+        val gcPercent = store.goGcPercent.coerceIn(10, 200)
+        Clash.setMemoryLimit(limitBytes, gcPercent)
 
         val session = Clash.queryOverride(Clash.OverrideSlot.Session)
-        if (lowMemEnabled) {
+        if (store.tvLowMemoryMode) {
             session.geodataLoader = "memconservative"
             session.findProcessMode = ConfigurationOverride.FindProcessMode.Off
+        } else if (store.preferMrsBinary) {
+            session.geodataMode = true
+            session.geodataLoader = "memconservative"
+            session.findProcessMode = null
         } else {
             session.geodataLoader = null
             session.findProcessMode = null
+        }
+        if (store.allowIpv6) {
+            session.ipv6 = true
+            session.dns.ipv6 = true
         }
         Clash.patchOverride(Clash.OverrideSlot.Session, session)
     }

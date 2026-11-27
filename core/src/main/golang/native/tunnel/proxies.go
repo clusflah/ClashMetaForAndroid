@@ -1,6 +1,8 @@
 package tunnel
 
 import (
+	"encoding/json"
+	"math"
 	"sort"
 	"strings"
 
@@ -33,6 +35,7 @@ type Proxy struct {
 type ProxyGroup struct {
 	Type    string   `json:"type"`
 	Now     string   `json:"now"`
+	Fixed   string   `json:"fixed,omitempty"`
 	Proxies []*Proxy `json:"proxies"`
 }
 
@@ -53,6 +56,27 @@ func (s *sortableProxyList) Swap(i, j int) {
 	s.list[i], s.list[j] = s.list[j], s.list[i]
 }
 
+type forceSettable interface {
+	ForceSet(name string)
+}
+
+func extractFixedNode(g outboundgroup.ProxyGroup) string {
+	if g.Type() != C.URLTest && g.Type() != C.Fallback {
+		return ""
+	}
+	raw, err := json.Marshal(g)
+	if err != nil {
+		return ""
+	}
+	var payload struct {
+		Fixed string `json:"fixed"`
+	}
+	if err := json.Unmarshal(raw, &payload); err != nil {
+		return ""
+	}
+	return payload.Fixed
+}
+
 func QueryProxyGroupNames(excludeNotSelectable bool) []string {
 	mode := tunnel.Mode()
 
@@ -70,7 +94,8 @@ func QueryProxyGroupNames(excludeNotSelectable bool) []string {
 
 	for _, p := range proxies {
 		if g, ok := p.Adapter().(outboundgroup.ProxyGroup); ok {
-			if !excludeNotSelectable || p.Type() == C.Selector {
+			isSelectable := p.Type() == C.Selector || p.Type() == C.URLTest || p.Type() == C.Fallback
+			if !excludeNotSelectable || isSelectable {
 				if g.Hidden() {
 					continue
 				}
@@ -99,7 +124,6 @@ func QueryProxyGroup(name string, sortMode SortMode, uiSubtitlePattern *regexp2.
 	}
 
 	proxies := convertProxies(g.Proxies(), uiSubtitlePattern)
-	// 	proxies := collectProviders(g.Providers(), uiSubtitlePattern)
 
 	switch sortMode {
 	case Title:
@@ -110,16 +134,24 @@ func QueryProxyGroup(name string, sortMode SortMode, uiSubtitlePattern *regexp2.
 			},
 		}
 
-		sort.Sort(wrapper)
+		sort.Stable(wrapper)
 	case Delay:
 		wrapper := &sortableProxyList{
 			list: proxies,
 			less: func(a, b *Proxy) bool {
-				return a.Delay < b.Delay
+				da := a.Delay
+				db := b.Delay
+				if da <= 0 {
+					da = math.MaxInt
+				}
+				if db <= 0 {
+					db = math.MaxInt
+				}
+				return da < db
 			},
 		}
 
-		sort.Sort(wrapper)
+		sort.Stable(wrapper)
 	case Default:
 	default:
 	}
@@ -127,6 +159,7 @@ func QueryProxyGroup(name string, sortMode SortMode, uiSubtitlePattern *regexp2.
 	return &ProxyGroup{
 		Type:    g.Type().String(),
 		Now:     g.Now(),
+		Fixed:   extractFixedNode(g),
 		Proxies: proxies,
 	}
 }
@@ -147,6 +180,17 @@ func PatchSelector(selector, name string) bool {
 		return false
 	}
 
+	// Empty name clears manual pin on URLTest / Fallback groups back to auto mode
+	if name == "" {
+		if f, ok := g.(forceSettable); ok && (g.Type() == C.URLTest || g.Type() == C.Fallback) {
+			f.ForceSet("")
+			log.Infoln("Cleared fixed node for %s (restored auto)", selector)
+			closeConnByGroup(selector)
+			return true
+		}
+		return false
+	}
+
 	s, ok := g.(outboundgroup.SelectAble)
 	if !ok {
 		log.Warnln("Patch selector `%s`: invalid type %s", selector, p.Type().String())
@@ -156,6 +200,7 @@ func PatchSelector(selector, name string) bool {
 
 	if err := s.Set(name); err != nil {
 		log.Warnln("Patch selector `%s`: %s", selector, err.Error())
+		return false
 	}
 
 	log.Infoln("Patch selector %s -> %s", selector, name)

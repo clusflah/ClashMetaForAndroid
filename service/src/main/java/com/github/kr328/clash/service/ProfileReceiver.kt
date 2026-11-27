@@ -96,8 +96,14 @@ class ProfileReceiver : BroadcastReceiver() {
 
             val interval = (imported.interval - (current - last)).coerceAtLeast(0)
 
-            context.getSystemService<AlarmManager>()
-                ?.set(AlarmManager.RTC, current + interval, intent)
+            val alarmManager = context.getSystemService<AlarmManager>() ?: return
+            val triggerAt = current + interval
+
+            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.M) {
+                alarmManager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAt, intent)
+            } else {
+                alarmManager.set(AlarmManager.RTC_WAKEUP, triggerAt, intent)
+            }
         }
 
         private suspend fun reset() = lock.withLock {
@@ -111,7 +117,7 @@ class ProfileReceiver : BroadcastReceiver() {
 
             return PendingIntent.getBroadcast(
                 context,
-                0,
+                imported.uuid.hashCode(),
                 intent,
                 pendingIntentFlags(PendingIntent.FLAG_UPDATE_CURRENT)
             )

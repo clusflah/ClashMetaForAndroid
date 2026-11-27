@@ -1,0 +1,60 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Network / TUN Advanced -->
+    <string name="opt_tun_ipv4_cidr">TUN IPv4 CIDR</string>
+    <string name="opt_tun_ipv6_cidr">TUN IPv6 CIDR</string>
+    <string name="opt_tun_mtu">TUN MTU</string>
+
+    <!-- Memory & Power Tuning -->
+    <string name="opt_runtime_tuning">Core Memory &amp; Power</string>
+    <string name="opt_go_mem_limit">Go Memory Limit (GOMEMLIMIT)</string>
+    <string name="opt_go_mem_auto">Auto (Device-adaptive)</string>
+    <string name="opt_go_mem_unlimited">Unlimited (Default Go)</string>
+    <string name="opt_go_mem_48">48 MiB (Ultra Low RAM)</string>
+    <string name="opt_go_mem_64">64 MiB (Low RAM)</string>
+    <string name="opt_go_mem_96">96 MiB (Balanced Low)</string>
+    <string name="opt_go_mem_128">128 MiB (Balanced)</string>
+    <string name="opt_go_mem_256">256 MiB (High)</string>
+    <string name="opt_go_gc_percent">Go GC Frequency (GOGC)</string>
+    <string name="opt_go_gc_30">30% (Aggressive GC / Lower RAM)</string>
+    <string name="opt_go_gc_50">50% (Mobile Recommended)</string>
+    <string name="opt_go_gc_75">75% (Balanced)</string>
+    <string name="opt_go_gc_100">100% (Default Go)</string>
+    <string name="opt_prefer_mrs">Prefer Binary Rule-Sets (.mrs) &amp; Conservative Loader</string>
+    <string name="opt_prefer_mrs_summary">Use geodata-mode with memconservative loader to cut memory usage</string>
+    <string name="opt_provider_auto_update">Background Rule/Proxy Provider Refresh</string>
+    <string name="opt_provider_auto_off">Disabled</string>
+    <string name="opt_provider_auto_6h">Every 6 hours</string>
+    <string name="opt_provider_auto_12h">Every 12 hours</string>
+    <string name="opt_provider_auto_24h">Every 24 hours</string>
+    <string name="opt_provider_auto_72h">Every 72 hours</string>
+
+    <!-- Personalization -->
+    <string name="opt_font_scale">In-App Font Size</string>
+    <string name="opt_font_small">Small (85%)</string>
+    <string name="opt_font_default">Default (100%)</string>
+    <string name="opt_font_large">Large (115%)</string>
+    <string name="opt_font_xlarge">Extra Large (130%)</string>
+    <string name="opt_language">App Language</string>
+    <string name="opt_lang_system">Follow System</string>
+    <string name="opt_lang_zh_cn">简体中文</string>
+    <string name="opt_lang_zh_tw">繁體中文</string>
+    <string name="opt_lang_en">English</string>
+
+    <!-- New Core Features -->
+    <string name="opt_connections">Connections</string>
+    <string name="opt_connections_summary">Inspect live traffic by app, rule, and outbound node</string>
+    <string name="opt_diagnostics">Network Diagnostics</string>
+    <string name="opt_diagnostics_summary">Check DNS hijack, exit IP, TUN &amp; core health</string>
+    <string name="opt_extended_override">Extended Override &amp; Preprocessing</string>
+    <string name="opt_extended_override_summary">Custom rules, DNS templates, regex node filters, UA &amp; Merge YAML</string>
+    <string name="opt_yaml_editor">YAML Editor</string>
+    <string name="opt_backup_sync">Backup, Restore &amp; WebDAV Sync</string>
+    <string name="opt_backup_sync_summary">Export/import full config bundles or sync via WebDAV</string>
+    <string name="opt_on_demand">On-Demand Automation</string>
+    <string name="opt_on_demand_summary">Auto pause or switch to Direct on trusted Wi-Fi networks</string>
+
+    <!-- Widget -->
+    <string name="opt_widget_title">Clash Meta Control</string>
+    <string name="opt_widget_description">Toggle proxy, switch mode, and view active profile</string>
+</resources>

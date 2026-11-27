@@ -11,6 +11,7 @@ import com.github.kr328.clash.design.util.applyFrom
 import com.github.kr328.clash.design.util.bindAppBarElevation
 import com.github.kr328.clash.design.util.layoutInflater
 import com.github.kr328.clash.design.util.root
+import com.github.kr328.clash.service.TunService
 import com.github.kr328.clash.service.model.AccessControlMode
 import com.github.kr328.clash.service.store.ServiceStore
 import kotlinx.coroutines.launch
@@ -108,6 +109,52 @@ class NetworkSettingsDesign(
                     R.string.tun_stack_mips
                 ),
                 title = R.string.tun_stack_mode,
+                configure = vpnDependencies::add,
+            )
+
+            editableText(
+                value = srvStore::tunIpv4Cidr,
+                adapter = object : NullableTextAdapter<String> {
+                    override fun from(value: String): String = value
+                    override fun to(text: String?): String {
+                        val v = text?.trim().orEmpty()
+                        return if (v.isNotEmpty() && TunService.parseValidCidr(v, isV6 = false) != null) {
+                            v
+                        } else {
+                            "172.19.0.1/30"
+                        }
+                    }
+                },
+                title = R.string.opt_tun_ipv4_cidr,
+                configure = vpnDependencies::add,
+            )
+
+            editableText(
+                value = srvStore::tunIpv6Cidr,
+                adapter = object : NullableTextAdapter<String> {
+                    override fun from(value: String): String = value
+                    override fun to(text: String?): String {
+                        val v = text?.trim().orEmpty()
+                        return if (v.isNotEmpty() && TunService.parseValidCidr(v, isV6 = true) != null) {
+                            v
+                        } else {
+                            "fdfe:dcba:9876::1/126"
+                        }
+                    }
+                },
+                title = R.string.opt_tun_ipv6_cidr,
+                configure = vpnDependencies::add,
+            )
+
+            editableText(
+                value = srvStore::tunMtu,
+                adapter = object : NullableTextAdapter<Int> {
+                    override fun from(value: Int): String = value.toString()
+                    override fun to(text: String?): Int {
+                        return text?.trim()?.toIntOrNull()?.coerceIn(1280, 9000) ?: 9000
+                    }
+                },
+                title = R.string.opt_tun_mtu,
                 configure = vpnDependencies::add,
             )
 

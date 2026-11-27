@@ -22,8 +22,24 @@ class ClashManager(private val context: Context) : IClashManager,
         return Clash.queryTunnelState()
     }
 
+    override fun queryTrafficNow(): Long {
+        return Clash.queryTrafficNow()
+    }
+
     override fun queryTrafficTotal(): Long {
         return Clash.queryTrafficTotal()
+    }
+
+    override fun queryConnectionsJson(): String {
+        return Clash.queryConnectionsJson()
+    }
+
+    override fun closeConnection(id: String): Boolean {
+        return Clash.closeConnection(id)
+    }
+
+    override fun closeAllConnections() {
+        Clash.closeAllConnections()
     }
 
     override fun queryProxyGroupNames(excludeNotSelectable: Boolean): List<String> {
@@ -47,13 +63,15 @@ class ClashManager(private val context: Context) : IClashManager,
     }
 
     override fun patchSelector(group: String, name: String): Boolean {
-        return Clash.patchSelector(group, name).also {
+        return Clash.patchSelector(group, name).also { ok ->
             val current = store.activeProfile ?: return@also
 
-            if (it) {
-                SelectionDao().setSelected(Selection(current, group, name))
-            } else {
-                SelectionDao().removeSelected(current, group)
+            if (ok) {
+                if (name.isEmpty()) {
+                    SelectionDao().removeSelected(current, group)
+                } else {
+                    SelectionDao().setSelected(Selection(current, group, name))
+                }
             }
         }
     }
@@ -66,6 +84,26 @@ class ClashManager(private val context: Context) : IClashManager,
 
     override fun clearOverride(slot: Clash.OverrideSlot) {
         Clash.clearOverride(slot)
+    }
+
+    override fun queryExtendedOverride(): ExtendedOverride {
+        return Clash.queryExtendedOverride()
+    }
+
+    override fun patchExtendedOverride(override: ExtendedOverride) {
+        Clash.patchExtendedOverride(override)
+
+        context.sendOverrideChanged()
+    }
+
+    override fun clearExtendedOverride() {
+        Clash.clearExtendedOverride()
+
+        context.sendOverrideChanged()
+    }
+
+    override fun validateYaml(content: String): String {
+        return Clash.validateYaml(content)
     }
 
     override suspend fun healthCheck(group: String) {

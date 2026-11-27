@@ -39,7 +39,12 @@ type fetchHeader struct {
 }
 
 func openUrl(ctx context.Context, url string) (io.ReadCloser, fetchHeader, error) {
-	response, err := clashHttp.HttpRequest(ctx, url, http.MethodGet, http.Header{"User-Agent": {"ClashMetaForAndroid/" + app.VersionName()}}, nil)
+	ua := app.SubscriptionUserAgent()
+	ext := ParseExtendedOverride()
+	if ext.Enabled && strings.TrimSpace(ext.SubscriptionUserAgent) != "" {
+		ua = strings.TrimSpace(ext.SubscriptionUserAgent)
+	}
+	response, err := clashHttp.HttpRequest(ctx, url, http.MethodGet, http.Header{"User-Agent": {ua}}, nil)
 
 	if err != nil {
 		return nil, fetchHeader{}, err

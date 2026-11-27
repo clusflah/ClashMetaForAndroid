@@ -7,7 +7,11 @@ import com.github.kr328.kaidl.BinderInterface
 @BinderInterface
 interface IClashManager {
     fun queryTunnelState(): TunnelState
+    fun queryTrafficNow(): Long
     fun queryTrafficTotal(): Long
+    fun queryConnectionsJson(): String
+    fun closeConnection(id: String): Boolean
+    fun closeAllConnections()
     fun queryProxyGroupNames(excludeNotSelectable: Boolean): List<String>
     fun queryProxyGroup(name: String, proxySort: ProxySort): ProxyGroup
     fun queryConfiguration(): UiConfiguration
@@ -21,6 +25,11 @@ interface IClashManager {
     fun queryOverride(slot: Clash.OverrideSlot): ConfigurationOverride
     fun patchOverride(slot: Clash.OverrideSlot, configuration: ConfigurationOverride)
     fun clearOverride(slot: Clash.OverrideSlot)
+
+    fun queryExtendedOverride(): ExtendedOverride
+    fun patchExtendedOverride(override: ExtendedOverride)
+    fun clearExtendedOverride()
+    fun validateYaml(content: String): String
 
     fun setLogObserver(observer: ILogObserver?)
 }

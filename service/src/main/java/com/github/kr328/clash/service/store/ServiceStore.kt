@@ -62,6 +62,21 @@ class ServiceStore(context: Context) {
         defaultValue = "mips"
     )
 
+    var tunIpv4Cidr by store.string(
+        key = "tun_ipv4_cidr",
+        defaultValue = "172.19.0.1/30"
+    )
+
+    var tunIpv6Cidr by store.string(
+        key = "tun_ipv6_cidr",
+        defaultValue = "fdfe:dcba:9876::1/126"
+    )
+
+    var tunMtu by store.int(
+        key = "tun_mtu",
+        defaultValue = 9000
+    )
+
     var dynamicNotification by store.boolean(
         key = "dynamic_notification",
         defaultValue = true
@@ -70,6 +85,44 @@ class ServiceStore(context: Context) {
     var tvLowMemoryMode by store.boolean(
         key = "tv_low_memory_mode",
         defaultValue = TvDeviceInfo.shouldDefaultLowMemoryMode(context)
+    )
+
+    // -1 = Auto (based on tvLowMemoryMode / RAM), 0 = Unlimited, >0 = explicit MiB limit
+    var goMemoryLimitMb by store.int(
+        key = "go_memory_limit_mb",
+        defaultValue = -1
+    )
+
+    var goGcPercent by store.int(
+        key = "go_gc_percent",
+        defaultValue = 50
+    )
+
+    var preferMrsBinary by store.boolean(
+        key = "prefer_mrs_binary",
+        defaultValue = true
+    )
+
+    // Periodic background refresh interval for external rule/proxy providers in hours (0 = disabled)
+    var backgroundProviderUpdateHours by store.int(
+        key = "background_provider_update_hours",
+        defaultValue = 12
+    )
+
+    var onDemandEnabled by store.boolean(
+        key = "on_demand_enabled",
+        defaultValue = false
+    )
+
+    var onDemandTrustedSsids by store.stringSet(
+        key = "on_demand_trusted_ssids",
+        defaultValue = emptySet()
+    )
+
+    // "direct" = switch Clash mode to Direct on trusted Wi-Fi; "pause" = stop VPN service on trusted Wi-Fi
+    var onDemandAction by store.string(
+        key = "on_demand_action",
+        defaultValue = "direct"
     )
 
     var startOnBoot by store.boolean(

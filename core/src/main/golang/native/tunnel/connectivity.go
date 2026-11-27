@@ -41,6 +41,11 @@ func HealthCheck(name string) {
 }
 
 func HealthCheckAll() {
+	if IsSuspended() {
+		log.Debugln("[APP] skipping background healthCheckAll while screen is off")
+		return
+	}
+
 	for _, g := range QueryProxyGroupNames(false) {
 		go func(group string) {
 			HealthCheck(group)

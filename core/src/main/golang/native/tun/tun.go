@@ -14,8 +14,12 @@ import (
 	"github.com/metacubex/mihomo/tunnel"
 )
 
-func Start(fd int, stack, gateway, portal, dns string) (io.Closer, error) {
-	log.Debugln("TUN: fd = %d, stack = %s, gateway = %s, portal = %s, dns = %s", fd, stack, gateway, portal, dns)
+func Start(fd int, stack, gateway, portal, dns string, mtu uint32) (io.Closer, error) {
+	if mtu == 0 {
+		mtu = 9000
+	}
+
+	log.Debugln("TUN: fd = %d, stack = %s, gateway = %s, portal = %s, dns = %s, mtu = %d", fd, stack, gateway, portal, dns, mtu)
 
 	tunStack, ok := C.StackTypeMapping[strings.ToLower(stack)]
 	if !ok {
@@ -24,7 +28,7 @@ func Start(fd int, stack, gateway, portal, dns string) (io.Closer, error) {
 
 	var prefix4 []netip.Prefix
 	var prefix6 []netip.Prefix
-	for _, gatewayStr := range strings.Split(gateway, ",") { // "172.19.0.1/30" or "172.19.0.1/30,fdfe:dcba:9876::1/126"
+	for _, gatewayStr := range strings.Split(gateway, ",") {
 		gatewayStr = strings.TrimSpace(gatewayStr)
 		if len(gatewayStr) == 0 {
 			continue
@@ -43,7 +47,7 @@ func Start(fd int, stack, gateway, portal, dns string) (io.Closer, error) {
 	}
 
 	var dnsHijack []string
-	for _, dnsStr := range strings.Split(dns, ",") { // "172.19.0.2" or "0.0.0.0"
+	for _, dnsStr := range strings.Split(dns, ",") {
 		dnsStr = strings.TrimSpace(dnsStr)
 		if len(dnsStr) == 0 {
 			continue
@@ -60,7 +64,7 @@ func Start(fd int, stack, gateway, portal, dns string) (io.Closer, error) {
 		AutoDetectInterface: false, // implements by VpnService::protect
 		Inet4Address:        prefix4,
 		Inet6Address:        prefix6,
-		MTU:                 9000, // private const val TUN_MTU = 9000 in TunService.kt
+		MTU:                 mtu,
 		FileDescriptor:      fd,
 	}
 

@@ -148,15 +148,67 @@ class AccessControlActivity : BaseActivity<AccessControlDesign>() {
             val comparator = if (reverse) base.thenDescending(sort) else base.then(sort)
 
             val pm = packageManager
-            val packages = pm.getInstalledPackages(PackageManager.GET_PERMISSIONS)
-            val leanbackPackages = runCatching {
-                val tvIntent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LEANBACK_LAUNCHER)
-                pm.queryIntentActivities(tvIntent, 0)
-                    .mapNotNull { it.activityInfo?.packageName }
-                    .toSet()
-            }.getOrDefault(emptySet())
+            val queryFlags = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.N) {
+                PackageManager.GET_PERMISSIONS or PackageManager.MATCH_UNINSTALLED_PACKAGES
+            } else {
+                PackageManager.GET_PERMISSIONS
+            }
 
-            packages.asSequence()
+            val packageMap = linkedMapOf<String, PackageInfo>()
+            runCatching { pm.getInstalledPackages(queryFlags) }
+                .getOrElse { pm.getInstalledPackages(PackageManager.GET_PERMISSIONS) }
+                .forEach { info -> packageMap[info.packageName] = info }
+
+            // Discover launchable apps across normal launcher, TV leanback launcher,
+            // and all user profiles (work profile / HyperOS / ColorOS dual-app space)
+            val launchablePackages = mutableSetOf<String>()
+            runCatching {
+                val mainIntent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+                pm.queryIntentActivities(mainIntent, PackageManager.MATCH_ALL)
+                    .mapNotNull { it.activityInfo?.packageName }
+                    .forEach { launchablePackages.add(it) }
+            }
+            runCatching {
+                val tvIntent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LEANBACK_LAUNCHER)
+                pm.queryIntentActivities(tvIntent, PackageManager.MATCH_ALL)
+                    .mapNotNull { it.activityInfo?.packageName }
+                    .forEach { launchablePackages.add(it) }
+            }
+            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.LOLLIPOP) {
+                runCatching {
+                    val userManager = getSystemService(android.os.UserManager::class.java)
+                    val launcherApps = getSystemService(android.content.pm.LauncherApps::class.java)
+                    userManager?.userProfiles?.forEach { profile ->
+                        launcherApps?.getActivityList(null, profile)?.forEach { info ->
+                            val pkg = info.applicationInfo.packageName
+                            if (!pkg.isNullOrBlank()) {
+                                launchablePackages.add(pkg)
+                                if (pkg !in packageMap) {
+                                    runCatching {
+                                        pm.getPackageInfo(pkg, PackageManager.GET_PERMISSIONS)
+                                    }.getOrNull()?.let { packageMap[pkg] = it }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Ensure critical Google / Play Store packages on Chinese ROMs (HyperOS/ColorOS)
+            // are never missed when installed under hidden/updated system flags
+            listOf(
+                "com.android.vending",
+                "com.google.android.gms",
+                "com.google.android.gsf",
+            ).forEach { essentialPkg ->
+                if (essentialPkg !in packageMap) {
+                    runCatching {
+                        pm.getPackageInfo(essentialPkg, queryFlags)
+                    }.getOrNull()?.let { packageMap[essentialPkg] = it }
+                }
+            }
+
+            packageMap.values.asSequence()
                 .filter {
                     it.packageName != packageName
                 }
@@ -165,12 +217,18 @@ class AccessControlActivity : BaseActivity<AccessControlDesign>() {
                 }
                 .filter {
                     systemApp ||
+                        it.packageName in selected ||
                         it.requestedPermissions?.contains(INTERNET) == true ||
                         it.applicationInfo!!.uid < android.os.Process.FIRST_APPLICATION_UID ||
-                        it.packageName in leanbackPackages
+                        it.packageName in launchablePackages
                 }
                 .filter {
-                    systemApp || !it.isSystemApp || it.packageName in leanbackPackages
+                    val isUpdatedSystem = (it.applicationInfo!!.flags and ApplicationInfo.FLAG_UPDATED_SYSTEM_APP) != 0
+                    systemApp ||
+                        it.packageName in selected ||
+                        !it.isSystemApp ||
+                        isUpdatedSystem ||
+                        it.packageName in launchablePackages
                 }
                 .map {
                     it.toAppInfo(pm)

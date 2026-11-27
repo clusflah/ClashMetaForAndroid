@@ -40,10 +40,11 @@ Java_com_github_kr328_clash_core_bridge_Bridge_nativeForceGc(JNIEnv *env, jobjec
 
 JNIEXPORT void JNICALL
 Java_com_github_kr328_clash_core_bridge_Bridge_nativeSetMemoryLimit(JNIEnv *env, jobject thiz,
-                                                                    jlong limit_bytes) {
+                                                                    jlong limit_bytes,
+                                                                    jint gc_percent) {
     TRACE_METHOD();
 
-    setMemoryLimit((int64_t) limit_bytes);
+    setMemoryLimit((int64_t) limit_bytes, (int) gc_percent);
 }
 
 JNIEXPORT void JNICALL
@@ -124,6 +125,7 @@ Java_com_github_kr328_clash_core_bridge_Bridge_nativeStartTun(JNIEnv *env, jobje
                                                               jstring gateway,
                                                               jstring portal,
                                                               jstring dns,
+                                                              jint mtu,
                                                               jobject cb) {
     TRACE_METHOD();
 
@@ -133,7 +135,7 @@ Java_com_github_kr328_clash_core_bridge_Bridge_nativeStartTun(JNIEnv *env, jobje
     scoped_string _dns = get_string(dns);
     jobject _interface = new_global(cb);
 
-    startTun(fd, _stack, _gateway, _portal, _dns, _interface);
+    startTun(fd, _stack, _gateway, _portal, _dns, mtu, _interface);
 }
 
 JNIEXPORT void JNICALL
@@ -378,6 +380,69 @@ Java_com_github_kr328_clash_core_bridge_Bridge_nativeClearOverride(JNIEnv *env, 
     TRACE_METHOD();
 
     clearOverride(slot);
+}
+
+JNIEXPORT jstring JNICALL
+Java_com_github_kr328_clash_core_bridge_Bridge_nativeReadExtendedOverride(JNIEnv *env, jobject thiz) {
+    TRACE_METHOD();
+
+    scoped_string response = readExtendedOverride();
+
+    return new_string(response);
+}
+
+JNIEXPORT void JNICALL
+Java_com_github_kr328_clash_core_bridge_Bridge_nativeWriteExtendedOverride(JNIEnv *env, jobject thiz,
+                                                                           jstring content) {
+    TRACE_METHOD();
+
+    scoped_string _content = get_string(content);
+
+    writeExtendedOverride(_content);
+}
+
+JNIEXPORT void JNICALL
+Java_com_github_kr328_clash_core_bridge_Bridge_nativeClearExtendedOverride(JNIEnv *env, jobject thiz) {
+    TRACE_METHOD();
+
+    clearExtendedOverride();
+}
+
+JNIEXPORT jstring JNICALL
+Java_com_github_kr328_clash_core_bridge_Bridge_nativeValidateYaml(JNIEnv *env, jobject thiz,
+                                                                  jstring content) {
+    TRACE_METHOD();
+
+    scoped_string _content = get_string(content);
+    scoped_string response = validateYaml(_content);
+
+    return new_string(response);
+}
+
+JNIEXPORT jstring JNICALL
+Java_com_github_kr328_clash_core_bridge_Bridge_nativeQueryConnections(JNIEnv *env, jobject thiz) {
+    TRACE_METHOD();
+
+    scoped_string response = queryConnections();
+
+    return new_string(response);
+}
+
+JNIEXPORT jboolean JNICALL
+Java_com_github_kr328_clash_core_bridge_Bridge_nativeCloseConnection(JNIEnv *env, jobject thiz,
+                                                                     jstring id) {
+    TRACE_METHOD();
+
+    scoped_string _id = get_string(id);
+
+    return (jboolean) closeConnection(_id);
+}
+
+JNIEXPORT void JNICALL
+Java_com_github_kr328_clash_core_bridge_Bridge_nativeCloseAllConnections(JNIEnv *env, jobject thiz) {
+    TRACE_METHOD();
+
+    closeAllConnections();
 }
 
 JNIEXPORT jstring JNICALL

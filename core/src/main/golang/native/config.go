@@ -66,6 +66,29 @@ func clearOverride(slot C.int) {
 	config.ClearOverride(config.OverrideSlot(slot))
 }
 
+//export readExtendedOverride
+func readExtendedOverride() *C.char {
+	return C.CString(config.ReadExtendedOverride())
+}
+
+//export writeExtendedOverride
+func writeExtendedOverride(content C.c_string) {
+	config.WriteExtendedOverride(C.GoString(content))
+}
+
+//export clearExtendedOverride
+func clearExtendedOverride() {
+	config.ClearExtendedOverride()
+}
+
+//export validateYaml
+func validateYaml(content C.c_string) *C.char {
+	if err := config.ValidateYaml(C.GoString(content)); err != nil {
+		return C.CString(err.Error())
+	}
+	return C.CString("")
+}
+
 //export setAgeSecretKey
 func setAgeSecretKey(key C.c_string) {
 	if key == nil {

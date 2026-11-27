@@ -1,6 +1,7 @@
 package config
 
 import (
+	"fmt"
 	"os"
 	P "path"
 	"runtime"
@@ -29,10 +30,68 @@ func logDns(cfg *config.RawConfig) {
 	}
 }
 
+func deepMergeMaps(base, overlay map[string]any) map[string]any {
+	if base == nil {
+		base = map[string]any{}
+	}
+	for k, v := range overlay {
+		if overlayMap, ok := v.(map[string]any); ok {
+			if baseMap, ok2 := base[k].(map[string]any); ok2 {
+				base[k] = deepMergeMaps(baseMap, overlayMap)
+				continue
+			}
+		}
+		base[k] = v
+	}
+	return base
+}
+
+func applyMergeYamlIfEnabled(configData []byte) ([]byte, error) {
+	ext := ParseExtendedOverride()
+	if !ext.Enabled || strings.TrimSpace(ext.MergeYaml) == "" {
+		return configData, nil
+	}
+
+	var baseMap map[string]any
+	if err := yaml.Unmarshal(configData, &baseMap); err != nil {
+		return nil, err
+	}
+
+	var overlayMap map[string]any
+	if err := yaml.Unmarshal([]byte(ext.MergeYaml), &overlayMap); err != nil {
+		return nil, fmt.Errorf("extended merge-yaml parse error: %w", err)
+	}
+
+	if len(overlayMap) == 0 {
+		return configData, nil
+	}
+
+	merged := deepMergeMaps(baseMap, overlayMap)
+	out, err := yaml.Marshal(merged)
+	if err != nil {
+		return nil, fmt.Errorf("extended merge-yaml marshal error: %w", err)
+	}
+	return out, nil
+}
+
+func ValidateYaml(content string) error {
+	var parsed map[string]any
+	if err := yaml.Unmarshal([]byte(content), &parsed); err != nil {
+		return err
+	}
+	_, err := config.UnmarshalRawConfig([]byte(content))
+	return err
+}
+
 func UnmarshalAndPatch(profilePath string) (*config.RawConfig, error) {
 	configPath := P.Join(profilePath, "config.yaml")
 
 	configData, err := os.ReadFile(configPath)
+	if err != nil {
+		return nil, err
+	}
+
+	configData, err = applyMergeYamlIfEnabled(configData)
 	if err != nil {
 		return nil, err
 	}

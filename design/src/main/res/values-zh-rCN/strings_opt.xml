@@ -1,0 +1,60 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Network / TUN Advanced -->
+    <string name="opt_tun_ipv4_cidr">TUN 虚拟网卡 IPv4 网段 (CIDR)</string>
+    <string name="opt_tun_ipv6_cidr">TUN 虚拟网卡 IPv6 网段 (CIDR)</string>
+    <string name="opt_tun_mtu">TUN MTU 大小</string>
+
+    <!-- Memory & Power Tuning -->
+    <string name="opt_runtime_tuning">内核内存与低功耗调优</string>
+    <string name="opt_go_mem_limit">Go 内存软上限 (GOMEMLIMIT)</string>
+    <string name="opt_go_mem_auto">自动（按设备内存适配）</string>
+    <string name="opt_go_mem_unlimited">不限制（Go 默认）</string>
+    <string name="opt_go_mem_48">48 MiB（极低内存设备）</string>
+    <string name="opt_go_mem_64">64 MiB（低内存设备）</string>
+    <string name="opt_go_mem_96">96 MiB（轻量均衡）</string>
+    <string name="opt_go_mem_128">128 MiB（均衡推荐）</string>
+    <string name="opt_go_mem_256">256 MiB（高性能）</string>
+    <string name="opt_go_gc_percent">Go 垃圾回收阈值 (GOGC)</string>
+    <string name="opt_go_gc_30">30%（激进回收，更低内存）</string>
+    <string name="opt_go_gc_50">50%（移动端推荐）</string>
+    <string name="opt_go_gc_75">75%（均衡）</string>
+    <string name="opt_go_gc_100">100%（Go 默认）</string>
+    <string name="opt_prefer_mrs">优先二进制规则集 (.mrs) 与低内存加载器</string>
+    <string name="opt_prefer_mrs_summary">启用 geodata-mode 与 memconservative 加载模式，降低内存峰值</string>
+    <string name="opt_provider_auto_update">后台周期更新外部规则集/节点集</string>
+    <string name="opt_provider_auto_off">关闭</string>
+    <string name="opt_provider_auto_6h">每 6 小时</string>
+    <string name="opt_provider_auto_12h">每 12 小时</string>
+    <string name="opt_provider_auto_24h">每 24 小时</string>
+    <string name="opt_provider_auto_72h">每 72 小时</string>
+
+    <!-- Personalization -->
+    <string name="opt_font_scale">应用内字号</string>
+    <string name="opt_font_small">小号 (85%)</string>
+    <string name="opt_font_default">标准 (100%)</string>
+    <string name="opt_font_large">大号 (115%)</string>
+    <string name="opt_font_xlarge">超大号 (130%)</string>
+    <string name="opt_language">应用内语言</string>
+    <string name="opt_lang_system">跟随系统</string>
+    <string name="opt_lang_zh_cn">简体中文</string>
+    <string name="opt_lang_zh_tw">繁體中文</string>
+    <string name="opt_lang_en">English</string>
+
+    <!-- New Core Features -->
+    <string name="opt_connections">实时连接监控</string>
+    <string name="opt_connections_summary">按应用聚合连接，查看命中规则、出口节点并一键断开</string>
+    <string name="opt_diagnostics">一键网络诊断</string>
+    <string name="opt_diagnostics_summary">检测本地 DNS 劫持、出口 IP 归属、TUN 状态与核心连通性</string>
+    <string name="opt_extended_override">增强覆写与预处理</string>
+    <string name="opt_extended_override_summary">自定义规则注入、DNS 模板、正则过滤节点、自定义 UA 与 Merge YAML</string>
+    <string name="opt_yaml_editor">YAML 编辑器</string>
+    <string name="opt_backup_sync">备份恢复与 WebDAV 同步</string>
+    <string name="opt_backup_sync_summary">一键打包导出/恢复完整配置，支持 WebDAV 多端同步</string>
+    <string name="opt_on_demand">按需连接（信任 Wi-Fi 自动化）</string>
+    <string name="opt_on_demand_summary">连入指定信任 Wi-Fi 时自动暂停代理或切直连，切回移动网络自动恢复</string>
+
+    <!-- Widget -->
+    <string name="opt_widget_title">Clash Meta 快捷控制</string>
+    <string name="opt_widget_description">一键启停代理、切换模式并查看当前配置</string>
+</resources>

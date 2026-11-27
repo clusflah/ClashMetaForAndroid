@@ -56,15 +56,22 @@ func forceGc() {
 }
 
 //export setMemoryLimit
-func setMemoryLimit(limitBytes C.int64_t) {
+func setMemoryLimit(limitBytes C.int64_t, gcPercent C.int) {
 	limit := int64(limitBytes)
+	gc := int(gcPercent)
 	if limit > 0 {
+		if gc <= 0 {
+			gc = 50
+		}
 		debug.SetMemoryLimit(limit)
-		debug.SetGCPercent(50)
-		log.Infoln("[APP] applied Go memory limit: %d MiB (GOGC=50)", limit/(1024*1024))
+		debug.SetGCPercent(gc)
+		log.Infoln("[APP] applied Go memory limit: %d MiB (GOGC=%d)", limit/(1024*1024), gc)
 	} else {
+		if gc <= 0 {
+			gc = 100
+		}
 		debug.SetMemoryLimit(math.MaxInt64)
-		debug.SetGCPercent(100)
-		log.Infoln("[APP] restored default Go memory limit (GOGC=100)")
+		debug.SetGCPercent(gc)
+		log.Infoln("[APP] restored Go memory limit to unlimited (GOGC=%d)", gc)
 	}
 }

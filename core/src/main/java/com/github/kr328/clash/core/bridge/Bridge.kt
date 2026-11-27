@@ -13,15 +13,18 @@ import java.io.File
 object Bridge {
     external fun nativeReset()
     external fun nativeForceGc()
-    external fun nativeSetMemoryLimit(limitBytes: Long)
+    external fun nativeSetMemoryLimit(limitBytes: Long, gcPercent: Int)
     external fun nativeSuspend(suspend: Boolean)
     external fun nativeQueryTunnelState(): String
     external fun nativeQueryTrafficNow(): Long
     external fun nativeQueryTrafficTotal(): Long
+    external fun nativeQueryConnections(): String
+    external fun nativeCloseConnection(id: String): Boolean
+    external fun nativeCloseAllConnections()
     external fun nativeNotifyDnsChanged(dnsList: String)
     external fun nativeNotifyTimeZoneChanged(name: String, offset: Int)
     external fun nativeNotifyInstalledAppChanged(uidList: String)
-    external fun nativeStartTun(fd: Int, stack: String, gateway: String, portal: String, dns: String, cb: TunInterface)
+    external fun nativeStartTun(fd: Int, stack: String, gateway: String, portal: String, dns: String, mtu: Int, cb: TunInterface)
     external fun nativeStopTun()
     external fun nativeStartHttp(listenAt: String): String?
     external fun nativeStopHttp()
@@ -48,6 +51,10 @@ object Bridge {
     external fun nativeReadOverride(slot: Int): String
     external fun nativeWriteOverride(slot: Int, content: String)
     external fun nativeClearOverride(slot: Int)
+    external fun nativeReadExtendedOverride(): String
+    external fun nativeWriteExtendedOverride(content: String)
+    external fun nativeClearExtendedOverride()
+    external fun nativeValidateYaml(content: String): String
     external fun nativeQueryConfiguration(): String
     external fun nativeSubscribeLogcat(callback: LogcatInterface)
     external fun nativeCoreVersion(): String
@@ -82,7 +89,7 @@ object Bridge {
             TvDeviceInfo.shouldDefaultLowMemoryMode(ctx)
         )
         if (initialLimit > 0L) {
-            nativeSetMemoryLimit(initialLimit)
+            nativeSetMemoryLimit(initialLimit, 50)
         }
     }
 }

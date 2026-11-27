@@ -64,7 +64,7 @@ func (t *remoteTun) close() {
 }
 
 //export startTun
-func startTun(fd C.int, stack, gateway, portal, dns C.c_string, callback unsafe.Pointer) C.int {
+func startTun(fd C.int, stack, gateway, portal, dns C.c_string, mtu C.int, callback unsafe.Pointer) C.int {
 	rTunLock.Lock()
 	defer rTunLock.Unlock()
 
@@ -78,12 +78,17 @@ func startTun(fd C.int, stack, gateway, portal, dns C.c_string, callback unsafe.
 	g := C.GoString(gateway)
 	p := C.GoString(portal)
 	d := C.GoString(dns)
+	m := uint32(0)
+	if mtu > 0 {
+		m = uint32(mtu)
+	}
 
 	remote := &remoteTun{callback: callback, closed: false, limit: semaphore.NewWeighted(4)}
 
+	// Register VpnService.protect() & UID resolver BEFORE starting sing_tun or loading profile
 	app.ApplyTunContext(remote.markSocket, remote.querySocketUid)
 
-	closer, err := tun.Start(f, s, g, p, d)
+	closer, err := tun.Start(f, s, g, p, d, m)
 	if err != nil {
 		remote.close()
 

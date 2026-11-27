@@ -24,6 +24,11 @@ object Clash {
         encodeDefaults = false
     }
 
+    private val LenientJson = Json {
+        ignoreUnknownKeys = true
+        encodeDefaults = true
+    }
+
     fun reset() {
         Bridge.nativeReset()
     }
@@ -32,8 +37,8 @@ object Clash {
         Bridge.nativeForceGc()
     }
 
-    fun setMemoryLimit(limitBytes: Long) {
-        Bridge.nativeSetMemoryLimit(limitBytes)
+    fun setMemoryLimit(limitBytes: Long, gcPercent: Int = 50) {
+        Bridge.nativeSetMemoryLimit(limitBytes, gcPercent)
     }
 
     fun suspendCore(suspended: Boolean) {
@@ -43,7 +48,7 @@ object Clash {
     fun queryTunnelState(): TunnelState {
         val json = Bridge.nativeQueryTunnelState()
 
-        return Json.decodeFromString(TunnelState.serializer(), json)
+        return LenientJson.decodeFromString(TunnelState.serializer(), json)
     }
 
     fun queryTrafficNow(): Traffic {
@@ -52,6 +57,27 @@ object Clash {
 
     fun queryTrafficTotal(): Traffic {
         return Bridge.nativeQueryTrafficTotal()
+    }
+
+    fun queryConnectionsJson(): String {
+        return Bridge.nativeQueryConnections()
+    }
+
+    fun queryConnections(): List<ConnectionInfo> {
+        return runCatching {
+            LenientJson.decodeFromString(
+                ListSerializer(ConnectionInfo.serializer()),
+                Bridge.nativeQueryConnections()
+            )
+        }.getOrDefault(emptyList())
+    }
+
+    fun closeConnection(id: String): Boolean {
+        return Bridge.nativeCloseConnection(id)
+    }
+
+    fun closeAllConnections() {
+        Bridge.nativeCloseAllConnections()
     }
 
     fun notifyDnsChanged(dns: List<String>) {
@@ -74,10 +100,11 @@ object Clash {
         gateway: String,
         portal: String,
         dns: String,
+        mtu: Int = 9000,
         markSocket: (Int) -> Boolean,
         querySocketUid: (protocol: Int, source: InetSocketAddress, target: InetSocketAddress) -> Int
     ) {
-        Bridge.nativeStartTun(fd, stack, gateway, portal, dns, object : TunInterface {
+        Bridge.nativeStartTun(fd, stack, gateway, portal, dns, mtu, object : TunInterface {
             override fun markSocket(fd: Int) {
                 markSocket(fd)
             }
@@ -119,7 +146,7 @@ object Clash {
 
     fun queryGroup(name: String, sort: ProxySort): ProxyGroup {
         return Bridge.nativeQueryGroup(name, sort.name)
-            ?.let { Json.Default.decodeFromString(ProxyGroup.serializer(), it) }
+            ?.let { LenientJson.decodeFromString(ProxyGroup.serializer(), it) }
             ?: ProxyGroup("Unknown", emptyList(), "")
     }
 
@@ -148,7 +175,7 @@ object Clash {
                 object : FetchCallback {
                     override fun report(statusJson: String) {
                         reportStatus(
-                            Json.Default.decodeFromString(
+                            LenientJson.decodeFromString(
                                 FetchStatus.serializer(),
                                 statusJson
                             )
@@ -180,7 +207,7 @@ object Clash {
             Json.Default.decodeFromString(JsonArray.serializer(), Bridge.nativeQueryProviders())
 
         return List(providers.size) {
-            Json.Default.decodeFromJsonElement(Provider.serializer(), providers[it])
+            LenientJson.decodeFromJsonElement(Provider.serializer(), providers[it])
         }
     }
 
@@ -215,8 +242,33 @@ object Clash {
         Bridge.nativeClearOverride(slot.ordinal)
     }
 
+    fun queryExtendedOverride(): ExtendedOverride {
+        return try {
+            LenientJson.decodeFromString(
+                ExtendedOverride.serializer(),
+                Bridge.nativeReadExtendedOverride()
+            )
+        } catch (e: Exception) {
+            ExtendedOverride()
+        }
+    }
+
+    fun patchExtendedOverride(override: ExtendedOverride) {
+        Bridge.nativeWriteExtendedOverride(
+            LenientJson.encodeToString(ExtendedOverride.serializer(), override)
+        )
+    }
+
+    fun clearExtendedOverride() {
+        Bridge.nativeClearExtendedOverride()
+    }
+
+    fun validateYaml(content: String): String {
+        return Bridge.nativeValidateYaml(content)
+    }
+
     fun queryConfiguration(): UiConfiguration {
-        return Json.Default.decodeFromString(
+        return LenientJson.decodeFromString(
             UiConfiguration.serializer(),
             Bridge.nativeQueryConfiguration()
         )
@@ -226,7 +278,7 @@ object Clash {
         return Channel<LogMessage>(32).apply {
             Bridge.nativeSubscribeLogcat(object : LogcatInterface {
                 override fun received(jsonPayload: String) {
-                    trySend(Json.decodeFromString(LogMessage.serializer(), jsonPayload))
+                    trySend(LenientJson.decodeFromString(LogMessage.serializer(), jsonPayload))
                 }
             })
         }
@@ -259,6 +311,6 @@ object Clash {
     }
 
     private fun parseAgeKeyPair(value: String): AgeKeyPair {
-        return Json.Default.decodeFromString(AgeKeyPair.serializer(), value)
+        return LenientJson.decodeFromString(AgeKeyPair.serializer(), value)
     }
 }

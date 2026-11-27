@@ -90,6 +90,29 @@ abstract class BaseActivity<D : Design<*>> : AppCompatActivity(),
         }
     }
 
+    override fun attachBaseContext(newBase: android.content.Context) {
+        val store = UiStore(newBase)
+        val config = Configuration(newBase.resources.configuration)
+
+        val scale = store.fontScaleMultiplier()
+        if (scale != 1.0f) {
+            config.fontScale = (config.fontScale.takeIf { it > 0f } ?: 1.0f) * scale
+        }
+
+        val locale = when (store.appLanguage) {
+            "zh-CN" -> Locale.SIMPLIFIED_CHINESE
+            "zh-TW" -> Locale.TRADITIONAL_CHINESE
+            "en" -> Locale.ENGLISH
+            else -> null
+        }
+        if (locale != null) {
+            Locale.setDefault(locale)
+            config.setLocale(locale)
+        }
+
+        super.attachBaseContext(newBase.createConfigurationContext(config))
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         applyDayNight()

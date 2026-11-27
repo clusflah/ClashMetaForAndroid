@@ -68,6 +68,38 @@ class AppSettingsDesign(
                 }
             }
 
+            selectableList(
+                value = uiStore::fontScalePreset,
+                values = arrayOf("small", "default", "large", "xlarge"),
+                valuesText = arrayOf(
+                    R.string.opt_font_small,
+                    R.string.opt_font_default,
+                    R.string.opt_font_large,
+                    R.string.opt_font_xlarge,
+                ),
+                title = R.string.opt_font_scale
+            ) {
+                listener = OnChangedListener {
+                    requests.trySend(Request.ReCreateAllActivities)
+                }
+            }
+
+            selectableList(
+                value = uiStore::appLanguage,
+                values = arrayOf("system", "zh-CN", "zh-TW", "en"),
+                valuesText = arrayOf(
+                    R.string.opt_lang_system,
+                    R.string.opt_lang_zh_cn,
+                    R.string.opt_lang_zh_tw,
+                    R.string.opt_lang_en,
+                ),
+                title = R.string.opt_language
+            ) {
+                listener = OnChangedListener {
+                    requests.trySend(Request.ReCreateAllActivities)
+                }
+            }
+
             switch(
                 value = uiStore::hideAppIcon,
                 icon = R.drawable.ic_baseline_hide,
@@ -90,7 +122,7 @@ class AppSettingsDesign(
                 }
             }
 
-            category(R.string.service)
+            category(R.string.opt_runtime_tuning)
 
             switch(
                 value = srvStore::dynamicNotification,
@@ -109,6 +141,58 @@ class AppSettingsDesign(
             ) {
                 enabled = !running
             }
+
+            selectableList(
+                value = srvStore::goMemoryLimitMb,
+                values = arrayOf(-1, 48, 64, 96, 128, 256, 0),
+                valuesText = arrayOf(
+                    R.string.opt_go_mem_auto,
+                    R.string.opt_go_mem_48,
+                    R.string.opt_go_mem_64,
+                    R.string.opt_go_mem_96,
+                    R.string.opt_go_mem_128,
+                    R.string.opt_go_mem_256,
+                    R.string.opt_go_mem_unlimited,
+                ),
+                title = R.string.opt_go_mem_limit
+            ) {
+                enabled = !running
+            }
+
+            selectableList(
+                value = srvStore::goGcPercent,
+                values = arrayOf(30, 50, 75, 100),
+                valuesText = arrayOf(
+                    R.string.opt_go_gc_30,
+                    R.string.opt_go_gc_50,
+                    R.string.opt_go_gc_75,
+                    R.string.opt_go_gc_100,
+                ),
+                title = R.string.opt_go_gc_percent
+            ) {
+                enabled = !running
+            }
+
+            switch(
+                value = srvStore::preferMrsBinary,
+                title = R.string.opt_prefer_mrs,
+                summary = R.string.opt_prefer_mrs_summary
+            ) {
+                enabled = !running
+            }
+
+            selectableList(
+                value = srvStore::backgroundProviderUpdateHours,
+                values = arrayOf(0, 6, 12, 24, 72),
+                valuesText = arrayOf(
+                    R.string.opt_provider_auto_off,
+                    R.string.opt_provider_auto_6h,
+                    R.string.opt_provider_auto_12h,
+                    R.string.opt_provider_auto_24h,
+                    R.string.opt_provider_auto_72h,
+                ),
+                title = R.string.opt_provider_auto_update
+            )
 
             category(R.string.about)
 
