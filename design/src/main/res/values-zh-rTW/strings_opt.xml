@@ -54,16 +54,16 @@
 
     <!-- Feature Titles & Summaries -->
     <string name="opt_connections">即時連線</string>
-    <string name="opt_connections_summary">依應用程式與規則監控流量</string>
+    <string name="opt_connections_summary">應用與規則流量</string>
     <string name="opt_diagnostics">網路診斷</string>
-    <string name="opt_diagnostics_summary">DNS 劫持、出口 IP 與 TUN</string>
+    <string name="opt_diagnostics_summary">DNS · 出口與 TUN</string>
     <string name="opt_extended_override">進階覆寫</string>
-    <string name="opt_extended_override_summary">規則注入、DNS 與正則過濾</string>
+    <string name="opt_extended_override_summary">規則注入與過濾</string>
     <string name="opt_yaml_editor">YAML 編輯器</string>
     <string name="opt_backup_sync">備份同步</string>
-    <string name="opt_backup_sync_summary">本機打包與 WebDAV 同步</string>
+    <string name="opt_backup_sync_summary">本機與 WebDAV</string>
     <string name="opt_on_demand">按需連線</string>
-    <string name="opt_on_demand_summary">信任 Wi-Fi 自動化</string>
+    <string name="opt_on_demand_summary">信任 Wi-Fi 策略</string>
 
     <!-- Dashboard -->
     <string name="opt_status_running">執行中</string>
@@ -84,14 +84,14 @@
     <string name="opt_tile_profiles">訂閱設定</string>
     <string name="opt_tile_profiles_empty">尚未選擇設定</string>
     <string name="opt_tile_providers">外部資源</string>
-    <string name="opt_tile_providers_sub">規則集與節點集管理</string>
+    <string name="opt_tile_providers_sub">規則集與節點集</string>
     <string name="opt_tile_logs">執行日誌</string>
-    <string name="opt_tile_logs_sub">支援層級與關鍵字篩選</string>
+    <string name="opt_tile_logs_sub">層級與關鍵字</string>
     <string name="opt_tile_remote">掃碼遙控</string>
-    <string name="opt_tile_remote_sub">區域網路網頁控制台</string>
+    <string name="opt_tile_remote_sub">區域網控制台</string>
     <string name="opt_tile_settings">系統設定</string>
-    <string name="opt_tile_settings_sub">網路、記憶體、字體與語言</string>
-    <string name="opt_on_demand_badge">已設定 %1$d 個信任 Wi-Fi</string>
+    <string name="opt_tile_settings_sub">網路 · 記憶體與介面</string>
+    <string name="opt_on_demand_badge">已設 %1$d 個 Wi-Fi</string>
 
     <!-- Proxies -->
     <string name="opt_proxy_title">節點代理</string>
@@ -122,6 +122,27 @@
     <string name="opt_conn_close_all">斷開全部</string>
     <string name="opt_conn_pause">暫停更新</string>
     <string name="opt_conn_resume">恢復更新</string>
+    <string name="opt_conn_sort_time">最新</string>
+    <string name="opt_conn_sort_speed">速率</string>
+    <string name="opt_conn_sort_traffic">流量</string>
+
+    <!-- Providers & Settings HUD -->
+    <string name="opt_providers_update_all">全部更新</string>
+    <string name="opt_providers_empty">目前設定未包含外部規則集或節點集</string>
+    <string name="opt_providers_just_now">剛剛更新</string>
+    <string name="opt_providers_mins_ago">%1$d 分鐘前</string>
+    <string name="opt_providers_hours_ago">%1$d 小時前</string>
+    <string name="opt_providers_days_ago">%1$d 天前</string>
+    <string name="opt_settings_hub_core">核心與網路</string>
+    <string name="opt_settings_hub_automation">覆寫與自動化</string>
+    <string name="opt_settings_app_sub">自啟、外觀、字體、語言與記憶體調校</string>
+    <string name="opt_settings_net_sub">VPN 路由、DNS 劫持、協定堆疊與分應用代理</string>
+    <string name="opt_settings_override_sub">連接埠、嗅探與基礎核心欄位覆寫</string>
+    <string name="opt_settings_meta_sub">Geo 資料集、憑證與核心特性</string>
+    <string name="opt_logs_start_stream">開啟即時終端監控</string>
+    <string name="opt_logs_start_stream_sub">即時擷取並語法高亮核心連線與分流日誌</string>
+    <string name="opt_logs_history_title">歷史日誌檔案</string>
+    <string name="opt_logs_history_empty">尚無歷史日誌記錄</string>
 
     <!-- Diagnostics -->
     <string name="opt_diag_core">核心與設定</string>

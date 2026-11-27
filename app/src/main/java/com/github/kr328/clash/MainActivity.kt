@@ -274,6 +274,15 @@ class MainActivity : BaseComposeActivity() {
                                 connJson.decodeFromString(ListSerializer(ConnectionInfo.serializer()), raw).size
                             }.getOrDefault(connCount)
                         }
+                        var currentDelay = state.activeNodeDelay
+                        if (tickCount % 5 == 0) {
+                            currentDelay = runCatching {
+                                withClash {
+                                    val first = queryProxyGroupNames(true).firstOrNull()
+                                    if (first != null) resolveLeafDelay(first) else 0
+                                }
+                            }.getOrDefault(currentDelay)
+                        }
 
                         state = state.copy(
                             running = true,
@@ -283,6 +292,7 @@ class MainActivity : BaseComposeActivity() {
                             uploadHistory = nextUpHist,
                             downloadHistory = nextDownHist,
                             activeConnectionsCount = connCount,
+                            activeNodeDelay = currentDelay,
                             totalUpBytes = totUp,
                             totalDownBytes = totDown,
                         )
@@ -369,8 +379,7 @@ class MainActivity : BaseComposeActivity() {
                         if (first != null) {
                             val group = queryProxyGroup(first, ProxySort.Default)
                             activeNode = "$first · ${group.now}"
-                            val matched = group.proxies.firstOrNull { it.name == group.now }
-                            activeDelay = matched?.delay?.takeIf { it in 1 until MAX_VALID_DELAY } ?: 0
+                            activeDelay = resolveLeafDelay(first)
                         }
                     }
                 }
@@ -492,6 +501,23 @@ class MainActivity : BaseComposeActivity() {
 
         ShortcutManagerCompat.setDynamicShortcuts(this, listOf(toggle, start, stop))
     }
+}
+
+private fun com.github.kr328.clash.service.remote.IClashManager.resolveLeafDelay(rootGroupName: String): Int {
+    var currName = rootGroupName
+    repeat(4) {
+        val g = runCatching { queryProxyGroup(currName, ProxySort.Default) }.getOrNull() ?: return 0
+        val target = g.proxies.firstOrNull { it.name == g.now } ?: return 0
+        val d = target.delay
+        if (!target.isGroup) {
+            return if (d in 1 until MAX_VALID_DELAY) d else 0
+        }
+        if (d in 1 until MAX_VALID_DELAY && target.name == currName) {
+            return d
+        }
+        currName = target.name
+    }
+    return 0
 }
 
 private fun unpackTrafficHalf(value: Long): Long {
@@ -821,9 +847,13 @@ private fun MainDashboardScreen(
                                 )
                                 Text(
                                     text = tile.subtitle,
-                                    style = MaterialTheme.typography.labelSmall,
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        fontSize = 10.5.sp,
+                                        letterSpacing = 0.sp
+                                    ),
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     maxLines = 1,
+                                    softWrap = false,
                                     overflow = TextOverflow.Ellipsis
                                 )
                             }
@@ -842,11 +872,20 @@ private fun FeaturedProxyHudCard(
     modifier: Modifier = Modifier,
 ) {
     val ext = LocalCmfaColors.current
+    val validDelay = state.running && state.activeNodeDelay in 1 until MAX_VALID_DELAY
     val delayColor = when {
-        !state.running || state.activeNodeDelay <= 0 -> MaterialTheme.colorScheme.outline
-        state.activeNodeDelay < 150 -> ext.success
-        state.activeNodeDelay < 400 -> ext.warning
+        !validDelay -> if (state.running) ext.accentCyan else MaterialTheme.colorScheme.outline
+        state.activeNodeDelay < 500 -> ext.success
+        state.activeNodeDelay <= 800 -> ext.warning
         else -> ext.danger
+    }
+    val healthFraction = when {
+        !state.running -> 0f
+        !validDelay -> 0.55f
+        state.activeNodeDelay < 300 -> 1f
+        state.activeNodeDelay < 500 -> 0.82f
+        state.activeNodeDelay <= 800 -> 0.55f
+        else -> 0.30f
     }
 
     HudGlassSurface(
@@ -895,7 +934,11 @@ private fun FeaturedProxyHudCard(
                             .background(delayColor)
                     )
                     Text(
-                        text = if (state.running && state.activeNodeDelay > 0) "${state.activeNodeDelay}ms" else "—",
+                        text = when {
+                            validDelay -> "${state.activeNodeDelay} ms"
+                            state.running -> stringResource(DesignR.string.opt_status_running)
+                            else -> "—"
+                        },
                         style = HudMonoTextStyle.copy(fontSize = 11.sp, fontWeight = FontWeight.SemiBold),
                         color = delayColor,
                         maxLines = 1,
@@ -904,7 +947,7 @@ private fun FeaturedProxyHudCard(
                 }
             }
 
-            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(
                     text = stringResource(DesignR.string.opt_tile_proxy),
                     style = MaterialTheme.typography.titleMedium,
@@ -917,11 +960,28 @@ private fun FeaturedProxyHudCard(
                         if (state.running) stringResource(DesignR.string.opt_tile_proxy_sub_active)
                         else stringResource(DesignR.string.opt_tile_proxy_sub_idle)
                     },
-                    style = MaterialTheme.typography.labelSmall,
+                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp),
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
+                // Symmetrical 3dp link-health bar mirroring the Connections card
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(3.dp)
+                        .clip(RoundedCornerShape(2.dp))
+                        .background(ext.recessedSurface)
+                ) {
+                    if (healthFraction > 0f) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxHeight()
+                                .fillMaxWidth(healthFraction)
+                                .background(delayColor)
+                        )
+                    }
+                }
             }
         }
     }
@@ -993,6 +1053,13 @@ private fun FeaturedConnectionsHudCard(
                     text = stringResource(DesignR.string.opt_connections),
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = stringResource(DesignR.string.opt_connections_summary),
+                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )

@@ -54,16 +54,16 @@
 
     <!-- Feature Titles & Summaries -->
     <string name="opt_connections">Connections</string>
-    <string name="opt_connections_summary">Live traffic by app &amp; rule</string>
+    <string name="opt_connections_summary">App &amp; rule traffic</string>
     <string name="opt_diagnostics">Diagnostics</string>
-    <string name="opt_diagnostics_summary">DNS hijack, Exit IP &amp; TUN</string>
+    <string name="opt_diagnostics_summary">DNS, Exit &amp; TUN</string>
     <string name="opt_extended_override">Preprocessing</string>
-    <string name="opt_extended_override_summary">Rules, DNS, regex &amp; YAML merge</string>
+    <string name="opt_extended_override_summary">Rules &amp; filters</string>
     <string name="opt_yaml_editor">YAML Editor</string>
     <string name="opt_backup_sync">Backup &amp; Sync</string>
-    <string name="opt_backup_sync_summary">Local ZIP &amp; WebDAV cloud</string>
+    <string name="opt_backup_sync_summary">ZIP &amp; WebDAV</string>
     <string name="opt_on_demand">On-Demand</string>
-    <string name="opt_on_demand_summary">Trusted Wi-Fi automation</string>
+    <string name="opt_on_demand_summary">Trusted Wi-Fi</string>
 
     <!-- Dashboard -->
     <string name="opt_status_running">Running</string>
@@ -84,14 +84,14 @@
     <string name="opt_tile_profiles">Profiles</string>
     <string name="opt_tile_profiles_empty">No active profile</string>
     <string name="opt_tile_providers">Providers</string>
-    <string name="opt_tile_providers_sub">Rule &amp; proxy providers</string>
+    <string name="opt_tile_providers_sub">Rule &amp; proxy sets</string>
     <string name="opt_tile_logs">Logs</string>
-    <string name="opt_tile_logs_sub">Filterable live logcat</string>
+    <string name="opt_tile_logs_sub">Terminal stream</string>
     <string name="opt_tile_remote">Remote</string>
-    <string name="opt_tile_remote_sub">LAN web console &amp; QR push</string>
+    <string name="opt_tile_remote_sub">LAN web console</string>
     <string name="opt_tile_settings">Settings</string>
-    <string name="opt_tile_settings_sub">VPN, memory, font &amp; language</string>
-    <string name="opt_on_demand_badge">%1$d trusted Wi-Fi</string>
+    <string name="opt_tile_settings_sub">VPN, RAM &amp; UI</string>
+    <string name="opt_on_demand_badge">%1$d Wi-Fi rules</string>
 
     <!-- Proxies -->
     <string name="opt_proxy_title">Proxies</string>
@@ -122,6 +122,27 @@
     <string name="opt_conn_close_all">Close all</string>
     <string name="opt_conn_pause">Pause</string>
     <string name="opt_conn_resume">Resume</string>
+    <string name="opt_conn_sort_time">Time</string>
+    <string name="opt_conn_sort_speed">Speed</string>
+    <string name="opt_conn_sort_traffic">Traffic</string>
+
+    <!-- Providers & Settings HUD -->
+    <string name="opt_providers_update_all">Update All</string>
+    <string name="opt_providers_empty">No external providers in active profile</string>
+    <string name="opt_providers_just_now">Just now</string>
+    <string name="opt_providers_mins_ago">%1$d min ago</string>
+    <string name="opt_providers_hours_ago">%1$d hr ago</string>
+    <string name="opt_providers_days_ago">%1$d d ago</string>
+    <string name="opt_settings_hub_core">Core &amp; Network</string>
+    <string name="opt_settings_hub_automation">Overrides &amp; Sync</string>
+    <string name="opt_settings_app_sub">Auto-start, theme, font, language &amp; Go runtime</string>
+    <string name="opt_settings_net_sub">VPN routing, DNS hijack, TUN stack &amp; per-app proxy</string>
+    <string name="opt_settings_override_sub">Ports, sniffer &amp; base core session overrides</string>
+    <string name="opt_settings_meta_sub">Geo databases, certificates &amp; core features</string>
+    <string name="opt_logs_start_stream">Start Live Terminal Stream</string>
+    <string name="opt_logs_start_stream_sub">Capture &amp; syntax-highlight real-time Mihomo core logs</string>
+    <string name="opt_logs_history_title">Recorded Log Sessions</string>
+    <string name="opt_logs_history_empty">No saved log files</string>
 
     <!-- Diagnostics -->
     <string name="opt_diag_core">Core &amp; Profile</string>

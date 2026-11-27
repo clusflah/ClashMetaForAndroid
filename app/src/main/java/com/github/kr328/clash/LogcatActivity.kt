@@ -19,6 +19,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
@@ -30,6 +31,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.AnnotatedString
@@ -421,8 +423,8 @@ private fun LogcatScreen(
                     }
                 }
 
-                // High-density dark HUD terminal viewport
-                Box(
+                // High-density dark HUD terminal viewport with top status bar & bottom fade mask
+                Column(
                     modifier = Modifier
                         .fillMaxSize()
                         .padding(start = 10.dp, end = 10.dp, bottom = 10.dp)
@@ -430,67 +432,115 @@ private fun LogcatScreen(
                         .background(ext.terminalBg)
                         .border(cmfaCardBorder(highlighted = streaming), RoundedCornerShape(12.dp))
                 ) {
-                    LazyColumn(
-                        state = listState,
-                        contentPadding = PaddingValues(vertical = 4.dp),
-                        modifier = Modifier.fillMaxSize()
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(Color(0xFF0C1322))
+                            .padding(horizontal = 10.dp, vertical = 5.dp)
                     ) {
-                        items(filtered) { msg ->
-                            val (levelColor, shortTag) = when (msg.level) {
-                                LogMessage.Level.Error -> Color(0xFFFB7185) to "ERR"
-                                LogMessage.Level.Warning -> Color(0xFFFBBF24) to "WRN"
-                                LogMessage.Level.Info -> Color(0xFF38BDF8) to "INF"
-                                LogMessage.Level.Debug -> Color(0xFF94A3B8) to "DBG"
-                                else -> Color(0xFF94A3B8) to "LOG"
-                            }
-                            val highlighted = remember(msg.message) { highlightLogSyntax(msg.message) }
-
-                            Column(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .bouncyClickable(pressedScale = 0.99f, haptic = false) {
-                                        onCopyMessage(msg)
-                                    }
-                                    .padding(horizontal = 10.dp, vertical = 6.dp)
-                            ) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                    modifier = Modifier.fillMaxWidth()
-                                ) {
-                                    Text(
-                                        text = timeFmt.format(msg.time),
-                                        style = HudMonoTextStyle.copy(fontSize = 10.sp),
-                                        color = Color(0xFF64748B)
-                                    )
-                                    Text(
-                                        text = shortTag,
-                                        style = HudMonoTextStyle.copy(
-                                            fontSize = 10.sp,
-                                            fontWeight = FontWeight.Bold
-                                        ),
-                                        color = levelColor,
-                                        modifier = Modifier
-                                            .clip(RoundedCornerShape(3.dp))
-                                            .background(levelColor.copy(alpha = 0.14f))
-                                            .padding(horizontal = 4.dp, vertical = 0.5.dp)
-                                    )
-                                }
-                                Spacer(Modifier.height(3.dp))
-                                Text(
-                                    text = highlighted,
-                                    style = HudMonoTextStyle.copy(
-                                        fontSize = 11.5.sp,
-                                        lineHeight = 16.sp
-                                    ),
-                                    color = Color(0xFFCBD5E1)
-                                )
-                            }
-                            HorizontalDivider(
-                                thickness = 0.5.dp,
-                                color = ext.terminalDivider
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(5.dp)
+                        ) {
+                            Box(Modifier.size(6.dp).clip(CircleShape).background(Color(0xFFFB7185).copy(alpha = 0.75f)))
+                            Box(Modifier.size(6.dp).clip(CircleShape).background(Color(0xFFFBBF24).copy(alpha = 0.75f)))
+                            Box(Modifier.size(6.dp).clip(CircleShape).background(Color(0xFF34D399).copy(alpha = 0.85f)))
+                            Spacer(Modifier.width(4.dp))
+                            Text(
+                                text = if (streaming) "LIVE STREAM // MIHOMO" else "LOG ARCHIVE // MIHOMO",
+                                style = HudMonoTextStyle.copy(
+                                    fontSize = 9.5.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    letterSpacing = 0.8.sp
+                                ),
+                                color = Color(0xFF94A3B8)
                             )
                         }
+                        Text(
+                            text = "UTF-8 · TNUM",
+                            style = HudMonoTextStyle.copy(fontSize = 9.sp, letterSpacing = 0.5.sp),
+                            color = Color(0xFF475569)
+                        )
+                    }
+                    HorizontalDivider(thickness = 0.5.dp, color = ext.terminalDivider)
+
+                    Box(modifier = Modifier.fillMaxSize()) {
+                        LazyColumn(
+                            state = listState,
+                            contentPadding = PaddingValues(top = 4.dp, bottom = 22.dp),
+                            modifier = Modifier.fillMaxSize()
+                        ) {
+                            items(filtered) { msg ->
+                                val (levelColor, shortTag) = when (msg.level) {
+                                    LogMessage.Level.Error -> Color(0xFFFB7185) to "ERR"
+                                    LogMessage.Level.Warning -> Color(0xFFFBBF24) to "WRN"
+                                    LogMessage.Level.Info -> Color(0xFF38BDF8) to "INF"
+                                    LogMessage.Level.Debug -> Color(0xFF94A3B8) to "DBG"
+                                    else -> Color(0xFF94A3B8) to "LOG"
+                                }
+                                val highlighted = remember(msg.message) { highlightLogSyntax(msg.message) }
+
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .bouncyClickable(pressedScale = 0.99f, haptic = false) {
+                                            onCopyMessage(msg)
+                                        }
+                                        .padding(horizontal = 10.dp, vertical = 6.dp)
+                                ) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        Text(
+                                            text = timeFmt.format(msg.time),
+                                            style = HudMonoTextStyle.copy(fontSize = 10.sp),
+                                            color = Color(0xFF64748B)
+                                        )
+                                        Text(
+                                            text = shortTag,
+                                            style = HudMonoTextStyle.copy(
+                                                fontSize = 10.sp,
+                                                fontWeight = FontWeight.Bold
+                                            ),
+                                            color = levelColor,
+                                            modifier = Modifier
+                                                .clip(RoundedCornerShape(3.dp))
+                                                .background(levelColor.copy(alpha = 0.14f))
+                                                .padding(horizontal = 4.dp, vertical = 0.5.dp)
+                                        )
+                                    }
+                                    Spacer(Modifier.height(3.dp))
+                                    Text(
+                                        text = highlighted,
+                                        style = HudMonoTextStyle.copy(
+                                            fontSize = 11.5.sp,
+                                            lineHeight = 16.sp
+                                        ),
+                                        color = Color(0xFFCBD5E1)
+                                    )
+                                }
+                                HorizontalDivider(
+                                    thickness = 0.5.dp,
+                                    color = ext.terminalDivider
+                                )
+                            }
+                        }
+
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.BottomCenter)
+                                .fillMaxWidth()
+                                .height(20.dp)
+                                .background(
+                                    Brush.verticalGradient(
+                                        colors = listOf(Color.Transparent, ext.terminalBg)
+                                    )
+                                )
+                        )
                     }
                 }
             }

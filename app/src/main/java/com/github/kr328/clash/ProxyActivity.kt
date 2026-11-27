@@ -524,8 +524,8 @@ private fun ProxyNodeHudCard(
     }
     val (delayColor, signalLevel) = when {
         !validDelay -> MaterialTheme.colorScheme.outline to 0
-        proxy.delay < 150 -> ext.success to 3
-        proxy.delay < 400 -> ext.warning to 2
+        proxy.delay < 500 -> ext.success to 3
+        proxy.delay <= 800 -> ext.warning to 2
         else -> ext.danger to 1
     }
 
@@ -540,10 +540,10 @@ private fun ProxyNodeHudCard(
             .border(cmfaCardBorder(highlighted = isSelected), shape)
             .then(
                 if (isSelected) Modifier.hudCornerReticles(
-                    color = ext.accentCyan.copy(alpha = 0.55f),
-                    armLength = 6.dp,
-                    strokeWidth = 1.dp,
-                    inset = 4.dp
+                    color = ext.accentCyan.copy(alpha = 0.58f),
+                    cornerRadius = 12.dp,
+                    tailLength = 5.dp,
+                    strokeWidth = 1.2.dp
                 ) else Modifier
             )
             .bouncyClickable(enabled = selectable, pressedScale = 0.96f, onClick = onSelect)

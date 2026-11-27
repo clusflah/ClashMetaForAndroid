@@ -7,6 +7,7 @@ import android.graphics.drawable.Drawable
 import android.os.Bundle
 import androidx.activity.compose.setContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
@@ -22,6 +23,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
@@ -59,15 +61,39 @@ import java.util.Locale
 
 private const val SYSTEM_UNKNOWN_KEY = "System / Unknown"
 
+enum class ConnProtoFilter { ALL, TCP, UDP, DNS }
+enum class ConnSortMode { TIME, SPEED, TRAFFIC }
+
+data class ConnRate(
+    val upBytesPerSec: Long = 0L,
+    val downBytesPerSec: Long = 0L,
+) {
+    val totalBytesPerSec: Long get() = upBytesPerSec + downBytesPerSec
+}
+
+private fun ConnectionInfo.isDnsTraffic(): Boolean {
+    return destinationPort == "53" ||
+        destinationPort == "853" ||
+        type.contains("dns", ignoreCase = true) ||
+        host.contains("dns", ignoreCase = true) ||
+        displayRule.contains("dns", ignoreCase = true)
+}
+
 class ConnectionsActivity : BaseComposeActivity() {
 
     private val json = Json { ignoreUnknownKeys = true }
     private var connections by mutableStateOf<List<ConnectionInfo>>(emptyList())
+    private var connRates by mutableStateOf<Map<String, ConnRate>>(emptyMap())
     private var paused by mutableStateOf(false)
     private var groupByApp by mutableStateOf(true)
+    private var protoFilter by mutableStateOf(ConnProtoFilter.ALL)
+    private var sortMode by mutableStateOf(ConnSortMode.TIME)
     private var searchQuery by mutableStateOf("")
     private var appLabelCache = mutableStateMapOf<String, String>()
     private var appIconCache = mutableStateMapOf<String, ImageBitmap?>()
+
+    private var prevBytesById: Map<String, Pair<Long, Long>> = emptyMap()
+    private var prevSampleTimeMs: Long = 0L
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -76,15 +102,20 @@ class ConnectionsActivity : BaseComposeActivity() {
             CmfaTheme {
                 ConnectionsScreen(
                     connections = connections,
+                    connRates = connRates,
                     appLabels = appLabelCache,
                     appIcons = appIconCache,
                     paused = paused,
                     groupByApp = groupByApp,
+                    protoFilter = protoFilter,
+                    sortMode = sortMode,
                     searchQuery = searchQuery,
                     clashRunning = clashRunning,
                     onBack = { finish() },
                     onTogglePause = { paused = !paused },
                     onToggleGroupByApp = { groupByApp = !groupByApp },
+                    onChangeProtoFilter = { protoFilter = it },
+                    onChangeSortMode = { sortMode = it },
                     onSearchChange = { searchQuery = it },
                     onCloseConnection = { id ->
                         launch {
@@ -123,10 +154,31 @@ class ConnectionsActivity : BaseComposeActivity() {
     }
 
     private suspend fun refreshOnce() {
+        val nowMs = System.currentTimeMillis()
         val list = runCatching {
             val raw = withClash { queryConnectionsJson() }
             json.decodeFromString(ListSerializer(ConnectionInfo.serializer()), raw)
         }.getOrDefault(emptyList())
+
+        // Compute per-connection live upload/download byte/sec delta
+        val dtSec = ((nowMs - prevSampleTimeMs).coerceAtLeast(250L)) / 1000.0
+        val newRates = if (prevSampleTimeMs > 0L) {
+            list.associate { c ->
+                val prev = prevBytesById[c.id]
+                if (prev != null) {
+                    val dUp = ((c.upload - prev.first).coerceAtLeast(0L) / dtSec).toLong()
+                    val dDown = ((c.download - prev.second).coerceAtLeast(0L) / dtSec).toLong()
+                    c.id to ConnRate(dUp, dDown)
+                } else {
+                    c.id to ConnRate()
+                }
+            }
+        } else {
+            emptyMap()
+        }
+        prevBytesById = list.associate { it.id to (it.upload to it.download) }
+        prevSampleTimeMs = nowMs
+        connRates = newRates
 
         val unknownLabel = getString(DesignR.string.opt_conn_system_unknown)
         val missingPkgs = list.map { it.packageKey }.distinct().filter { it !in appLabelCache }
@@ -153,7 +205,7 @@ class ConnectionsActivity : BaseComposeActivity() {
                 appIconCache[pkg] = pair.second
             }
         }
-        connections = list.sortedByDescending { it.start }
+        connections = list
     }
 }
 
@@ -169,15 +221,20 @@ private fun Drawable.toImageBitmap(sizePx: Int): ImageBitmap {
 @Composable
 private fun ConnectionsScreen(
     connections: List<ConnectionInfo>,
+    connRates: Map<String, ConnRate>,
     appLabels: Map<String, String>,
     appIcons: Map<String, ImageBitmap?>,
     paused: Boolean,
     groupByApp: Boolean,
+    protoFilter: ConnProtoFilter,
+    sortMode: ConnSortMode,
     searchQuery: String,
     clashRunning: Boolean,
     onBack: () -> Unit,
     onTogglePause: () -> Unit,
     onToggleGroupByApp: () -> Unit,
+    onChangeProtoFilter: (ConnProtoFilter) -> Unit,
+    onChangeSortMode: (ConnSortMode) -> Unit,
     onSearchChange: (String) -> Unit,
     onCloseConnection: (String) -> Unit,
     onCloseAppConnections: (List<String>) -> Unit,
@@ -185,17 +242,36 @@ private fun ConnectionsScreen(
 ) {
     val ext = LocalCmfaColors.current
     val unknownLabel = stringResource(DesignR.string.opt_conn_system_unknown)
-    val filtered = remember(connections, searchQuery, appLabels) {
+
+    val filtered = remember(connections, searchQuery, appLabels, protoFilter, sortMode, connRates) {
         val q = searchQuery.trim()
-        if (q.isEmpty()) connections
-        else connections.filter { c ->
-            val label = appLabels[c.packageKey].orEmpty()
-            c.displayTarget.contains(q, ignoreCase = true) ||
-                c.packageKey.contains(q, ignoreCase = true) ||
-                label.contains(q, ignoreCase = true) ||
-                c.displayRule.contains(q, ignoreCase = true) ||
-                c.chains.any { it.contains(q, ignoreCase = true) }
-        }
+        connections
+            .filter { c ->
+                val protoOk = when (protoFilter) {
+                    ConnProtoFilter.ALL -> true
+                    ConnProtoFilter.DNS -> c.isDnsTraffic()
+                    ConnProtoFilter.TCP -> c.network.equals("tcp", ignoreCase = true)
+                    ConnProtoFilter.UDP -> c.network.equals("udp", ignoreCase = true)
+                }
+                if (!protoOk) return@filter false
+                if (q.isEmpty()) return@filter true
+                val label = appLabels[c.packageKey].orEmpty()
+                c.displayTarget.contains(q, ignoreCase = true) ||
+                    c.packageKey.contains(q, ignoreCase = true) ||
+                    label.contains(q, ignoreCase = true) ||
+                    c.displayRule.contains(q, ignoreCase = true) ||
+                    c.chains.any { it.contains(q, ignoreCase = true) }
+            }
+            .let { list ->
+                when (sortMode) {
+                    ConnSortMode.SPEED -> list.sortedWith(
+                        compareByDescending<ConnectionInfo> { connRates[it.id]?.totalBytesPerSec ?: 0L }
+                            .thenByDescending { it.upload + it.download }
+                    )
+                    ConnSortMode.TRAFFIC -> list.sortedByDescending { it.upload + it.download }
+                    ConnSortMode.TIME -> list.sortedByDescending { it.start }
+                }
+            }
     }
 
     val totalUp = remember(filtered) { filtered.sumOf { it.upload } }
@@ -282,9 +358,64 @@ private fun ConnectionsScreen(
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 8.dp),
+                        .padding(horizontal = 16.dp, vertical = 6.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
+                    // Console-style Protocol Quick Filter Bar: ALL | TCP | UDP | DNS
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(ext.recessedSurface)
+                            .border(0.8.dp, ext.cardBorder, RoundedCornerShape(10.dp))
+                            .padding(3.dp),
+                        horizontalArrangement = Arrangement.spacedBy(3.dp)
+                    ) {
+                        ConnProtoFilter.entries.forEachIndexed { idx, filter ->
+                            val selected = protoFilter == filter
+                            val segBg by animateColorAsState(
+                                targetValue = if (selected) ext.cardSurfaceElevated else Color.Transparent,
+                                label = "protoSegBg"
+                            )
+                            val segFg by animateColorAsState(
+                                targetValue = if (selected) {
+                                    if (ext.isDark) ext.accentCyan else MaterialTheme.colorScheme.primary
+                                } else MaterialTheme.colorScheme.onSurfaceVariant,
+                                label = "protoSegFg"
+                            )
+                            Box(
+                                contentAlignment = Alignment.Center,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .then(if (idx == 0) Modifier.focusRequester(firstContentFocus) else Modifier)
+                                    .clip(RoundedCornerShape(7.dp))
+                                    .background(segBg)
+                                    .then(
+                                        if (selected) Modifier.border(
+                                            0.8.dp,
+                                            ext.accentCyan.copy(alpha = 0.45f),
+                                            RoundedCornerShape(7.dp)
+                                        ) else Modifier
+                                    )
+                                    .tvFocusHighlight(7)
+                                    .bouncyClickable(pressedScale = 0.94f) { onChangeProtoFilter(filter) }
+                                    .padding(vertical = 6.dp)
+                            ) {
+                                Text(
+                                    text = filter.name,
+                                    style = HudMonoTextStyle.copy(
+                                        fontSize = 11.5.sp,
+                                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                        letterSpacing = 0.8.sp
+                                    ),
+                                    color = segFg,
+                                    maxLines = 1,
+                                    softWrap = false
+                                )
+                            }
+                        }
+                    }
+
                     HudSearchBar(
                         value = searchQuery,
                         onValueChange = onSearchChange,
@@ -292,18 +423,20 @@ private fun ConnectionsScreen(
                         clearDescription = stringResource(DesignR.string.opt_clear)
                     )
 
+                    // View Mode + Sort Selector Row
                     Row(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
                         verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.horizontalScroll(rememberScrollState())
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState())
                     ) {
                         HudFilterPill(
                             label = stringResource(DesignR.string.opt_conn_by_app),
                             selected = groupByApp,
                             onClick = { if (!groupByApp) onToggleGroupByApp() },
                             leadingIcon = Icons.Rounded.Apps,
-                            accentColor = ext.accentCyan,
-                            modifier = Modifier.focusRequester(firstContentFocus)
+                            accentColor = ext.accentCyan
                         )
                         HudFilterPill(
                             label = stringResource(DesignR.string.opt_conn_all),
@@ -312,6 +445,27 @@ private fun ConnectionsScreen(
                             leadingIcon = Icons.AutoMirrored.Rounded.ViewList,
                             accentColor = ext.accentViolet
                         )
+
+                        Box(
+                            modifier = Modifier
+                                .padding(horizontal = 2.dp)
+                                .width(1.dp)
+                                .height(18.dp)
+                                .background(ext.cardBorder)
+                        )
+
+                        listOf(
+                            ConnSortMode.TIME to stringResource(DesignR.string.opt_conn_sort_time),
+                            ConnSortMode.SPEED to stringResource(DesignR.string.opt_conn_sort_speed),
+                            ConnSortMode.TRAFFIC to stringResource(DesignR.string.opt_conn_sort_traffic),
+                        ).forEach { (mode, label) ->
+                            HudFilterPill(
+                                label = label,
+                                selected = sortMode == mode,
+                                onClick = { onChangeSortMode(mode) },
+                                accentColor = ext.accentCyan
+                            )
+                        }
                     }
                 }
 
@@ -330,10 +484,22 @@ private fun ConnectionsScreen(
                         )
                     }
                 } else if (groupByApp) {
-                    val grouped = remember(filtered) {
+                    val grouped = remember(filtered, sortMode, connRates) {
                         filtered.groupBy { it.packageKey }
                             .entries
-                            .sortedByDescending { entry -> entry.value.sumOf { it.upload + it.download } }
+                            .let { entries ->
+                                when (sortMode) {
+                                    ConnSortMode.SPEED -> entries.sortedByDescending { entry ->
+                                        entry.value.sumOf { connRates[it.id]?.totalBytesPerSec ?: 0L }
+                                    }
+                                    ConnSortMode.TIME -> entries.sortedByDescending { entry ->
+                                        entry.value.maxOfOrNull { it.start } ?: 0L
+                                    }
+                                    ConnSortMode.TRAFFIC -> entries.sortedByDescending { entry ->
+                                        entry.value.sumOf { it.upload + it.download }
+                                    }
+                                }
+                            }
                     }
                     val maxAppTraffic = remember(grouped) {
                         grouped.maxOfOrNull { entry -> entry.value.sumOf { it.upload + it.download } }
@@ -352,6 +518,7 @@ private fun ConnectionsScreen(
                             val displayPkg = if (pkg == SYSTEM_UNKNOWN_KEY) null else pkg
                             val appUp = itemsForApp.sumOf { it.upload }
                             val appDown = itemsForApp.sumOf { it.download }
+                            val appSpeed = itemsForApp.sumOf { connRates[it.id]?.totalBytesPerSec ?: 0L }
                             val appTotal = appUp + appDown
 
                             val chevronRotation by animateFloatAsState(
@@ -420,19 +587,19 @@ private fun ConnectionsScreen(
                                                         style = HudMonoTextStyle.copy(fontSize = 10.5.sp, fontWeight = FontWeight.Medium),
                                                         color = ext.accentViolet
                                                     )
+                                                    if (appSpeed > 0L) {
+                                                        Text(
+                                                            text = "${formatCompactBytes(appSpeed)}/s",
+                                                            style = HudMonoTextStyle.copy(fontSize = 10.sp, fontWeight = FontWeight.SemiBold),
+                                                            color = ext.success
+                                                        )
+                                                    }
                                                 }
                                             }
-                                            IconButton(
+                                            SubtleCloseButton(
                                                 onClick = { onCloseAppConnections(itemsForApp.map { it.id }) },
-                                                modifier = Modifier.size(32.dp)
-                                            ) {
-                                                Icon(
-                                                    Icons.Rounded.Close,
-                                                    contentDescription = stringResource(DesignR.string.opt_conn_close_all),
-                                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                    modifier = Modifier.size(18.dp)
-                                                )
-                                            }
+                                                contentDescription = stringResource(DesignR.string.opt_conn_close_all)
+                                            )
                                             Icon(
                                                 imageVector = Icons.Rounded.ExpandMore,
                                                 contentDescription = null,
@@ -456,6 +623,7 @@ private fun ConnectionsScreen(
                                                 itemsForApp.forEach { conn ->
                                                     ConnectionRowItem(
                                                         conn = conn,
+                                                        rate = connRates[conn.id],
                                                         appLabel = null,
                                                         onClose = { onCloseConnection(conn.id) }
                                                     )
@@ -464,7 +632,6 @@ private fun ConnectionsScreen(
                                         }
                                     }
 
-                                    // Dual-color proportional bandwidth micro-bar at bottom edge
                                     DualTrafficMicroBar(
                                         upload = appUp,
                                         download = appDown,
@@ -504,6 +671,7 @@ private fun ConnectionsScreen(
                                         Box(modifier = Modifier.weight(1f)) {
                                             ConnectionRowItem(
                                                 conn = conn,
+                                                rate = connRates[conn.id],
                                                 appLabel = label,
                                                 onClose = { onCloseConnection(conn.id) }
                                             )
@@ -522,6 +690,31 @@ private fun ConnectionsScreen(
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun SubtleCloseButton(
+    onClick: () -> Unit,
+    contentDescription: String,
+) {
+    val ext = LocalCmfaColors.current
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = Modifier
+            .size(26.dp)
+            .clip(CircleShape)
+            .background(ext.recessedSurface)
+            .border(0.6.dp, ext.cardBorder, CircleShape)
+            .tvFocusHighlight(13)
+            .bouncyClickable(pressedScale = 0.90f, onClick = onClick)
+    ) {
+        Icon(
+            imageVector = Icons.Rounded.Close,
+            contentDescription = contentDescription,
+            tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.75f),
+            modifier = Modifier.size(14.dp)
+        )
     }
 }
 
@@ -605,13 +798,18 @@ private fun DualTrafficMicroBar(
 @Composable
 private fun ConnectionRowItem(
     conn: ConnectionInfo,
+    rate: ConnRate?,
     appLabel: String?,
     onClose: () -> Unit,
 ) {
     val ext = LocalCmfaColors.current
     val rulePrefix = stringResource(DesignR.string.opt_conn_rule_prefix)
+    val badgeText = if (conn.isDnsTraffic()) "DNS" else conn.network.ifBlank { "TCP" }
+    val badgeAccent = if (badgeText == "DNS") ext.success else ext.accentCyan
+
     Row(
         verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
         modifier = Modifier
             .fillMaxWidth()
             .padding(vertical = 3.dp)
@@ -622,8 +820,8 @@ private fun ConnectionRowItem(
                 horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 HudTechBadge(
-                    text = conn.network.ifBlank { "TCP" },
-                    accent = ext.accentCyan
+                    text = badgeText,
+                    accent = badgeAccent
                 )
                 Text(
                     text = conn.displayTarget,
@@ -634,16 +832,44 @@ private fun ConnectionRowItem(
                     modifier = Modifier.weight(1f)
                 )
             }
-            Text(
-                text = buildString {
-                    if (!appLabel.isNullOrBlank()) append("$appLabel · ")
-                    append("↑${formatCompactBytes(conn.upload)}  ↓${formatCompactBytes(conn.download)}")
-                },
-                style = HudMonoTextStyle.copy(fontSize = 10.5.sp),
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                if (!appLabel.isNullOrBlank()) {
+                    Text(
+                        text = appLabel,
+                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false)
+                    )
+                }
+                Text(
+                    text = "↑${formatCompactBytes(conn.upload)}",
+                    style = HudMonoTextStyle.copy(fontSize = 10.5.sp),
+                    color = ext.accentCyan,
+                    maxLines = 1,
+                    softWrap = false
+                )
+                Text(
+                    text = "↓${formatCompactBytes(conn.download)}",
+                    style = HudMonoTextStyle.copy(fontSize = 10.5.sp),
+                    color = ext.accentViolet,
+                    maxLines = 1,
+                    softWrap = false
+                )
+                if (rate != null && rate.totalBytesPerSec > 0L) {
+                    Text(
+                        text = "${formatCompactBytes(rate.totalBytesPerSec)}/s",
+                        style = HudMonoTextStyle.copy(fontSize = 10.sp, fontWeight = FontWeight.SemiBold),
+                        color = ext.success,
+                        maxLines = 1,
+                        softWrap = false
+                    )
+                }
+            }
             Text(
                 text = "$rulePrefix: ${conn.displayRule} → ${conn.chains.reversed().joinToString(" → ").ifBlank { conn.outboundNode }}",
                 style = HudMonoTextStyle.copy(fontSize = 10.5.sp),
@@ -652,14 +878,10 @@ private fun ConnectionRowItem(
                 overflow = TextOverflow.Ellipsis
             )
         }
-        IconButton(onClick = onClose, modifier = Modifier.size(30.dp)) {
-            Icon(
-                imageVector = Icons.Rounded.Cancel,
-                contentDescription = stringResource(DesignR.string.opt_conn_close_all),
-                tint = ext.danger.copy(alpha = 0.85f),
-                modifier = Modifier.size(17.dp)
-            )
-        }
+        SubtleCloseButton(
+            onClick = onClose,
+            contentDescription = stringResource(DesignR.string.opt_conn_close_all)
+        )
     }
 }
 

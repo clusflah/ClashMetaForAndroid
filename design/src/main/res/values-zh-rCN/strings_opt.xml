@@ -54,16 +54,16 @@
 
     <!-- Feature Titles & Summaries -->
     <string name="opt_connections">实时连接</string>
-    <string name="opt_connections_summary">按应用与规则监控流量</string>
+    <string name="opt_connections_summary">应用与规则流量</string>
     <string name="opt_diagnostics">网络诊断</string>
-    <string name="opt_diagnostics_summary">DNS 劫持、出口 IP 与 TUN</string>
+    <string name="opt_diagnostics_summary">DNS · 出口与 TUN</string>
     <string name="opt_extended_override">增强覆写</string>
-    <string name="opt_extended_override_summary">规则注入、DNS 与正则过滤</string>
+    <string name="opt_extended_override_summary">规则注入与过滤</string>
     <string name="opt_yaml_editor">YAML 编辑器</string>
     <string name="opt_backup_sync">备份同步</string>
-    <string name="opt_backup_sync_summary">本地打包与 WebDAV 同步</string>
+    <string name="opt_backup_sync_summary">本地与 WebDAV</string>
     <string name="opt_on_demand">按需连接</string>
-    <string name="opt_on_demand_summary">信任 Wi-Fi 自动化</string>
+    <string name="opt_on_demand_summary">信任 Wi-Fi 策略</string>
 
     <!-- Dashboard -->
     <string name="opt_status_running">运行中</string>
@@ -84,14 +84,14 @@
     <string name="opt_tile_profiles">订阅配置</string>
     <string name="opt_tile_profiles_empty">尚未选择配置</string>
     <string name="opt_tile_providers">外部资源</string>
-    <string name="opt_tile_providers_sub">规则集与节点集管理</string>
+    <string name="opt_tile_providers_sub">规则集与节点集</string>
     <string name="opt_tile_logs">运行日志</string>
-    <string name="opt_tile_logs_sub">支持级别与关键词过滤</string>
+    <string name="opt_tile_logs_sub">级别与关键词</string>
     <string name="opt_tile_remote">扫码遥控</string>
-    <string name="opt_tile_remote_sub">局域网网页控制台</string>
+    <string name="opt_tile_remote_sub">局域网控制台</string>
     <string name="opt_tile_settings">系统设置</string>
-    <string name="opt_tile_settings_sub">网络、内存、字号与语言</string>
-    <string name="opt_on_demand_badge">已配置 %1$d 个信任 Wi-Fi</string>
+    <string name="opt_tile_settings_sub">网络 · 内存与界面</string>
+    <string name="opt_on_demand_badge">已设 %1$d 个 Wi-Fi</string>
 
     <!-- Proxies -->
     <string name="opt_proxy_title">节点代理</string>
@@ -122,6 +122,27 @@
     <string name="opt_conn_close_all">断开全部</string>
     <string name="opt_conn_pause">暂停刷新</string>
     <string name="opt_conn_resume">恢复刷新</string>
+    <string name="opt_conn_sort_time">最新</string>
+    <string name="opt_conn_sort_speed">速率</string>
+    <string name="opt_conn_sort_traffic">流量</string>
+
+    <!-- Providers & Settings HUD -->
+    <string name="opt_providers_update_all">全部更新</string>
+    <string name="opt_providers_empty">当前配置未包含外部规则集或节点集</string>
+    <string name="opt_providers_just_now">刚刚更新</string>
+    <string name="opt_providers_mins_ago">%1$d 分钟前</string>
+    <string name="opt_providers_hours_ago">%1$d 小时前</string>
+    <string name="opt_providers_days_ago">%1$d 天前</string>
+    <string name="opt_settings_hub_core">核心与网络</string>
+    <string name="opt_settings_hub_automation">覆写与自动化</string>
+    <string name="opt_settings_app_sub">自启、外观、字号、语言与内存调优</string>
+    <string name="opt_settings_net_sub">VPN 路由、DNS 劫持、协议栈与分应用代理</string>
+    <string name="opt_settings_override_sub">端口、嗅探与基础核心字段覆写</string>
+    <string name="opt_settings_meta_sub">Geo 数据集、证书与内核特性</string>
+    <string name="opt_logs_start_stream">开启实时终端监控</string>
+    <string name="opt_logs_start_stream_sub">实时捕获并语法高亮内核连接与分流日志</string>
+    <string name="opt_logs_history_title">历史日志文件</string>
+    <string name="opt_logs_history_empty">暂无历史日志记录</string>
 
     <!-- Diagnostics -->
     <string name="opt_diag_core">核心与配置</string>

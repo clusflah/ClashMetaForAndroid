@@ -34,11 +34,14 @@ import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -46,8 +49,10 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -93,8 +98,10 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlin.math.roundToInt
 import com.github.kr328.clash.design.model.DarkMode
 import com.github.kr328.clash.design.store.UiStore
 
@@ -390,33 +397,43 @@ fun HudBackground(
 }
 
 /**
- * Precision L-shaped HUD corner reticles drawn on key telemetry panels.
+ * Curved HUD corner arcs that hug the exact rounded corner geometry without clashing with rounded borders.
  */
 fun Modifier.hudCornerReticles(
     color: Color,
-    armLength: Dp = 8.dp,
-    strokeWidth: Dp = 1.2.dp,
-    inset: Dp = 6.dp,
+    cornerRadius: Dp = 14.dp,
+    tailLength: Dp = 6.dp,
+    strokeWidth: Dp = 1.4.dp,
 ): Modifier = this.drawWithContent {
     drawContent()
-    val len = armLength.toPx()
     val sw = strokeWidth.toPx()
-    val pad = inset.toPx()
+    val inset = sw * 0.6f
+    val r = (cornerRadius.toPx() - inset).coerceAtLeast(4f)
+    val d = r * 2f
+    val tail = tailLength.toPx()
     val w = size.width
     val h = size.height
+    val stroke = Stroke(width = sw, cap = StrokeCap.Round)
 
-    // Top-left
-    drawLine(color, Offset(pad, pad), Offset(pad + len, pad), sw, StrokeCap.Square)
-    drawLine(color, Offset(pad, pad), Offset(pad, pad + len), sw, StrokeCap.Square)
-    // Top-right
-    drawLine(color, Offset(w - pad, pad), Offset(w - pad - len, pad), sw, StrokeCap.Square)
-    drawLine(color, Offset(w - pad, pad), Offset(w - pad, pad + len), sw, StrokeCap.Square)
-    // Bottom-left
-    drawLine(color, Offset(pad, h - pad), Offset(pad + len, h - pad), sw, StrokeCap.Square)
-    drawLine(color, Offset(pad, h - pad), Offset(pad, h - pad - len), sw, StrokeCap.Square)
-    // Bottom-right
-    drawLine(color, Offset(w - pad, h - pad), Offset(w - pad - len, h - pad), sw, StrokeCap.Square)
-    drawLine(color, Offset(w - pad, h - pad), Offset(w - pad, h - pad - len), sw, StrokeCap.Square)
+    // Top-left curved bracket
+    drawArc(color, 180f, 90f, false, Offset(inset, inset), Size(d, d), style = stroke)
+    drawLine(color, Offset(inset + r, inset), Offset(inset + r + tail, inset), sw, StrokeCap.Round)
+    drawLine(color, Offset(inset, inset + r), Offset(inset, inset + r + tail), sw, StrokeCap.Round)
+
+    // Top-right curved bracket
+    drawArc(color, 270f, 90f, false, Offset(w - inset - d, inset), Size(d, d), style = stroke)
+    drawLine(color, Offset(w - inset - r - tail, inset), Offset(w - inset - r, inset), sw, StrokeCap.Round)
+    drawLine(color, Offset(w - inset, inset + r), Offset(w - inset, inset + r + tail), sw, StrokeCap.Round)
+
+    // Bottom-left curved bracket
+    drawArc(color, 90f, 90f, false, Offset(inset, h - inset - d), Size(d, d), style = stroke)
+    drawLine(color, Offset(inset + r, h - inset), Offset(inset + r + tail, h - inset), sw, StrokeCap.Round)
+    drawLine(color, Offset(inset, h - inset - r - tail), Offset(inset, h - inset - r), sw, StrokeCap.Round)
+
+    // Bottom-right curved bracket
+    drawArc(color, 0f, 90f, false, Offset(w - inset - d, h - inset - d), Size(d, d), style = stroke)
+    drawLine(color, Offset(w - inset - r - tail, h - inset), Offset(w - inset - r, h - inset), sw, StrokeCap.Round)
+    drawLine(color, Offset(w - inset, h - inset - r - tail), Offset(w - inset, h - inset - r), sw, StrokeCap.Round)
 }
 
 /**
@@ -443,11 +460,209 @@ fun HudGlassSurface(
             .border(border, shape)
             .then(
                 if (showReticles) Modifier.hudCornerReticles(
-                    color = if (highlighted) ext.accentCyan.copy(alpha = 0.55f) else ext.reticleColor
+                    color = if (highlighted) ext.accentCyan.copy(alpha = 0.65f) else ext.reticleColor,
+                    cornerRadius = cornerRadius
                 ) else Modifier
             ),
         content = content
     )
+}
+
+/**
+ * Modern flat capsule HUD toggle switch (replaces legacy skinny-track big-ball switch).
+ */
+@Composable
+fun HudSwitch(
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+) {
+    val ext = LocalCmfaColors.current
+    val trackColor by animateColorAsState(
+        targetValue = when {
+            !enabled && checked -> ext.accentCyan.copy(alpha = 0.30f)
+            !enabled -> ext.recessedSurface.copy(alpha = 0.6f)
+            checked -> if (ext.isDark) ext.accentCyan.copy(alpha = 0.85f) else MaterialTheme.colorScheme.primary
+            else -> ext.recessedSurface
+        },
+        label = "hudSwitchTrack"
+    )
+    val borderColor by animateColorAsState(
+        targetValue = if (checked) ext.accentCyan.copy(alpha = 0.65f) else ext.cardBorder,
+        label = "hudSwitchBorder"
+    )
+    val thumbColor by animateColorAsState(
+        targetValue = when {
+            checked -> if (ext.isDark) Color(0xFF04131A) else Color.White
+            else -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = if (enabled) 0.80f else 0.40f)
+        },
+        label = "hudSwitchThumb"
+    )
+    val thumbBias by animateFloatAsState(
+        targetValue = if (checked) 1f else 0f,
+        animationSpec = spring(
+            dampingRatio = Spring.DampingRatioNoBouncy,
+            stiffness = Spring.StiffnessMedium
+        ),
+        label = "hudSwitchThumbPos"
+    )
+
+    Box(
+        contentAlignment = Alignment.CenterStart,
+        modifier = modifier
+            .width(46.dp)
+            .height(26.dp)
+            .clip(CircleShape)
+            .background(trackColor)
+            .border(1.dp, borderColor, CircleShape)
+            .tvFocusHighlight(13)
+            .bouncyClickable(enabled = enabled, pressedScale = 0.92f) {
+                onCheckedChange(!checked)
+            }
+            .padding(horizontal = 3.dp)
+    ) {
+        val maxTravelDp = 20.dp
+        Box(
+            modifier = Modifier
+                .offset { IntOffset((maxTravelDp.toPx() * thumbBias).roundToInt(), 0) }
+                .size(20.dp)
+                .clip(CircleShape)
+                .background(thumbColor)
+        )
+    }
+}
+
+/**
+ * Unified cold-light linear icon badge used across Dashboard & Inset Grouped Settings cards.
+ */
+@Composable
+fun HudIconBadge(
+    icon: ImageVector,
+    modifier: Modifier = Modifier,
+    tint: Color? = null,
+) {
+    val ext = LocalCmfaColors.current
+    val resolvedTint = tint ?: if (ext.isDark) ext.accentCyan.copy(alpha = 0.88f) else MaterialTheme.colorScheme.primary
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = modifier
+            .size(34.dp)
+            .clip(RoundedCornerShape(9.dp))
+            .background(ext.recessedSurface)
+            .border(0.8.dp, ext.cardBorder, RoundedCornerShape(9.dp))
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = resolvedTint,
+            modifier = Modifier.size(18.dp)
+        )
+    }
+}
+
+/**
+ * Inset Grouped HUD card container for modern Settings screens.
+ */
+@Composable
+fun HudPreferenceGroup(
+    title: String,
+    modifier: Modifier = Modifier,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    val ext = LocalCmfaColors.current
+    Column(
+        modifier = modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        Text(
+            text = title,
+            style = MaterialTheme.typography.labelMedium,
+            fontWeight = FontWeight.SemiBold,
+            color = if (ext.isDark) ext.accentCyan.copy(alpha = 0.85f) else MaterialTheme.colorScheme.primary,
+            modifier = Modifier.padding(horizontal = 4.dp)
+        )
+        HudGlassSurface(
+            cornerRadius = 14.dp,
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                content = content
+            )
+        }
+    }
+}
+
+/**
+ * Standard Inset Grouped preference row (supports switch, value dialog, or navigation chevron).
+ */
+@Composable
+fun HudPreferenceRow(
+    icon: ImageVector,
+    title: String,
+    subtitle: String? = null,
+    enabled: Boolean = true,
+    showDivider: Boolean = false,
+    onClick: (() -> Unit)? = null,
+    trailing: (@Composable () -> Unit)? = null,
+    modifier: Modifier = Modifier,
+) {
+    val ext = LocalCmfaColors.current
+    val contentAlpha = if (enabled) 1f else 0.45f
+    Column(modifier = modifier.fillMaxWidth()) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .tvFocusHighlight(12)
+                .then(
+                    if (onClick != null && enabled) {
+                        Modifier.bouncyClickable(pressedScale = 0.985f, onClick = onClick)
+                    } else Modifier
+                )
+                .padding(horizontal = 14.dp, vertical = 13.dp)
+                .graphicsLayer { alpha = contentAlpha }
+        ) {
+            HudIconBadge(icon = icon)
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(2.dp)
+            ) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Medium,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                if (!subtitle.isNullOrBlank()) {
+                    Text(
+                        text = subtitle,
+                        style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.5.sp),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+            if (trailing != null) {
+                trailing()
+            } else if (onClick != null) {
+                Icon(
+                    imageVector = Icons.Rounded.ChevronRight,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.outline,
+                    modifier = Modifier.size(18.dp)
+                )
+            }
+        }
+        if (showDivider) {
+            HorizontalDivider(
+                thickness = 0.5.dp,
+                color = ext.cardBorder,
+                modifier = Modifier.padding(start = 60.dp, end = 14.dp)
+            )
+        }
+    }
 }
 
 /**
