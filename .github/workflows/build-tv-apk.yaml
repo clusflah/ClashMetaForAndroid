@@ -75,6 +75,25 @@ jobs:
             cp -f /etc/ssl/certs/ca-certificates.crt core/src/foss/golang/clash/component/ca/ca-certificates.crt
           fi
 
+      - name: Prepare Release Signing
+        env:
+          RELEASE_KEYSTORE_BASE64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
+          RELEASE_STORE_PASSWORD: ${{ secrets.RELEASE_STORE_PASSWORD }}
+          RELEASE_KEY_ALIAS: ${{ secrets.RELEASE_KEY_ALIAS }}
+          RELEASE_KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD }}
+        run: |
+          if [ -z "$RELEASE_KEYSTORE_BASE64" ] || [ -z "$RELEASE_STORE_PASSWORD" ] || [ -z "$RELEASE_KEY_ALIAS" ] || [ -z "$RELEASE_KEY_PASSWORD" ]; then
+            echo "::error::Missing release signing secrets! Configure RELEASE_KEYSTORE_BASE64, RELEASE_STORE_PASSWORD, RELEASE_KEY_ALIAS, RELEASE_KEY_PASSWORD."
+            exit 1
+          fi
+          printf '%s' "$RELEASE_KEYSTORE_BASE64" | base64 -d > cmfa-release.keystore
+          cat > signing.properties <<EOF
+          keystore.file=cmfa-release.keystore
+          keystore.password=$RELEASE_STORE_PASSWORD
+          key.alias=$RELEASE_KEY_ALIAS
+          key.password=$RELEASE_KEY_PASSWORD
+          EOF
+
       - name: Build APK
         env:
           FLAVOR: ${{ inputs.flavor || 'meta' }}
@@ -89,6 +108,10 @@ jobs:
           else
             ./gradlew --no-daemon app:assembleMetaRelease $TAG_ARG
           fi
+
+      - name: Cleanup Signing Files
+        if: always()
+        run: rm -f cmfa-release.keystore signing.properties
 
       - name: Upload APK Artifacts
         uses: actions/upload-artifact@v7

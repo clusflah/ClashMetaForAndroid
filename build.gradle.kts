@@ -60,11 +60,13 @@ subprojects {
             targetSdk = 35
 
             versionName = "2.11.37"
-            versionCode = 211037
+            val baseVersionCode = 211037
 
             val tvReleaseTag = (project.findProperty("tvReleaseTag") as? String)
                 ?.takeIf { it.isNotBlank() }
-                ?: "v$versionName-tv6"
+                ?: "v$versionName-tv7"
+            val tvRevision = Regex("-tv(\\d+)$").find(tvReleaseTag)?.groupValues?.getOrNull(1)?.toIntOrNull() ?: 0
+            versionCode = baseVersionCode * 100 + tvRevision
             buildConfigField("String", "TV_RELEASE_TAG", "\"$tvReleaseTag\"")
             buildConfigField("String", "GITHUB_REPO_URL", "\"https://github.com/clusflah/ClashMetaForAndroid\"")
 
@@ -158,7 +160,7 @@ subprojects {
                         keystore.inputStream().use(this::load)
                     }
 
-                    storeFile = rootProject.file("release.keystore")
+                    storeFile = rootProject.file(prop.getProperty("keystore.file") ?: "release.keystore")
                     storePassword = prop.getProperty("keystore.password")!!
                     keyAlias = prop.getProperty("key.alias")!!
                     keyPassword = prop.getProperty("key.password")!!
