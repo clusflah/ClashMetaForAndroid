@@ -49,21 +49,25 @@ object OnDemandMonitor {
         val callback = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             object : ConnectivityManager.NetworkCallback(FLAG_INCLUDE_LOCATION_INFO) {
                 override fun onCapabilitiesChanged(network: Network, caps: NetworkCapabilities) {
-                    evaluate(appCtx, caps)
+                    runCatching { evaluate(appCtx, caps) }
+                        .onFailure { Log.w("OnDemand evaluate failed: ${it.message}") }
                 }
 
                 override fun onLost(network: Network) {
-                    evaluateCurrent(appCtx)
+                    runCatching { evaluateCurrent(appCtx) }
+                        .onFailure { Log.w("OnDemand onLost failed: ${it.message}") }
                 }
             }
         } else {
             object : ConnectivityManager.NetworkCallback() {
                 override fun onCapabilitiesChanged(network: Network, caps: NetworkCapabilities) {
-                    evaluate(appCtx, caps)
+                    runCatching { evaluate(appCtx, caps) }
+                        .onFailure { Log.w("OnDemand evaluate failed: ${it.message}") }
                 }
 
                 override fun onLost(network: Network) {
-                    evaluateCurrent(appCtx)
+                    runCatching { evaluateCurrent(appCtx) }
+                        .onFailure { Log.w("OnDemand onLost failed: ${it.message}") }
                 }
             }
         }

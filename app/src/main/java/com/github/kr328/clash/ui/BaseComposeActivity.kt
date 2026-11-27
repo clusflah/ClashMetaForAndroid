@@ -5,7 +5,6 @@ import android.content.Context
 import android.content.res.Configuration
 import android.os.Build
 import android.os.Bundle
-import androidx.activity.enableEdgeToEdge
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.getSystemService
 import com.github.kr328.clash.design.store.UiStore
@@ -25,34 +24,49 @@ abstract class BaseComposeActivity : AppCompatActivity(),
         get() = Remote.broadcasts.clashRunning
 
     override fun attachBaseContext(newBase: Context) {
-        val store = UiStore(newBase)
-        val config = Configuration(newBase.resources.configuration)
+        val wrapped = runCatching {
+            val prefs = newBase.getSharedPreferences("ui", Context.MODE_PRIVATE)
+            val fontPreset = prefs.getString("font_scale_preset", "default") ?: "default"
+            val lang = prefs.getString("app_language", "system") ?: "system"
 
-        val scale = store.fontScaleMultiplier()
-        if (scale != 1.0f) {
-            config.fontScale = (config.fontScale.takeIf { it > 0f } ?: 1.0f) * scale
-        }
+            val scale = when (fontPreset) {
+                "small" -> 0.85f
+                "large" -> 1.15f
+                "xlarge" -> 1.30f
+                else -> 1.0f
+            }
+            val locale = when (lang) {
+                "zh-CN" -> Locale.SIMPLIFIED_CHINESE
+                "zh-TW" -> Locale.TRADITIONAL_CHINESE
+                "en" -> Locale.ENGLISH
+                else -> null
+            }
 
-        val locale = when (store.appLanguage) {
-            "zh-CN" -> Locale.SIMPLIFIED_CHINESE
-            "zh-TW" -> Locale.TRADITIONAL_CHINESE
-            "en" -> Locale.ENGLISH
-            else -> null
-        }
-        if (locale != null) {
-            Locale.setDefault(locale)
-            config.setLocale(locale)
-        }
+            if (scale == 1.0f && locale == null) {
+                newBase
+            } else {
+                val config = Configuration(newBase.resources.configuration)
+                if (scale != 1.0f) {
+                    config.fontScale = (config.fontScale.takeIf { it > 0f } ?: 1.0f) * scale
+                }
+                if (locale != null) {
+                    Locale.setDefault(locale)
+                    config.setLocale(locale)
+                }
+                newBase.createConfigurationContext(config)
+            }
+        }.getOrDefault(newBase)
 
-        super.attachBaseContext(newBase.createConfigurationContext(config))
+        super.attachBaseContext(wrapped)
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
-            runCatching { enableEdgeToEdge() }
-            getSystemService<ActivityManager>()?.appTasks?.forEach { task ->
-                task.setExcludeFromRecents(uiStore.hideFromRecents)
+            runCatching {
+                getSystemService<ActivityManager>()?.appTasks?.forEach { task ->
+                    task.setExcludeFromRecents(uiStore.hideFromRecents)
+                }
             }
         }
     }

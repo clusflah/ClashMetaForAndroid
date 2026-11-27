@@ -8,6 +8,9 @@ import com.github.kr328.clash.common.log.Log
 import com.github.kr328.clash.remote.Remote
 import com.github.kr328.clash.service.util.sendServiceRecreated
 import com.github.kr328.clash.util.clashDir
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import java.io.File
 import java.io.FileOutputStream
 
@@ -30,7 +33,12 @@ class MainApplication : Application() {
 
         if (processName == packageName) {
             Remote.launch()
-            com.github.kr328.clash.util.OnDemandMonitor.start(this)
+            Global.launch(Dispatchers.IO) {
+                delay(1500)
+                runCatching {
+                    com.github.kr328.clash.util.OnDemandMonitor.start(this@MainApplication)
+                }
+            }
         } else {
             sendServiceRecreated()
         }

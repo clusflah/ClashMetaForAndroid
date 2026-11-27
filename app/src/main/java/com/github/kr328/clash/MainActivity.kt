@@ -99,15 +99,17 @@ class MainActivity : BaseComposeActivity() {
         super.onCreate(savedInstanceState)
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            if (ContextCompat.checkSelfPermission(
-                    this,
-                    Manifest.permission.POST_NOTIFICATIONS
-                ) != PackageManager.PERMISSION_GRANTED
-            ) {
-                notificationPermLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+            runCatching {
+                if (ContextCompat.checkSelfPermission(
+                        this,
+                        Manifest.permission.POST_NOTIFICATIONS
+                    ) != PackageManager.PERMISSION_GRANTED
+                ) {
+                    notificationPermLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                }
             }
         }
-        setupShortcuts()
+        runCatching { setupShortcuts() }
 
         setContent {
             CmfaTheme {
@@ -279,7 +281,6 @@ class MainActivity : BaseComposeActivity() {
     private fun refreshDashboard() {
         launch {
             val running = clashRunning
-            val srvStore = ServiceStore(this@MainActivity)
             val pureProxy = if (running && !uiStore.enableVpn) {
                 val port = queryPureProxyPort()
                 val ip = withContext(Dispatchers.IO) {
@@ -287,6 +288,15 @@ class MainActivity : BaseComposeActivity() {
                 }
                 "$ip:$port"
             } else null
+
+            val onDemandHint = withContext(Dispatchers.IO) {
+                runCatching {
+                    val srvStore = ServiceStore(this@MainActivity)
+                    if (srvStore.onDemandEnabled && srvStore.onDemandTrustedSsids.isNotEmpty()) {
+                        "On-Demand: ${srvStore.onDemandTrustedSsids.size} trusted Wi-Fi"
+                    } else null
+                }.getOrNull()
+            }
 
             val tunnelMode = runCatching { withClash { queryTunnelState().mode } }
                 .getOrDefault(TunnelState.Mode.Rule)
@@ -307,10 +317,6 @@ class MainActivity : BaseComposeActivity() {
                 }.getOrDefault("")
             } else ""
 
-            val onDemandHint = if (srvStore.onDemandEnabled && srvStore.onDemandTrustedSsids.isNotEmpty()) {
-                "On-Demand: ${srvStore.onDemandTrustedSsids.size} trusted Wi-Fi"
-            } else null
-
             state = state.copy(
                 running = running,
                 profileName = profileName,
@@ -320,7 +326,7 @@ class MainActivity : BaseComposeActivity() {
                 activeNodeSummary = activeNode,
                 onDemandActiveHint = onDemandHint,
             )
-            ClashAppWidgetProvider.requestUpdate(this@MainActivity)
+            runCatching { ClashAppWidgetProvider.requestUpdate(this@MainActivity) }
         }
     }
 
