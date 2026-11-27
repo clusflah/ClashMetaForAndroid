@@ -106,6 +106,8 @@ class MainActivity : BaseComposeActivity() {
     private var showAboutDialog by mutableStateOf(false)
     private var aboutVersion by mutableStateOf("")
     private var showPureProxyDialogPort by mutableStateOf<Int?>(null)
+    private var availableUpdate by mutableStateOf<AppUpdateManager.ReleaseInfo?>(null)
+    private var updateBannerDismissed by mutableStateOf(false)
 
     private val vpnConsentLauncher = registerForActivityResult(
         ActivityResultContracts.StartActivityForResult()
@@ -144,6 +146,12 @@ class MainActivity : BaseComposeActivity() {
             CmfaTheme {
                 MainDashboardScreen(
                     state = state,
+                    availableUpdate = availableUpdate?.takeIf { it.hasUpdate && !updateBannerDismissed },
+                    hasUpdateBadge = availableUpdate?.hasUpdate == true,
+                    onClickUpdateBanner = { info ->
+                        AppUpdateManager.promptReleaseDialog(this@MainActivity, this@MainActivity, info)
+                    },
+                    onDismissUpdateBanner = { updateBannerDismissed = true },
                     onToggleClash = ::toggleClash,
                     onSwitchMode = ::switchMode,
                     onOpenProxies = { startActivity(ProxyActivity::class.intent) },
@@ -180,34 +188,141 @@ class MainActivity : BaseComposeActivity() {
                 )
 
                 if (showAboutDialog) {
+                    val extColors = LocalCmfaColors.current
                     AlertDialog(
                         onDismissRequest = { showAboutDialog = false },
-                        icon = { Icon(Icons.Rounded.Info, contentDescription = null) },
-                        title = { Text(getString(R.string.launch_name)) },
-                        text = { Text(aboutVersion, style = HudMonoTextStyle.copy(fontSize = 13.sp)) },
+                        icon = {
+                            Icon(
+                                Icons.Rounded.Info,
+                                contentDescription = null,
+                                tint = extColors.accentCyan
+                            )
+                        },
+                        title = { Text(getString(R.string.launch_name), fontWeight = FontWeight.Bold) },
+                        text = {
+                            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                Surface(
+                                    shape = RoundedCornerShape(10.dp),
+                                    color = extColors.recessedSurface,
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Text(
+                                        text = "$aboutVersion\n${getString(DesignR.string.opt_about_abi, AppUpdateManager.primaryAbi())}",
+                                        style = HudMonoTextStyle.copy(fontSize = 11.5.sp, lineHeight = 17.sp),
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.padding(10.dp)
+                                    )
+                                }
+
+                                // Direct clickable GitHub repository link
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(extColors.recessedSurface)
+                                        .border(0.8.dp, extColors.cardBorder, RoundedCornerShape(10.dp))
+                                        .bouncyClickable(pressedScale = 0.97f) {
+                                            showAboutDialog = false
+                                            LinkOpener.openUrl(
+                                                this@MainActivity,
+                                                AppUpdateManager.GITHUB_REPO_URL,
+                                                getString(DesignR.string.tv_github_repo)
+                                            )
+                                        }
+                                        .padding(horizontal = 10.dp, vertical = 9.dp)
+                                ) {
+                                    Icon(
+                                        Icons.Rounded.Code,
+                                        contentDescription = null,
+                                        tint = extColors.accentCyan,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = getString(DesignR.string.tv_github_repo),
+                                            style = MaterialTheme.typography.labelMedium,
+                                            fontWeight = FontWeight.SemiBold
+                                        )
+                                        Text(
+                                            text = AppUpdateManager.GITHUB_REPO_URL,
+                                            style = HudMonoTextStyle.copy(fontSize = 10.sp),
+                                            color = extColors.accentCyan,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                    Icon(
+                                        Icons.Rounded.OpenInNew,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.outline,
+                                        modifier = Modifier.size(15.dp)
+                                    )
+                                }
+
+                                // Direct clickable GitHub Releases link
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(extColors.recessedSurface)
+                                        .border(0.8.dp, extColors.cardBorder, RoundedCornerShape(10.dp))
+                                        .bouncyClickable(pressedScale = 0.97f) {
+                                            showAboutDialog = false
+                                            LinkOpener.openUrl(
+                                                this@MainActivity,
+                                                AppUpdateManager.GITHUB_RELEASES_URL,
+                                                getString(DesignR.string.opt_github_releases_title)
+                                            )
+                                        }
+                                        .padding(horizontal = 10.dp, vertical = 9.dp)
+                                ) {
+                                    Icon(
+                                        Icons.Rounded.NewReleases,
+                                        contentDescription = null,
+                                        tint = extColors.accentViolet,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = getString(DesignR.string.opt_github_releases_title),
+                                            style = MaterialTheme.typography.labelMedium,
+                                            fontWeight = FontWeight.SemiBold
+                                        )
+                                        Text(
+                                            text = AppUpdateManager.GITHUB_RELEASES_URL,
+                                            style = HudMonoTextStyle.copy(fontSize = 10.sp),
+                                            color = extColors.accentViolet,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                    Icon(
+                                        Icons.Rounded.OpenInNew,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.outline,
+                                        modifier = Modifier.size(15.dp)
+                                    )
+                                }
+                            }
+                        },
                         confirmButton = {
-                            TextButton(onClick = {
-                                showAboutDialog = false
-                                AppUpdateManager.checkAndPromptUpdate(this@MainActivity, this@MainActivity)
-                            }) {
+                            Button(
+                                onClick = {
+                                    showAboutDialog = false
+                                    AppUpdateManager.checkAndPromptUpdate(this@MainActivity, this@MainActivity)
+                                },
+                                shape = RoundedCornerShape(10.dp)
+                            ) {
                                 Text(getString(DesignR.string.tv_check_update))
                             }
                         },
                         dismissButton = {
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                TextButton(onClick = {
-                                    showAboutDialog = false
-                                    LinkOpener.openUrl(
-                                        this@MainActivity,
-                                        AppUpdateManager.GITHUB_REPO_URL,
-                                        getString(DesignR.string.tv_github_repo)
-                                    )
-                                }) {
-                                    Text("GitHub")
-                                }
-                                TextButton(onClick = { showAboutDialog = false }) {
-                                    Text(getString(DesignR.string.close))
-                                }
+                            TextButton(onClick = { showAboutDialog = false }) {
+                                Text(getString(DesignR.string.close))
                             }
                         }
                     )
@@ -246,6 +361,16 @@ class MainActivity : BaseComposeActivity() {
                             }
                         }
                     )
+                }
+            }
+        }
+
+        // Silent non-blocking update check once on startup
+        launch {
+            delay(1800)
+            AppUpdateManager.fetchLatestRelease(this@MainActivity).onSuccess { info ->
+                if (info.hasUpdate) {
+                    availableUpdate = info
                 }
             }
         }
@@ -566,6 +691,10 @@ private data class SecondaryToolTile(
 @Composable
 private fun MainDashboardScreen(
     state: DashboardState,
+    availableUpdate: AppUpdateManager.ReleaseInfo?,
+    hasUpdateBadge: Boolean,
+    onClickUpdateBanner: (AppUpdateManager.ReleaseInfo) -> Unit,
+    onDismissUpdateBanner: () -> Unit,
     onToggleClash: () -> Unit,
     onSwitchMode: (TunnelState.Mode) -> Unit,
     onOpenProxies: () -> Unit,
@@ -750,11 +879,22 @@ private fun MainDashboardScreen(
                             onClick = onOpenAbout,
                             modifier = Modifier.tvFocusHighlight(24)
                         ) {
-                            Icon(
-                                Icons.Rounded.Info,
-                                contentDescription = stringResource(DesignR.string.about),
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
+                            Box {
+                                Icon(
+                                    Icons.Rounded.Info,
+                                    contentDescription = stringResource(DesignR.string.about),
+                                    tint = if (hasUpdateBadge) ext.accentCyan else MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                if (hasUpdateBadge) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(7.dp)
+                                            .align(Alignment.TopEnd)
+                                            .clip(CircleShape)
+                                            .background(ext.accentCyan)
+                                    )
+                                }
+                            }
                         }
                     }
                 )
@@ -783,6 +923,76 @@ private fun MainDashboardScreen(
                         onToggleClash = onToggleClash,
                         onSwitchMode = onSwitchMode
                     )
+                }
+
+                // 1.5 Silent In-App Update Available HUD Banner
+                if (availableUpdate != null) {
+                    item(span = { GridItemSpan(columns) }) {
+                        HudGlassSurface(
+                            cornerRadius = 14.dp,
+                            highlighted = true,
+                            elevated = true,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .tvFocusHighlight(14)
+                                .clip(RoundedCornerShape(14.dp))
+                                .bouncyClickable(pressedScale = 0.98f) {
+                                    onClickUpdateBanner(availableUpdate)
+                                }
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 12.dp, vertical = 10.dp)
+                            ) {
+                                HudIconBadge(
+                                    icon = Icons.Rounded.SystemUpdateAlt,
+                                    tint = ext.accentCyan
+                                )
+                                Column(
+                                    modifier = Modifier.weight(1f),
+                                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                                ) {
+                                    Text(
+                                        text = stringResource(DesignR.string.opt_update_banner_title, availableUpdate.tagName),
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    val sizeLabel = availableUpdate.matchedAsset?.let { asset ->
+                                        val mb = String.format(Locale.US, "%.1f MB", asset.sizeBytes / (1024.0 * 1024.0))
+                                        "${AppUpdateManager.primaryAbi()} · $mb"
+                                    } ?: availableUpdate.tagName
+                                    Text(
+                                        text = sizeLabel,
+                                        style = HudMonoTextStyle.copy(fontSize = 10.5.sp),
+                                        color = ext.accentCyan,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                                HudTechBadge(
+                                    text = stringResource(DesignR.string.opt_update_banner_btn),
+                                    accent = ext.accentCyan
+                                )
+                                IconButton(
+                                    onClick = onDismissUpdateBanner,
+                                    modifier = Modifier.size(26.dp)
+                                ) {
+                                    Icon(
+                                        Icons.Rounded.Close,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.size(15.dp)
+                                    )
+                                }
+                            }
+                        }
+                    }
                 }
 
                 // 2. Primary Cockpit Telemetry Row: Proxies & Live Connections (prominent live metrics)

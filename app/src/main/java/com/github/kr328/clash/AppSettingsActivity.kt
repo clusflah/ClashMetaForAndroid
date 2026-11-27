@@ -105,6 +105,13 @@ class AppSettingsActivity : BaseComposeActivity() {
                             AppUpdateManager.GITHUB_REPO_URL,
                             getString(DesignR.string.tv_github_repo)
                         )
+                    },
+                    onOpenReleases = {
+                        LinkOpener.openUrl(
+                            this@AppSettingsActivity,
+                            AppUpdateManager.GITHUB_RELEASES_URL,
+                            getString(DesignR.string.opt_github_releases_title)
+                        )
                     }
                 )
             }
@@ -193,6 +200,7 @@ private fun AppSettingsHudScreen(
     onChangeProviderHours: (Int) -> Unit,
     onCheckUpdate: () -> Unit,
     onOpenGithub: () -> Unit,
+    onOpenReleases: () -> Unit,
 ) {
     val ext = LocalCmfaColors.current
     val firstFocus = remember { FocusRequester() }
@@ -554,7 +562,10 @@ private fun AppSettingsHudScreen(
                     HudPreferenceRow(
                         icon = Icons.Rounded.SystemUpdateAlt,
                         title = stringResource(DesignR.string.tv_check_update),
-                        subtitle = stringResource(DesignR.string.tv_check_update_summary),
+                        subtitle = stringResource(
+                            DesignR.string.opt_update_current_ver,
+                            AppUpdateManager.currentReleaseTag()
+                        ),
                         showDivider = true,
                         onClick = onCheckUpdate
                     )
@@ -562,8 +573,31 @@ private fun AppSettingsHudScreen(
                         icon = Icons.Rounded.Code,
                         title = stringResource(DesignR.string.tv_github_repo),
                         subtitle = stringResource(DesignR.string.tv_github_repo_url),
+                        showDivider = true,
+                        onClick = onOpenGithub,
+                        trailing = {
+                            Icon(
+                                Icons.Rounded.OpenInNew,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.outline,
+                                modifier = Modifier.size(16.dp)
+                            )
+                        }
+                    )
+                    HudPreferenceRow(
+                        icon = Icons.Rounded.NewReleases,
+                        title = stringResource(DesignR.string.opt_github_releases_title),
+                        subtitle = stringResource(DesignR.string.opt_github_releases_url),
                         showDivider = false,
-                        onClick = onOpenGithub
+                        onClick = onOpenReleases,
+                        trailing = {
+                            Icon(
+                                Icons.Rounded.OpenInNew,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.outline,
+                                modifier = Modifier.size(16.dp)
+                            )
+                        }
                     )
                 }
 

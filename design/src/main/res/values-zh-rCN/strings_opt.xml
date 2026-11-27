@@ -143,6 +143,14 @@
     <string name="opt_logs_start_stream_sub">实时捕获并语法高亮内核连接与分流日志</string>
     <string name="opt_logs_history_title">历史日志文件</string>
     <string name="opt_logs_history_empty">暂无历史日志记录</string>
+    <string name="opt_settings_hub_about">更新与开源</string>
+    <string name="opt_update_banner_title">发现新版本 %1$s</string>
+    <string name="opt_update_banner_btn">立即更新</string>
+    <string name="opt_update_current_ver">当前版本 %1$s · 点击检查新版</string>
+    <string name="opt_update_found_ver">发现新版本 %1$s（当前 %2$s）</string>
+    <string name="opt_github_releases_title">GitHub Releases 发布页</string>
+    <string name="opt_github_releases_url">https://github.com/clusflah/ClashMetaForAndroid/releases</string>
+    <string name="opt_about_abi">设备架构：%1$s</string>
 
     <!-- Diagnostics -->
     <string name="opt_diag_core">核心与配置</string>

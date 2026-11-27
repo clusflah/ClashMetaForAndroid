@@ -25,14 +25,15 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import okhttp3.OkHttpClient
+import okhttp3.Request
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.BufferedInputStream
 import java.io.File
 import java.io.FileOutputStream
-import java.net.HttpURLConnection
-import java.net.URL
 import java.util.Locale
+import java.util.concurrent.TimeUnit
 
 object AppUpdateManager {
     const val GITHUB_OWNER = "clusflah"
@@ -62,7 +63,30 @@ object AppUpdateManager {
         val currentTag: String,
     )
 
+    @Volatile
+    var cachedRelease: ReleaseInfo? = null
+        private set
+
+    private val httpClient: OkHttpClient by lazy {
+        OkHttpClient.Builder()
+            .connectTimeout(15, TimeUnit.SECONDS)
+            .readTimeout(45, TimeUnit.SECONDS)
+            .followRedirects(true)
+            .followSslRedirects(true)
+            .build()
+    }
+
     fun currentReleaseTag(): String = BuildConfig.TV_RELEASE_TAG
+
+    fun primaryAbi(): String = Build.SUPPORTED_ABIS.firstOrNull() ?: "universal"
+
+    fun promptReleaseDialog(
+        activity: AppCompatActivity,
+        scope: CoroutineScope,
+        info: ReleaseInfo,
+    ) {
+        showReleaseDialog(activity, scope, info)
+    }
 
     suspend fun fetchLatestRelease(context: Context): Result<ReleaseInfo> = withContext(Dispatchers.IO) {
         runCatching {
@@ -92,7 +116,7 @@ object AppUpdateManager {
             val currentTag = currentReleaseTag()
             val hasUpdate = compareVersionTags(tagName, currentTag) > 0
 
-            ReleaseInfo(
+            val releaseInfo = ReleaseInfo(
                 tagName = tagName,
                 title = title,
                 body = body,
@@ -102,6 +126,8 @@ object AppUpdateManager {
                 hasUpdate = hasUpdate,
                 currentTag = currentTag,
             )
+            cachedRelease = releaseInfo
+            releaseInfo
         }
     }
 
@@ -399,15 +425,16 @@ object AppUpdateManager {
     }
 
     private fun httpGetText(urlStr: String): String {
-        val conn = openConnectionWithRedirects(urlStr)
-        try {
-            val code = conn.responseCode
-            if (code !in 200..299) {
-                throw IllegalStateException("HTTP $code")
+        val req = Request.Builder()
+            .url(urlStr)
+            .header("Accept", "application/vnd.github+json")
+            .header("User-Agent", "CMFA-Pro/${BuildConfig.VERSION_NAME}")
+            .build()
+        httpClient.newCall(req).execute().use { resp ->
+            if (!resp.isSuccessful) {
+                throw IllegalStateException("HTTP ${resp.code}")
             }
-            return conn.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
-        } finally {
-            conn.disconnect()
+            return resp.body?.string().orEmpty()
         }
     }
 
@@ -417,68 +444,47 @@ object AppUpdateManager {
         expectedSize: Long,
         onProgress: (downloaded: Long, total: Long) -> Unit,
     ) {
-        val conn = openConnectionWithRedirects(urlStr, readTimeoutMs = 45_000)
+        val req = Request.Builder()
+            .url(urlStr)
+            .header("Accept", "application/octet-stream")
+            .header("User-Agent", "CMFA-Pro/${BuildConfig.VERSION_NAME}")
+            .build()
+        val call = httpClient.newCall(req)
         try {
-            val code = conn.responseCode
-            if (code !in 200..299) {
-                throw IllegalStateException("下载失败: HTTP $code")
-            }
-            val total = conn.contentLengthLong.takeIf { it > 0L } ?: expectedSize
-            BufferedInputStream(conn.inputStream, 32 * 1024).use { input ->
-                FileOutputStream(target).use { output ->
-                    val buf = ByteArray(32 * 1024)
-                    var downloaded = 0L
-                    var lastReport = 0L
-                    while (true) {
-                        if (!kotlinx.coroutines.currentCoroutineContext().isActive) {
-                            throw CancellationException("Download cancelled")
+            call.execute().use { resp ->
+                if (!resp.isSuccessful) {
+                    throw IllegalStateException("下载失败: HTTP ${resp.code}")
+                }
+                val body = resp.body ?: throw IllegalStateException("下载响应体为空")
+                val total = body.contentLength().takeIf { it > 0L } ?: expectedSize
+                BufferedInputStream(body.byteStream(), 32 * 1024).use { input ->
+                    FileOutputStream(target).use { output ->
+                        val buf = ByteArray(32 * 1024)
+                        var downloaded = 0L
+                        var lastReport = 0L
+                        while (true) {
+                            if (!kotlinx.coroutines.currentCoroutineContext().isActive) {
+                                call.cancel()
+                                throw CancellationException("Download cancelled")
+                            }
+                            val read = input.read(buf)
+                            if (read == -1) break
+                            output.write(buf, 0, read)
+                            downloaded += read
+                            val now = System.currentTimeMillis()
+                            if (now - lastReport >= 150L || downloaded == total) {
+                                lastReport = now
+                                onProgress(downloaded, total)
+                            }
                         }
-                        val read = input.read(buf)
-                        if (read == -1) break
-                        output.write(buf, 0, read)
-                        downloaded += read
-                        val now = System.currentTimeMillis()
-                        if (now - lastReport >= 150L || downloaded == total) {
-                            lastReport = now
-                            onProgress(downloaded, total)
-                        }
+                        output.flush()
                     }
-                    output.flush()
                 }
             }
-        } finally {
-            conn.disconnect()
+        } catch (e: CancellationException) {
+            call.cancel()
+            throw e
         }
-    }
-
-    private fun openConnectionWithRedirects(
-        initialUrl: String,
-        connectTimeoutMs: Int = 15_000,
-        readTimeoutMs: Int = 15_000,
-    ): HttpURLConnection {
-        var currentUrl = initialUrl
-        for (redirect in 0 until 8) {
-            val conn = (URL(currentUrl).openConnection() as HttpURLConnection).apply {
-                instanceFollowRedirects = false
-                connectTimeout = connectTimeoutMs
-                readTimeout = readTimeoutMs
-                requestMethod = "GET"
-                setRequestProperty("Accept", "application/vnd.github+json")
-                setRequestProperty("User-Agent", "CMFA-TV/${BuildConfig.VERSION_NAME}")
-            }
-            val code = conn.responseCode
-            if (code in listOf(301, 302, 303, 307, 308)) {
-                val loc = conn.getHeaderField("Location")
-                conn.disconnect()
-                if (loc.isNullOrBlank()) {
-                    throw IllegalStateException("Redirect without Location header")
-                }
-                currentUrl = URL(URL(currentUrl), loc).toString()
-                continue
-            }
-            return conn
-        }
-        throw IllegalStateException("Too many HTTP redirects")
     }
 
     private fun selectBestApkAsset(

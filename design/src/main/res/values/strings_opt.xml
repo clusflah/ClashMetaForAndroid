@@ -143,6 +143,14 @@
     <string name="opt_logs_start_stream_sub">Capture &amp; syntax-highlight real-time Mihomo core logs</string>
     <string name="opt_logs_history_title">Recorded Log Sessions</string>
     <string name="opt_logs_history_empty">No saved log files</string>
+    <string name="opt_settings_hub_about">Updates &amp; Open Source</string>
+    <string name="opt_update_banner_title">New version %1$s available</string>
+    <string name="opt_update_banner_btn">Update</string>
+    <string name="opt_update_current_ver">Current %1$s · Tap to check</string>
+    <string name="opt_update_found_ver">Update %1$s available (Current %2$s)</string>
+    <string name="opt_github_releases_title">GitHub Releases</string>
+    <string name="opt_github_releases_url">https://github.com/clusflah/ClashMetaForAndroid/releases</string>
+    <string name="opt_about_abi">Device ABI: %1$s</string>
 
     <!-- Diagnostics -->
     <string name="opt_diag_core">Core &amp; Profile</string>

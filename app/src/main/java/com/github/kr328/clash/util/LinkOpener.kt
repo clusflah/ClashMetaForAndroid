@@ -25,18 +25,21 @@ import com.google.zxing.qrcode.QRCodeWriter
 object LinkOpener {
     fun openUrl(context: Context, url: String, title: CharSequence? = null) {
         val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url)).apply {
+            addCategory(Intent.CATEGORY_BROWSABLE)
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }
+
+        if (!TvCompat.isTelevision(context)) {
+            val opened = runCatching {
+                context.startActivity(intent)
+                true
+            }.getOrDefault(false)
+            if (opened) return
+        }
+
         val canOpenBrowser = runCatching {
             intent.resolveActivity(context.packageManager) != null
         }.getOrDefault(false)
-
-        if (canOpenBrowser && !TvCompat.isTelevision(context)) {
-            runCatching {
-                context.startActivity(intent)
-                return
-            }
-        }
 
         // On Android TV (often lacking a usable browser) or when no browser is installed,
         // show a QR code dialog with an option to open in local browser if available.

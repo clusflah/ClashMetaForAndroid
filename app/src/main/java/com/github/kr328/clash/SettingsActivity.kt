@@ -10,7 +10,10 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -23,14 +26,21 @@ import com.github.kr328.clash.common.util.intent
 import com.github.kr328.clash.design.R as DesignR
 import com.github.kr328.clash.ui.BaseComposeActivity
 import com.github.kr328.clash.ui.theme.*
+import com.github.kr328.clash.util.AppUpdateManager
+import com.github.kr328.clash.util.LinkOpener
 
 class SettingsActivity : BaseComposeActivity() {
+
+    private var cachedRelease by mutableStateOf(AppUpdateManager.cachedRelease)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
         setContent {
             CmfaTheme {
                 SettingsHubHudScreen(
+                    currentVersionTag = AppUpdateManager.currentReleaseTag(),
+                    cachedRelease = cachedRelease,
                     onBack = { finish() },
                     onStartApp = { startActivity(AppSettingsActivity::class.intent) },
                     onStartNetwork = { startActivity(NetworkSettingsActivity::class.intent) },
@@ -39,15 +49,39 @@ class SettingsActivity : BaseComposeActivity() {
                     onStartExtendedOverride = { startActivity(ExtendedOverrideActivity::class.intent) },
                     onStartOnDemand = { startActivity(OnDemandSettingsActivity::class.intent) },
                     onStartBackupSync = { startActivity(BackupSyncActivity::class.intent) },
+                    onCheckUpdate = {
+                        AppUpdateManager.checkAndPromptUpdate(this@SettingsActivity, this@SettingsActivity)
+                    },
+                    onOpenGithubRepo = {
+                        LinkOpener.openUrl(
+                            this@SettingsActivity,
+                            AppUpdateManager.GITHUB_REPO_URL,
+                            getString(DesignR.string.tv_github_repo)
+                        )
+                    },
+                    onOpenGithubReleases = {
+                        LinkOpener.openUrl(
+                            this@SettingsActivity,
+                            AppUpdateManager.GITHUB_RELEASES_URL,
+                            getString(DesignR.string.opt_github_releases_title)
+                        )
+                    }
                 )
             }
         }
+    }
+
+    override fun onStart() {
+        super.onStart()
+        cachedRelease = AppUpdateManager.cachedRelease
     }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun SettingsHubHudScreen(
+    currentVersionTag: String,
+    cachedRelease: AppUpdateManager.ReleaseInfo?,
     onBack: () -> Unit,
     onStartApp: () -> Unit,
     onStartNetwork: () -> Unit,
@@ -56,8 +90,13 @@ private fun SettingsHubHudScreen(
     onStartExtendedOverride: () -> Unit,
     onStartOnDemand: () -> Unit,
     onStartBackupSync: () -> Unit,
+    onCheckUpdate: () -> Unit,
+    onOpenGithubRepo: () -> Unit,
+    onOpenGithubReleases: () -> Unit,
 ) {
+    val ext = LocalCmfaColors.current
     val firstFocus = remember { FocusRequester() }
+    val hasNewVersion = cachedRelease?.hasUpdate == true
 
     HudBackground(active = false) {
         Scaffold(
@@ -149,7 +188,54 @@ private fun SettingsHubHudScreen(
                     )
                 }
 
-                Spacer(Modifier.height(12.dp))
+                HudPreferenceGroup(title = stringResource(DesignR.string.opt_settings_hub_about)) {
+                    HudPreferenceRow(
+                        icon = Icons.Rounded.SystemUpdateAlt,
+                        title = stringResource(DesignR.string.tv_check_update),
+                        subtitle = if (hasNewVersion && cachedRelease != null) {
+                            stringResource(DesignR.string.opt_update_found_ver, cachedRelease.tagName, currentVersionTag)
+                        } else {
+                            stringResource(DesignR.string.opt_update_current_ver, currentVersionTag)
+                        },
+                        showDivider = true,
+                        onClick = onCheckUpdate,
+                        trailing = if (hasNewVersion) {
+                            { HudTechBadge(text = "NEW", accent = ext.accentCyan) }
+                        } else null
+                    )
+                    HudPreferenceRow(
+                        icon = Icons.Rounded.Code,
+                        title = stringResource(DesignR.string.tv_github_repo),
+                        subtitle = stringResource(DesignR.string.tv_github_repo_url),
+                        showDivider = true,
+                        onClick = onOpenGithubRepo,
+                        trailing = {
+                            Icon(
+                                Icons.Rounded.OpenInNew,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.outline,
+                                modifier = Modifier.size(16.dp)
+                            )
+                        }
+                    )
+                    HudPreferenceRow(
+                        icon = Icons.Rounded.NewReleases,
+                        title = stringResource(DesignR.string.opt_github_releases_title),
+                        subtitle = stringResource(DesignR.string.opt_github_releases_url),
+                        showDivider = false,
+                        onClick = onOpenGithubReleases,
+                        trailing = {
+                            Icon(
+                                Icons.Rounded.OpenInNew,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.outline,
+                                modifier = Modifier.size(16.dp)
+                            )
+                        }
+                    )
+                }
+
+                Spacer(Modifier.height(16.dp))
             }
         }
     }
