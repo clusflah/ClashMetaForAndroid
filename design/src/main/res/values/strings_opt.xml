@@ -1,28 +1,39 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <!-- Common -->
+    <string name="opt_back">Back</string>
+    <string name="opt_clear">Clear</string>
+    <string name="opt_save">Save</string>
+    <string name="opt_reset">Reset</string>
+    <string name="opt_enabled">Enabled</string>
+    <string name="opt_disabled">Disabled</string>
+    <string name="opt_auto">Auto</string>
+    <string name="opt_yes">On</string>
+    <string name="opt_no">Off</string>
+
     <!-- Network / TUN Advanced -->
     <string name="opt_tun_ipv4_cidr">TUN IPv4 CIDR</string>
     <string name="opt_tun_ipv6_cidr">TUN IPv6 CIDR</string>
     <string name="opt_tun_mtu">TUN MTU</string>
 
     <!-- Memory & Power Tuning -->
-    <string name="opt_runtime_tuning">Core Memory &amp; Power</string>
+    <string name="opt_runtime_tuning">Memory &amp; Power Tuning</string>
     <string name="opt_go_mem_limit">Go Memory Limit (GOMEMLIMIT)</string>
-    <string name="opt_go_mem_auto">Auto (Device-adaptive)</string>
-    <string name="opt_go_mem_unlimited">Unlimited (Default Go)</string>
-    <string name="opt_go_mem_48">48 MiB (Ultra Low RAM)</string>
+    <string name="opt_go_mem_auto">Auto (Device-Adaptive)</string>
+    <string name="opt_go_mem_unlimited">Unlimited (Go Default)</string>
+    <string name="opt_go_mem_48">48 MiB (Ultra-Low RAM)</string>
     <string name="opt_go_mem_64">64 MiB (Low RAM)</string>
-    <string name="opt_go_mem_96">96 MiB (Balanced Low)</string>
+    <string name="opt_go_mem_96">96 MiB (Light)</string>
     <string name="opt_go_mem_128">128 MiB (Balanced)</string>
-    <string name="opt_go_mem_256">256 MiB (High)</string>
-    <string name="opt_go_gc_percent">Go GC Frequency (GOGC)</string>
-    <string name="opt_go_gc_30">30% (Aggressive GC / Lower RAM)</string>
+    <string name="opt_go_mem_256">256 MiB (Performance)</string>
+    <string name="opt_go_gc_percent">Go GC Target (GOGC)</string>
+    <string name="opt_go_gc_30">30% (Aggressive, Lowest RAM)</string>
     <string name="opt_go_gc_50">50% (Mobile Recommended)</string>
     <string name="opt_go_gc_75">75% (Balanced)</string>
-    <string name="opt_go_gc_100">100% (Default Go)</string>
-    <string name="opt_prefer_mrs">Prefer Binary Rule-Sets (.mrs) &amp; Conservative Loader</string>
-    <string name="opt_prefer_mrs_summary">Use geodata-mode with memconservative loader to cut memory usage</string>
-    <string name="opt_provider_auto_update">Background Rule/Proxy Provider Refresh</string>
+    <string name="opt_go_gc_100">100% (Go Default)</string>
+    <string name="opt_prefer_mrs">Prefer Binary Rulesets (.mrs)</string>
+    <string name="opt_prefer_mrs_summary">Enable geodata-mode &amp; memconservative loader to reduce RAM spikes</string>
+    <string name="opt_provider_auto_update">Background Provider Refresh</string>
     <string name="opt_provider_auto_off">Disabled</string>
     <string name="opt_provider_auto_6h">Every 6 hours</string>
     <string name="opt_provider_auto_12h">Every 12 hours</string>
@@ -32,29 +43,239 @@
     <!-- Personalization -->
     <string name="opt_font_scale">In-App Font Size</string>
     <string name="opt_font_small">Small (85%)</string>
-    <string name="opt_font_default">Default (100%)</string>
+    <string name="opt_font_default">Standard (100%)</string>
     <string name="opt_font_large">Large (115%)</string>
     <string name="opt_font_xlarge">Extra Large (130%)</string>
-    <string name="opt_language">App Language</string>
+    <string name="opt_language">In-App Language</string>
     <string name="opt_lang_system">Follow System</string>
     <string name="opt_lang_zh_cn">简体中文</string>
     <string name="opt_lang_zh_tw">繁體中文</string>
     <string name="opt_lang_en">English</string>
 
-    <!-- New Core Features -->
+    <!-- Feature Titles & Summaries -->
     <string name="opt_connections">Connections</string>
-    <string name="opt_connections_summary">Inspect live traffic by app, rule, and outbound node</string>
-    <string name="opt_diagnostics">Network Diagnostics</string>
-    <string name="opt_diagnostics_summary">Check DNS hijack, exit IP, TUN &amp; core health</string>
-    <string name="opt_extended_override">Extended Override &amp; Preprocessing</string>
-    <string name="opt_extended_override_summary">Custom rules, DNS templates, regex node filters, UA &amp; Merge YAML</string>
+    <string name="opt_connections_summary">Live traffic by app &amp; rule</string>
+    <string name="opt_diagnostics">Diagnostics</string>
+    <string name="opt_diagnostics_summary">DNS hijack, Exit IP &amp; TUN</string>
+    <string name="opt_extended_override">Preprocessing</string>
+    <string name="opt_extended_override_summary">Rules, DNS, regex &amp; YAML merge</string>
     <string name="opt_yaml_editor">YAML Editor</string>
-    <string name="opt_backup_sync">Backup, Restore &amp; WebDAV Sync</string>
-    <string name="opt_backup_sync_summary">Export/import full config bundles or sync via WebDAV</string>
-    <string name="opt_on_demand">On-Demand Automation</string>
-    <string name="opt_on_demand_summary">Auto pause or switch to Direct on trusted Wi-Fi networks</string>
+    <string name="opt_backup_sync">Backup &amp; Sync</string>
+    <string name="opt_backup_sync_summary">Local ZIP &amp; WebDAV cloud</string>
+    <string name="opt_on_demand">On-Demand</string>
+    <string name="opt_on_demand_summary">Trusted Wi-Fi automation</string>
+
+    <!-- Dashboard -->
+    <string name="opt_status_running">Running</string>
+    <string name="opt_status_stopped">Stopped</string>
+    <string name="opt_tap_start">Tap Start to connect</string>
+    <string name="opt_pure_proxy_fmt">Pure Proxy: %1$s</string>
+    <string name="opt_btn_start">Start</string>
+    <string name="opt_btn_stop">Stop</string>
+    <string name="opt_metric_upload">Upload</string>
+    <string name="opt_metric_download">Download</string>
+    <string name="opt_metric_total">Total</string>
+    <string name="opt_mode_rule">Rule</string>
+    <string name="opt_mode_global">Global</string>
+    <string name="opt_mode_direct">Direct</string>
+    <string name="opt_tile_proxy">Proxies</string>
+    <string name="opt_tile_proxy_sub_idle">Start core to select nodes</string>
+    <string name="opt_tile_proxy_sub_active">Tap to switch &amp; test</string>
+    <string name="opt_tile_profiles">Profiles</string>
+    <string name="opt_tile_profiles_empty">No active profile</string>
+    <string name="opt_tile_providers">Providers</string>
+    <string name="opt_tile_providers_sub">Rule &amp; proxy providers</string>
+    <string name="opt_tile_logs">Logs</string>
+    <string name="opt_tile_logs_sub">Filterable live logcat</string>
+    <string name="opt_tile_remote">Remote</string>
+    <string name="opt_tile_remote_sub">LAN web console &amp; QR push</string>
+    <string name="opt_tile_settings">Settings</string>
+    <string name="opt_tile_settings_sub">VPN, memory, font &amp; language</string>
+    <string name="opt_on_demand_badge">%1$d trusted Wi-Fi</string>
+
+    <!-- Proxies -->
+    <string name="opt_proxy_title">Proxies</string>
+    <string name="opt_proxy_search_hint">Search node name or protocol...</string>
+    <string name="opt_proxy_sort_default">Default</string>
+    <string name="opt_proxy_sort_delay">Delay</string>
+    <string name="opt_proxy_sort_name">Name</string>
+    <string name="opt_proxy_hide_timeout">Hide Timeout</string>
+    <string name="opt_proxy_timeout">Timeout</string>
+    <string name="opt_proxy_untested">—</string>
+    <string name="opt_proxy_empty">No proxy groups available. Start the core or switch away from Direct mode.</string>
+    <string name="opt_proxy_pinned">Pinned: %1$s</string>
+    <string name="opt_proxy_auto_hint">Auto (%1$s): Tap any node to pin temporarily</string>
+    <string name="opt_proxy_restore_auto">Auto</string>
+    <string name="opt_proxy_url_test">URL Test</string>
+    <string name="opt_proxy_favorite">Favorite</string>
+
+    <!-- Connections -->
+    <string name="opt_conn_subtitle">%1$d active • ↑ %2$s  ↓ %3$s</string>
+    <string name="opt_conn_search_hint">Search host, app, rule, or node...</string>
+    <string name="opt_conn_by_app">By App</string>
+    <string name="opt_conn_all">All</string>
+    <string name="opt_conn_not_running">Core is not running</string>
+    <string name="opt_conn_empty">No active connections</string>
+    <string name="opt_conn_count">%1$d conn</string>
+    <string name="opt_conn_system_unknown">System / Unknown</string>
+    <string name="opt_conn_rule_prefix">Rule</string>
+    <string name="opt_conn_close_all">Close all</string>
+    <string name="opt_conn_pause">Pause</string>
+    <string name="opt_conn_resume">Resume</string>
+
+    <!-- Diagnostics -->
+    <string name="opt_diag_core">Core &amp; Profile</string>
+    <string name="opt_diag_tun">TUN Interface</string>
+    <string name="opt_diag_dns">DNS &amp; Hijack Check</string>
+    <string name="opt_diag_exit">Connectivity &amp; Exit IP</string>
+    <string name="opt_diag_checking">Checking...</string>
+    <string name="opt_diag_pass">Healthy</string>
+    <string name="opt_diag_warn">Warning</string>
+    <string name="opt_diag_fail">Issue</string>
+    <string name="opt_diag_suggestion">Suggestion: %1$s</string>
+    <string name="opt_diag_rerun">Re-run</string>
+    <string name="opt_diag_no_profile_sum">No active profile selected</string>
+    <string name="opt_diag_no_profile_detail">Import and activate a Clash YAML profile before starting the proxy.</string>
+    <string name="opt_diag_no_profile_fix">Open Profiles to import or select a subscription.</string>
+    <string name="opt_diag_btn_profiles">Open Profiles</string>
+    <string name="opt_diag_stopped_sum">Stopped • %1$s</string>
+    <string name="opt_diag_stopped_detail">Proxy service is stopped. Checks below test the system direct network.</string>
+    <string name="opt_diag_stopped_fix">Return to dashboard and tap Start to enable proxy.</string>
+    <string name="opt_diag_btn_dashboard">Back to Dashboard</string>
+    <string name="opt_diag_running_sum">Running (%1$s) • %2$s</string>
+    <string name="opt_diag_running_detail">VPN: %1$s  |  Stack: %2$s  |  Low-RAM: %3$s</string>
+    <string name="opt_diag_vpn_missing_sum">VPN transport not active</string>
+    <string name="opt_diag_vpn_missing_detail">Core is running in VPN mode, but Android reports no active VPN interface.</string>
+    <string name="opt_diag_vpn_missing_fix">Check VPN permission or switch to Pure Proxy mode in Network Settings.</string>
+    <string name="opt_diag_btn_network">Network Settings</string>
+    <string name="opt_diag_dns_hijack_off_sum">DNS Hijacking is OFF</string>
+    <string name="opt_diag_dns_hijack_off_detail">CIDR4: %1$s  |  MTU: %2$d  |  IPv6: %3$s\nSystem DNS: %4$s</string>
+    <string name="opt_diag_dns_hijack_off_fix">Enable DNS Hijacking in Network Settings so apps using hardcoded DNS resolve through Clash.</string>
+    <string name="opt_diag_tun_ok_sum">TUN Active (MTU %1$d)</string>
+    <string name="opt_diag_tun_direct_sum">Direct / Pure Proxy Network</string>
+    <string name="opt_diag_tun_detail">CIDR4: %1$s  |  IPv6: %2$s\nDNS Hijack: %3$s  |  Active DNS: %4$s</string>
+    <string name="opt_diag_dns_fail_sum">%1$d domain(s) failed or polluted (%2$dms)</string>
+    <string name="opt_diag_dns_fail_fix">Local DNS may be hijacked. Enable DNS Hijacking or apply China DoH template in Preprocessing.</string>
+    <string name="opt_diag_btn_override">Open Preprocessing</string>
+    <string name="opt_diag_dns_fakeip_sum">Healthy (Fake-IP active, %1$dms)</string>
+    <string name="opt_diag_dns_ok_sum">Healthy (%1$dms)</string>
+    <string name="opt_diag_dns_failed_tag">FAILED</string>
+    <string name="opt_diag_exit_fail_sum">Outbound HTTPS probe failed (HTTP %1$d)</string>
+    <string name="opt_diag_exit_fail_detail">Unable to reach probe or exit IP endpoints within 5 seconds.</string>
+    <string name="opt_diag_exit_fail_fix">Run URL Test in Proxies or inspect Connections to see which rule matched.</string>
+    <string name="opt_diag_btn_proxies">Open Proxies</string>
+    <string name="opt_diag_exit_warn_sum">Exit IP reachable, but 204 probe failed (HTTP %1$d)</string>
+    <string name="opt_diag_exit_warn_fix">Route may be Direct or node cannot reach Google. Try switching node or checking rules.</string>
+    <string name="opt_diag_btn_connections">Open Connections</string>
+    <string name="opt_diag_exit_ok_sum">Connected (204 OK in %1$dms)</string>
+    <string name="opt_diag_exit_ok_fallback">Outbound HTTPS reachable</string>
+    <string name="opt_diag_exit_ip_fmt">Exit IP: %1$s\nRegion: %2$s\nISP / ASN: %3$s</string>
+    <string name="opt_diag_exit_cf_fmt">Exit IP: %1$s\nRegion: %2$s (Cloudflare Edge: %3$s)</string>
+
+    <!-- Extended Override -->
+    <string name="opt_ext_enable_title">Enable Global Preprocessing</string>
+    <string name="opt_ext_enable_desc">Non-destructive rule injection, DNS templates, regex filtering &amp; YAML merge</string>
+    <string name="opt_ext_basic_section">Subscription &amp; DNS</string>
+    <string name="opt_ext_ua_label">Subscription User-Agent Override</string>
+    <string name="opt_ext_ua_hint">e.g. clash-verge/v2.0.0 or mihomo/1.19</string>
+    <string name="opt_ext_dns_title">DNS Template Preset</string>
+    <string name="opt_ext_dns_keep">Keep Profile</string>
+    <string name="opt_ext_dns_china">China DoH</string>
+    <string name="opt_ext_dns_privacy">Privacy DoT</string>
+    <string name="opt_ext_mrs_title">Prefer Binary .mrs Rulesets</string>
+    <string name="opt_ext_mrs_desc">Reduces RAM spikes when loading GeoSite &amp; large rulesets</string>
+    <string name="opt_ext_regex_title">Regex Node Filter</string>
+    <string name="opt_ext_regex_include">Include Regex (Keep matching)</string>
+    <string name="opt_ext_regex_include_hint">e.g. HK|JP|SG|US|TW</string>
+    <string name="opt_ext_regex_exclude">Exclude Regex (Drop matching)</string>
+    <string name="opt_ext_regex_exclude_hint">e.g. Expire|Traffic|Website</string>
+    <string name="opt_ext_rules_title">Custom Routing Rules</string>
+    <string name="opt_ext_rules_prepend">Prepend Rules (1 per line)</string>
+    <string name="opt_ext_rules_append">Append Rules (before MATCH)</string>
+    <string name="opt_ext_merge_title">Merge YAML Fragment</string>
+    <string name="opt_ext_validate">Validate</string>
+    <string name="opt_ext_save">Save &amp; Apply</string>
+    <string name="opt_ext_saved_toast">Saved and applied</string>
+    <string name="opt_ext_cleared_toast">Preprocessing settings reset</string>
+    <string name="opt_ext_save_failed">Save failed: %1$s</string>
+
+    <!-- Backup & WebDAV -->
+    <string name="opt_backup_local_title">Local ZIP Backup</string>
+    <string name="opt_backup_local_desc">Includes profiles, YAML configs, overrides, per-app proxy lists, favorites, and preferences.</string>
+    <string name="opt_backup_export">Export ZIP</string>
+    <string name="opt_backup_restore">Restore ZIP</string>
+    <string name="opt_webdav_title">WebDAV Cloud Sync</string>
+    <string name="opt_webdav_url">Server URL</string>
+    <string name="opt_webdav_url_hint">e.g. https://dav.jianguoyun.com/dav</string>
+    <string name="opt_webdav_user">Username</string>
+    <string name="opt_webdav_pass">Password / App Token</string>
+    <string name="opt_webdav_dir">Remote Folder</string>
+    <string name="opt_webdav_test">Test</string>
+    <string name="opt_webdav_upload">Upload</string>
+    <string name="opt_webdav_list">List</string>
+    <string name="opt_webdav_remote_list">Remote Backups</string>
+    <string name="opt_webdav_restore_btn">Restore</string>
+    <string name="opt_backup_exported">Exported backup with %1$d profile(s)</string>
+    <string name="opt_backup_export_failed">Export failed: %1$s</string>
+    <string name="opt_backup_restored">Restored settings, overrides &amp; %1$d/%2$d profile(s)</string>
+    <string name="opt_backup_restore_failed">Restore failed: %1$s</string>
+    <string name="opt_webdav_ok">WebDAV connected (HTTP %1$d)</string>
+    <string name="opt_webdav_err">WebDAV error: %1$s</string>
+    <string name="opt_webdav_uploaded">Uploaded %1$s (%2$d KB)</string>
+    <string name="opt_webdav_upload_failed">Upload failed: %1$s</string>
+    <string name="opt_webdav_found">Found %1$d remote backup(s)</string>
+    <string name="opt_webdav_list_failed">List failed: %1$s</string>
+    <string name="opt_webdav_remote_restore_failed">Remote restore failed: %1$s</string>
+
+    <!-- On-Demand -->
+    <string name="opt_od_enable_title">Enable Trusted Wi-Fi Automation</string>
+    <string name="opt_od_enable_desc">Automatically switch to Direct or pause proxy on trusted Wi-Fi, and resume on cellular</string>
+    <string name="opt_od_action_title">Action on Trusted Wi-Fi</string>
+    <string name="opt_od_action_direct">Switch to Direct</string>
+    <string name="opt_od_action_pause">Pause Proxy</string>
+    <string name="opt_od_list_title">Trusted Wi-Fi List</string>
+    <string name="opt_od_add_current">Detect &amp; Add Current Wi-Fi</string>
+    <string name="opt_od_add_detected">Add Current Wi-Fi (%1$s)</string>
+    <string name="opt_od_ssid_label">Wi-Fi SSID</string>
+    <string name="opt_od_ssid_hint">e.g. Home-5G or Office-WiFi</string>
+    <string name="opt_od_add_btn">Add</string>
+    <string name="opt_od_empty">No trusted Wi-Fi networks added yet.</string>
+    <string name="opt_od_perm_hint">Location permission is required by Android to detect Wi-Fi SSID automatically; you can also type it manually.</string>
+    <string name="opt_od_added_toast">Added trusted Wi-Fi: %1$s</string>
+    <string name="opt_od_exists_toast">Already trusted: %1$s</string>
+    <string name="opt_od_not_detected">No active Wi-Fi SSID detected. Ensure Wi-Fi and Location are enabled.</string>
+
+    <!-- Logs -->
+    <string name="opt_log_live">Live Logs</string>
+    <string name="opt_log_viewer">Log Viewer</string>
+    <string name="opt_log_entries">%1$d / %2$d entries</string>
+    <string name="opt_log_search_hint">Search domain, app, IP, or keyword...</string>
+    <string name="opt_log_level_all">All</string>
+    <string name="opt_log_level_debug">Debug</string>
+    <string name="opt_log_level_info">Info</string>
+    <string name="opt_log_level_warn">Warn</string>
+    <string name="opt_log_level_error">Error</string>
+    <string name="opt_log_export_failed">Export failed: %1$s</string>
+
+    <!-- YAML Editor -->
+    <string name="opt_yaml_lines">%1$d lines</string>
+    <string name="opt_yaml_readonly_suffix"> (Read-only)</string>
+    <string name="opt_yaml_two_spaces">2 Spaces</string>
+    <string name="opt_yaml_valid">YAML syntax is valid</string>
+    <string name="opt_yaml_readonly_toast">File is read-only</string>
+    <string name="opt_yaml_fix_before_save">Fix YAML syntax error before saving</string>
+    <string name="opt_yaml_saved">Saved</string>
+    <string name="opt_yaml_load_failed">Load failed: %1$s</string>
+    <string name="opt_yaml_save_failed">Save failed: %1$s</string>
+    <string name="opt_yaml_err_line">Line %1$d error: %2$s</string>
+    <string name="opt_yaml_err_generic">YAML error: %1$s</string>
+    <string name="opt_yaml_warn_tab">Line %1$d: Tab character in indentation (use spaces)</string>
+    <string name="opt_yaml_warn_odd">Line %1$d: Odd indentation (%2$d spaces)</string>
 
     <!-- Widget -->
-    <string name="opt_widget_title">Clash Meta Control</string>
-    <string name="opt_widget_description">Toggle proxy, switch mode, and view active profile</string>
+    <string name="opt_widget_title">Clash Meta Pro Control</string>
+    <string name="opt_widget_description">Toggle proxy, cycle mode &amp; view active profile</string>
+    <string name="opt_widget_status_running">Clash Meta Pro • Running</string>
+    <string name="opt_widget_status_stopped">Clash Meta Pro • Stopped</string>
+    <string name="opt_widget_mode_fmt">Mode: %1$s</string>
 </resources>

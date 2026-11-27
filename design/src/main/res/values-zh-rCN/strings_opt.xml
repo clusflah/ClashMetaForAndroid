@@ -1,8 +1,19 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <!-- Common -->
+    <string name="opt_back">返回</string>
+    <string name="opt_clear">清空</string>
+    <string name="opt_save">保存</string>
+    <string name="opt_reset">重置</string>
+    <string name="opt_enabled">已开启</string>
+    <string name="opt_disabled">已关闭</string>
+    <string name="opt_auto">自动</string>
+    <string name="opt_yes">开启</string>
+    <string name="opt_no">关闭</string>
+
     <!-- Network / TUN Advanced -->
-    <string name="opt_tun_ipv4_cidr">TUN 虚拟网卡 IPv4 网段 (CIDR)</string>
-    <string name="opt_tun_ipv6_cidr">TUN 虚拟网卡 IPv6 网段 (CIDR)</string>
+    <string name="opt_tun_ipv4_cidr">TUN 虚拟网卡 IPv4 网段</string>
+    <string name="opt_tun_ipv6_cidr">TUN 虚拟网卡 IPv6 网段</string>
     <string name="opt_tun_mtu">TUN MTU 大小</string>
 
     <!-- Memory & Power Tuning -->
@@ -20,9 +31,9 @@
     <string name="opt_go_gc_50">50%（移动端推荐）</string>
     <string name="opt_go_gc_75">75%（均衡）</string>
     <string name="opt_go_gc_100">100%（Go 默认）</string>
-    <string name="opt_prefer_mrs">优先二进制规则集 (.mrs) 与低内存加载器</string>
-    <string name="opt_prefer_mrs_summary">启用 geodata-mode 与 memconservative 加载模式，降低内存峰值</string>
-    <string name="opt_provider_auto_update">后台周期更新外部规则集/节点集</string>
+    <string name="opt_prefer_mrs">优先二进制规则集 (.mrs)</string>
+    <string name="opt_prefer_mrs_summary">启用 geodata-mode 与低内存加载器，降低内存峰值</string>
+    <string name="opt_provider_auto_update">后台周期更新外部资源</string>
     <string name="opt_provider_auto_off">关闭</string>
     <string name="opt_provider_auto_6h">每 6 小时</string>
     <string name="opt_provider_auto_12h">每 12 小时</string>
@@ -41,20 +52,230 @@
     <string name="opt_lang_zh_tw">繁體中文</string>
     <string name="opt_lang_en">English</string>
 
-    <!-- New Core Features -->
-    <string name="opt_connections">实时连接监控</string>
-    <string name="opt_connections_summary">按应用聚合连接，查看命中规则、出口节点并一键断开</string>
-    <string name="opt_diagnostics">一键网络诊断</string>
-    <string name="opt_diagnostics_summary">检测本地 DNS 劫持、出口 IP 归属、TUN 状态与核心连通性</string>
-    <string name="opt_extended_override">增强覆写与预处理</string>
-    <string name="opt_extended_override_summary">自定义规则注入、DNS 模板、正则过滤节点、自定义 UA 与 Merge YAML</string>
+    <!-- Feature Titles & Summaries -->
+    <string name="opt_connections">实时连接</string>
+    <string name="opt_connections_summary">按应用与规则监控流量</string>
+    <string name="opt_diagnostics">网络诊断</string>
+    <string name="opt_diagnostics_summary">DNS 劫持、出口 IP 与 TUN</string>
+    <string name="opt_extended_override">增强覆写</string>
+    <string name="opt_extended_override_summary">规则注入、DNS 与正则过滤</string>
     <string name="opt_yaml_editor">YAML 编辑器</string>
-    <string name="opt_backup_sync">备份恢复与 WebDAV 同步</string>
-    <string name="opt_backup_sync_summary">一键打包导出/恢复完整配置，支持 WebDAV 多端同步</string>
-    <string name="opt_on_demand">按需连接（信任 Wi-Fi 自动化）</string>
-    <string name="opt_on_demand_summary">连入指定信任 Wi-Fi 时自动暂停代理或切直连，切回移动网络自动恢复</string>
+    <string name="opt_backup_sync">备份同步</string>
+    <string name="opt_backup_sync_summary">本地打包与 WebDAV 同步</string>
+    <string name="opt_on_demand">按需连接</string>
+    <string name="opt_on_demand_summary">信任 Wi-Fi 自动化</string>
+
+    <!-- Dashboard -->
+    <string name="opt_status_running">运行中</string>
+    <string name="opt_status_stopped">已停止</string>
+    <string name="opt_tap_start">点击右侧按钮启动代理</string>
+    <string name="opt_pure_proxy_fmt">纯代理模式：%1$s</string>
+    <string name="opt_btn_start">启动</string>
+    <string name="opt_btn_stop">停止</string>
+    <string name="opt_metric_upload">上传</string>
+    <string name="opt_metric_download">下载</string>
+    <string name="opt_metric_total">累计</string>
+    <string name="opt_mode_rule">规则</string>
+    <string name="opt_mode_global">全局</string>
+    <string name="opt_mode_direct">直连</string>
+    <string name="opt_tile_proxy">节点代理</string>
+    <string name="opt_tile_proxy_sub_idle">启动核心后选择节点</string>
+    <string name="opt_tile_proxy_sub_active">点击切换节点与测速</string>
+    <string name="opt_tile_profiles">订阅配置</string>
+    <string name="opt_tile_profiles_empty">尚未选择配置</string>
+    <string name="opt_tile_providers">外部资源</string>
+    <string name="opt_tile_providers_sub">规则集与节点集管理</string>
+    <string name="opt_tile_logs">运行日志</string>
+    <string name="opt_tile_logs_sub">支持级别与关键词过滤</string>
+    <string name="opt_tile_remote">扫码遥控</string>
+    <string name="opt_tile_remote_sub">局域网网页控制台</string>
+    <string name="opt_tile_settings">系统设置</string>
+    <string name="opt_tile_settings_sub">网络、内存、字号与语言</string>
+    <string name="opt_on_demand_badge">已配置 %1$d 个信任 Wi-Fi</string>
+
+    <!-- Proxies -->
+    <string name="opt_proxy_title">节点代理</string>
+    <string name="opt_proxy_search_hint">搜索节点名称或协议...</string>
+    <string name="opt_proxy_sort_default">默认</string>
+    <string name="opt_proxy_sort_delay">延迟</string>
+    <string name="opt_proxy_sort_name">名称</string>
+    <string name="opt_proxy_hide_timeout">隐藏超时</string>
+    <string name="opt_proxy_timeout">超时</string>
+    <string name="opt_proxy_untested">—</string>
+    <string name="opt_proxy_empty">暂无可用策略组，请先启动核心或切换非直连模式。</string>
+    <string name="opt_proxy_pinned">已临时固定：%1$s</string>
+    <string name="opt_proxy_auto_hint">自动测速 (%1$s)：点击节点可临时固定</string>
+    <string name="opt_proxy_restore_auto">恢复自动</string>
+    <string name="opt_proxy_url_test">延迟测速</string>
+    <string name="opt_proxy_favorite">收藏置顶</string>
+
+    <!-- Connections -->
+    <string name="opt_conn_subtitle">%1$d 活跃 • ↑ %2$s  ↓ %3$s</string>
+    <string name="opt_conn_search_hint">搜索域名、应用、规则或节点...</string>
+    <string name="opt_conn_by_app">按应用聚合</string>
+    <string name="opt_conn_all">全部连接</string>
+    <string name="opt_conn_not_running">代理核心尚未运行</string>
+    <string name="opt_conn_empty">暂无活跃连接</string>
+    <string name="opt_conn_count">%1$d 条连接</string>
+    <string name="opt_conn_system_unknown">系统 / 未知进程</string>
+    <string name="opt_conn_rule_prefix">规则</string>
+    <string name="opt_conn_close_all">断开全部</string>
+    <string name="opt_conn_pause">暂停刷新</string>
+    <string name="opt_conn_resume">恢复刷新</string>
+
+    <!-- Diagnostics -->
+    <string name="opt_diag_core">核心与配置</string>
+    <string name="opt_diag_tun">TUN 虚拟网卡</string>
+    <string name="opt_diag_dns">DNS 与劫持检测</string>
+    <string name="opt_diag_exit">连通性与出口 IP</string>
+    <string name="opt_diag_checking">正在检测...</string>
+    <string name="opt_diag_pass">正常</string>
+    <string name="opt_diag_warn">警告</string>
+    <string name="opt_diag_fail">异常</string>
+    <string name="opt_diag_suggestion">修复建议：%1$s</string>
+    <string name="opt_diag_rerun">重新检测</string>
+    <string name="opt_diag_no_profile_sum">尚未选择活跃配置</string>
+    <string name="opt_diag_no_profile_detail">请先导入并选中一份 Clash 配置文件后再启动代理。</string>
+    <string name="opt_diag_no_profile_fix">前往“订阅配置”导入或启用订阅配置。</string>
+    <string name="opt_diag_btn_profiles">前往订阅配置</string>
+    <string name="opt_diag_stopped_sum">核心未运行 • %1$s</string>
+    <string name="opt_diag_stopped_detail">代理服务当前已停止，以下网络测试将走系统直连网络。</string>
+    <string name="opt_diag_stopped_fix">返回主页点击“启动”按钮开启代理服务。</string>
+    <string name="opt_diag_btn_dashboard">返回主页</string>
+    <string name="opt_diag_running_sum">运行中（%1$s模式）• %2$s</string>
+    <string name="opt_diag_running_detail">VPN 模式：%1$s  |  协议栈：%2$s  |  低内存模式：%3$s</string>
+    <string name="opt_diag_vpn_missing_sum">VPN 虚拟网卡未激活</string>
+    <string name="opt_diag_vpn_missing_detail">核心正处于 VPN 模式，但系统未检测到活跃的 VPN 通道。</string>
+    <string name="opt_diag_vpn_missing_fix">请检查系统 VPN 授权，或在网络设置中切换为纯代理模式。</string>
+    <string name="opt_diag_btn_network">打开网络设置</string>
+    <string name="opt_diag_dns_hijack_off_sum">DNS 劫持未开启</string>
+    <string name="opt_diag_dns_hijack_off_detail">IPv4 网段：%1$s  |  MTU：%2$d  |  IPv6：%3$s\n系统 DNS：%4$s</string>
+    <string name="opt_diag_dns_hijack_off_fix">建议在网络设置中开启“DNS 劫持”，避免部分应用绕过代理 DNS 解析。</string>
+    <string name="opt_diag_tun_ok_sum">TUN 网卡正常（MTU %1$d）</string>
+    <string name="opt_diag_tun_direct_sum">直连 / 纯代理网络</string>
+    <string name="opt_diag_tun_detail">IPv4 网段：%1$s  |  IPv6：%2$s\nDNS 劫持：%3$s  |  当前 DNS：%4$s</string>
+    <string name="opt_diag_dns_fail_sum">%1$d 个域名解析失败或疑似被污染（%2$dms）</string>
+    <string name="opt_diag_dns_fail_fix">本地网络 DNS 可能遭劫持，建议开启 DNS 劫持或在“增强覆写”中应用国内 DoH 模板。</string>
+    <string name="opt_diag_btn_override">打开增强覆写</string>
+    <string name="opt_diag_dns_fakeip_sum">解析正常（Fake-IP 已生效，%1$dms）</string>
+    <string name="opt_diag_dns_ok_sum">解析正常（%1$dms）</string>
+    <string name="opt_diag_dns_failed_tag">解析失败</string>
+    <string name="opt_diag_exit_fail_sum">出站 HTTPS 探测失败（HTTP %1$d）</string>
+    <string name="opt_diag_exit_fail_detail">5 秒内未能连接探测站点或查询出口 IP。</string>
+    <string name="opt_diag_exit_fail_fix">请前往节点页测速切换可用节点，或在实时连接中排查规则命中情况。</string>
+    <string name="opt_diag_btn_proxies">前往节点代理</string>
+    <string name="opt_diag_exit_warn_sum">出口 IP 可达，但连通性探测失败（HTTP %1$d）</string>
+    <string name="opt_diag_exit_warn_fix">当前可能命中了直连规则或节点无法访问 Google，请尝试切换节点或检查规则。</string>
+    <string name="opt_diag_btn_connections">查看实时连接</string>
+    <string name="opt_diag_exit_ok_sum">连通正常（204 响应，%1$dms）</string>
+    <string name="opt_diag_exit_ok_fallback">出站 HTTPS 访问正常</string>
+    <string name="opt_diag_exit_ip_fmt">出口 IP：%1$s\n归属地：%2$s\n运营商 / ASN：%3$s</string>
+    <string name="opt_diag_exit_cf_fmt">出口 IP：%1$s\n归属地：%2$s（Cloudflare 节点：%3$s）</string>
+
+    <!-- Extended Override -->
+    <string name="opt_ext_enable_title">启用全局配置预处理</string>
+    <string name="opt_ext_enable_desc">无损注入分流规则、DNS 模板、正则过滤节点与深度合并 YAML</string>
+    <string name="opt_ext_basic_section">订阅与 DNS</string>
+    <string name="opt_ext_ua_label">自定义订阅拉取 UA</string>
+    <string name="opt_ext_ua_hint">例如 clash-verge/v2.0.0 或 mihomo/1.19</string>
+    <string name="opt_ext_dns_title">DNS 模板预设</string>
+    <string name="opt_ext_dns_keep">跟随配置</string>
+    <string name="opt_ext_dns_china">国内 DoH</string>
+    <string name="opt_ext_dns_privacy">隐私 DoT</string>
+    <string name="opt_ext_mrs_title">优先二进制规则集 (.mrs)</string>
+    <string name="opt_ext_mrs_desc">启用低内存加载模式，减少 GeoSite 与大型规则集内存峰值</string>
+    <string name="opt_ext_regex_title">节点正则过滤</string>
+    <string name="opt_ext_regex_include">仅保留匹配节点</string>
+    <string name="opt_ext_regex_include_hint">例如 HK|JP|SG|US|TW</string>
+    <string name="opt_ext_regex_exclude">排除匹配节点</string>
+    <string name="opt_ext_regex_exclude_hint">例如 到期|剩余|官网|过期|倍率5</string>
+    <string name="opt_ext_rules_title">自定义分流规则</string>
+    <string name="opt_ext_rules_prepend">前置规则（每行一条）</string>
+    <string name="opt_ext_rules_append">后置规则（插入在 MATCH 前）</string>
+    <string name="opt_ext_merge_title">深度合并 YAML</string>
+    <string name="opt_ext_validate">校验语法</string>
+    <string name="opt_ext_save">保存并生效</string>
+    <string name="opt_ext_saved_toast">已保存并生效</string>
+    <string name="opt_ext_cleared_toast">已重置增强覆写配置</string>
+    <string name="opt_ext_save_failed">保存失败：%1$s</string>
+
+    <!-- Backup & WebDAV -->
+    <string name="opt_backup_local_title">本地一键打包</string>
+    <string name="opt_backup_local_desc">包含全部订阅配置、YAML 文件、覆写项、分应用代理名单、节点收藏与偏好设置。</string>
+    <string name="opt_backup_export">导出 ZIP</string>
+    <string name="opt_backup_restore">导入恢复</string>
+    <string name="opt_webdav_title">WebDAV 云端同步</string>
+    <string name="opt_webdav_url">服务器地址</string>
+    <string name="opt_webdav_url_hint">例如 https://dav.jianguoyun.com/dav</string>
+    <string name="opt_webdav_user">用户名</string>
+    <string name="opt_webdav_pass">密码 / 应用专用密码</string>
+    <string name="opt_webdav_dir">远端目录</string>
+    <string name="opt_webdav_test">测试连接</string>
+    <string name="opt_webdav_upload">上传备份</string>
+    <string name="opt_webdav_list">云端列表</string>
+    <string name="opt_webdav_remote_list">云端备份列表</string>
+    <string name="opt_webdav_restore_btn">恢复</string>
+    <string name="opt_backup_exported">备份已导出，共包含 %1$d 份配置</string>
+    <string name="opt_backup_export_failed">导出失败：%1$s</string>
+    <string name="opt_backup_restored">已恢复设置、覆写及 %1$d/%2$d 份配置</string>
+    <string name="opt_backup_restore_failed">恢复失败：%1$s</string>
+    <string name="opt_webdav_ok">WebDAV 连接成功（HTTP %1$d）</string>
+    <string name="opt_webdav_err">WebDAV 连接失败：%1$s</string>
+    <string name="opt_webdav_uploaded">已上传 %1$s（%2$d KB）</string>
+    <string name="opt_webdav_upload_failed">上传失败：%1$s</string>
+    <string name="opt_webdav_found">共找到 %1$d 份云端备份</string>
+    <string name="opt_webdav_list_failed">获取云端列表失败：%1$s</string>
+    <string name="opt_webdav_remote_restore_failed">云端恢复失败：%1$s</string>
+
+    <!-- On-Demand -->
+    <string name="opt_od_enable_title">启用信任 Wi-Fi 自动化</string>
+    <string name="opt_od_enable_desc">连入家或公司信任 Wi-Fi 自动切直连或暂停，切回蜂窝网络自动恢复</string>
+    <string name="opt_od_action_title">连入信任 Wi-Fi 时的动作</string>
+    <string name="opt_od_action_direct">切换为直连</string>
+    <string name="opt_od_action_pause">暂停代理服务</string>
+    <string name="opt_od_list_title">信任 Wi-Fi 列表</string>
+    <string name="opt_od_add_current">检测并添加当前 Wi-Fi</string>
+    <string name="opt_od_add_detected">添加当前 Wi-Fi「%1$s」</string>
+    <string name="opt_od_ssid_label">手动输入 Wi-Fi 名称 (SSID)</string>
+    <string name="opt_od_ssid_hint">例如 Home-5G 或 Office-WiFi</string>
+    <string name="opt_od_add_btn">添加</string>
+    <string name="opt_od_empty">暂未添加信任 Wi-Fi</string>
+    <string name="opt_od_perm_hint">Android 需要定位权限才能自动读取 Wi-Fi 名称，您也可以直接手动输入。</string>
+    <string name="opt_od_added_toast">已添加信任 Wi-Fi：%1$s</string>
+    <string name="opt_od_exists_toast">该 Wi-Fi 已在列表中：%1$s</string>
+    <string name="opt_od_not_detected">未检测到当前 Wi-Fi，请确认已开启 Wi-Fi 与系统定位服务</string>
+
+    <!-- Logs -->
+    <string name="opt_log_live">实时日志</string>
+    <string name="opt_log_viewer">日志查看</string>
+    <string name="opt_log_entries">共 %1$d / %2$d 条</string>
+    <string name="opt_log_search_hint">过滤域名、包名、IP 或关键词...</string>
+    <string name="opt_log_level_all">全部</string>
+    <string name="opt_log_level_debug">调试</string>
+    <string name="opt_log_level_info">信息</string>
+    <string name="opt_log_level_warn">警告</string>
+    <string name="opt_log_level_error">错误</string>
+    <string name="opt_log_export_failed">导出失败：%1$s</string>
+
+    <!-- YAML Editor -->
+    <string name="opt_yaml_lines">共 %1$d 行</string>
+    <string name="opt_yaml_readonly_suffix">（只读）</string>
+    <string name="opt_yaml_two_spaces">2空格</string>
+    <string name="opt_yaml_valid">YAML 语法校验通过</string>
+    <string name="opt_yaml_readonly_toast">当前文件为只读模式</string>
+    <string name="opt_yaml_fix_before_save">请先修复 YAML 语法错误后再保存</string>
+    <string name="opt_yaml_saved">已保存</string>
+    <string name="opt_yaml_load_failed">加载失败：%1$s</string>
+    <string name="opt_yaml_save_failed">保存失败：%1$s</string>
+    <string name="opt_yaml_err_line">第 %1$d 行语法错误：%2$s</string>
+    <string name="opt_yaml_err_generic">YAML 语法错误：%1$s</string>
+    <string name="opt_yaml_warn_tab">第 %1$d 行：缩进包含 Tab 制表符（YAML 需使用空格）</string>
+    <string name="opt_yaml_warn_odd">第 %1$d 行：缩进空格数为奇数（%2$d 个）</string>
 
     <!-- Widget -->
-    <string name="opt_widget_title">Clash Meta 快捷控制</string>
+    <string name="opt_widget_title">Clash Meta Pro 快捷控制</string>
     <string name="opt_widget_description">一键启停代理、切换模式并查看当前配置</string>
+    <string name="opt_widget_status_running">Clash Meta Pro • 运行中</string>
+    <string name="opt_widget_status_stopped">Clash Meta Pro • 已停止</string>
+    <string name="opt_widget_mode_fmt">模式：%1$s</string>
 </resources>

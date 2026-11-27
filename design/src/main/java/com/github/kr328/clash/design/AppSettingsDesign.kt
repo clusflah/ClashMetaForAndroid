@@ -77,6 +77,7 @@ class AppSettingsDesign(
                     R.string.opt_font_large,
                     R.string.opt_font_xlarge,
                 ),
+                icon = R.drawable.ic_outline_article,
                 title = R.string.opt_font_scale
             ) {
                 listener = OnChangedListener {
@@ -93,6 +94,7 @@ class AppSettingsDesign(
                     R.string.opt_lang_zh_tw,
                     R.string.opt_lang_en,
                 ),
+                icon = R.drawable.ic_baseline_extension,
                 title = R.string.opt_language
             ) {
                 listener = OnChangedListener {
@@ -154,6 +156,7 @@ class AppSettingsDesign(
                     R.string.opt_go_mem_256,
                     R.string.opt_go_mem_unlimited,
                 ),
+                icon = R.drawable.ic_baseline_settings,
                 title = R.string.opt_go_mem_limit
             ) {
                 enabled = !running
@@ -168,6 +171,7 @@ class AppSettingsDesign(
                     R.string.opt_go_gc_75,
                     R.string.opt_go_gc_100,
                 ),
+                icon = R.drawable.ic_baseline_sync,
                 title = R.string.opt_go_gc_percent
             ) {
                 enabled = !running
@@ -175,6 +179,7 @@ class AppSettingsDesign(
 
             switch(
                 value = srvStore::preferMrsBinary,
+                icon = R.drawable.ic_outline_inbox,
                 title = R.string.opt_prefer_mrs,
                 summary = R.string.opt_prefer_mrs_summary
             ) {
@@ -191,6 +196,7 @@ class AppSettingsDesign(
                     R.string.opt_provider_auto_24h,
                     R.string.opt_provider_auto_72h,
                 ),
+                icon = R.drawable.ic_outline_update,
                 title = R.string.opt_provider_auto_update
             )
 

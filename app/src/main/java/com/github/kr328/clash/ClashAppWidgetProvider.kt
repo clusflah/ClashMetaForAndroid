@@ -12,6 +12,7 @@ import com.github.kr328.clash.common.compat.pendingIntentFlags
 import com.github.kr328.clash.common.constants.Intents
 import com.github.kr328.clash.core.Clash
 import com.github.kr328.clash.core.model.TunnelState
+import com.github.kr328.clash.design.R as DesignR
 import com.github.kr328.clash.remote.StatusClient
 import com.github.kr328.clash.util.withClash
 import kotlinx.coroutines.launch
@@ -70,6 +71,12 @@ class ClashAppWidgetProvider : AppWidgetProvider() {
             }
         }
 
+        private fun localizedModeName(context: Context, mode: TunnelState.Mode): String = when (mode) {
+            TunnelState.Mode.Global -> context.getString(DesignR.string.opt_mode_global)
+            TunnelState.Mode.Direct -> context.getString(DesignR.string.opt_mode_direct)
+            else -> context.getString(DesignR.string.opt_mode_rule)
+        }
+
         private fun updateWidgets(
             context: Context,
             manager: AppWidgetManager,
@@ -78,11 +85,12 @@ class ClashAppWidgetProvider : AppWidgetProvider() {
             Global.launch {
                 val currentProfile = runCatching { StatusClient(context).currentProfile() }.getOrNull()
                 val running = currentProfile != null
-                val modeName = if (running) {
-                    runCatching { withClash { queryTunnelState().mode.name } }.getOrDefault("Rule")
+                val mode = if (running) {
+                    runCatching { withClash { queryTunnelState().mode } }.getOrDefault(TunnelState.Mode.Rule)
                 } else {
-                    "Rule"
+                    TunnelState.Mode.Rule
                 }
+                val modeName = localizedModeName(context, mode)
 
                 val openMainPi = PendingIntent.getActivity(
                     context,
@@ -117,19 +125,26 @@ class ClashAppWidgetProvider : AppWidgetProvider() {
                 val views = RemoteViews(context.packageName, R.layout.widget_clash_control).apply {
                     setTextViewText(
                         R.id.widget_status,
-                        if (running) "Clash Meta • Running" else "Clash Meta • Stopped"
+                        context.getString(
+                            if (running) DesignR.string.opt_widget_status_running
+                            else DesignR.string.opt_widget_status_stopped
+                        )
                     )
                     setTextViewText(
                         R.id.widget_profile,
-                        currentProfile ?: "Tap Start to connect"
+                        currentProfile ?: context.getString(DesignR.string.opt_tap_start)
                     )
                     setTextViewText(
                         R.id.widget_toggle_btn,
-                        if (running) "Stop" else "Start"
+                        context.getString(if (running) DesignR.string.opt_btn_stop else DesignR.string.opt_btn_start)
                     )
                     setTextViewText(
                         R.id.widget_mode_btn,
-                        "Mode: $modeName"
+                        context.getString(DesignR.string.opt_widget_mode_fmt, modeName)
+                    )
+                    setTextViewText(
+                        R.id.widget_proxies_btn,
+                        context.getString(DesignR.string.opt_tile_proxy)
                     )
 
                     setOnClickPendingIntent(R.id.widget_root, openMainPi)

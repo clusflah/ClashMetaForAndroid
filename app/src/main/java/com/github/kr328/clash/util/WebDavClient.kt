@@ -26,7 +26,7 @@ object WebDavClient {
         return if (dir.isEmpty()) "$base/" else "$base/$dir/"
     }
 
-    suspend fun testConnection(config: WebDavConfig): Result<String> = withContext(Dispatchers.IO) {
+    suspend fun testConnection(config: WebDavConfig): Result<Int> = withContext(Dispatchers.IO) {
         runCatching {
             ensureDirectory(config)
             val conn = URL(dirUrl(config)).openConnection() as HttpURLConnection
@@ -38,9 +38,9 @@ object WebDavClient {
             val code = conn.responseCode
             conn.disconnect()
             if (code in 200..299 || code == 207) {
-                "Connected (HTTP $code)"
+                code
             } else {
-                throw IllegalStateException("WebDAV HTTP $code")
+                throw IllegalStateException("HTTP $code")
             }
         }
     }

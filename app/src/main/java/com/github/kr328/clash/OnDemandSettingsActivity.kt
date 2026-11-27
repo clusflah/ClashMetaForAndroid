@@ -17,12 +17,17 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
+import com.github.kr328.clash.design.R as DesignR
 import com.github.kr328.clash.service.store.ServiceStore
 import com.github.kr328.clash.ui.BaseComposeActivity
 import com.github.kr328.clash.ui.theme.CmfaTheme
+import com.github.kr328.clash.ui.theme.LocalCmfaColors
+import com.github.kr328.clash.ui.theme.cmfaCardBorder
 import com.github.kr328.clash.util.OnDemandMonitor
 
 class OnDemandSettingsActivity : BaseComposeActivity() {
@@ -42,7 +47,7 @@ class OnDemandSettingsActivity : BaseComposeActivity() {
         } else {
             Toast.makeText(
                 this,
-                "Location permission is required by Android to read Wi-Fi SSID automatically; you can still type SSID manually.",
+                DesignR.string.opt_od_perm_hint,
                 Toast.LENGTH_LONG
             ).show()
         }
@@ -115,13 +120,25 @@ class OnDemandSettingsActivity : BaseComposeActivity() {
                 val next = (ssids + current).sorted()
                 ssids = next
                 srvStore.onDemandTrustedSsids = next.toSet()
-                Toast.makeText(this, "Added Wi-Fi: $current", Toast.LENGTH_SHORT).show()
+                Toast.makeText(
+                    this,
+                    getString(DesignR.string.opt_od_added_toast, current),
+                    Toast.LENGTH_SHORT
+                ).show()
                 OnDemandMonitor.evaluateCurrent(this)
             } else {
-                Toast.makeText(this, "Already trusted: $current", Toast.LENGTH_SHORT).show()
+                Toast.makeText(
+                    this,
+                    getString(DesignR.string.opt_od_exists_toast, current),
+                    Toast.LENGTH_SHORT
+                ).show()
             }
         } else {
-            Toast.makeText(this, "No active Wi-Fi SSID detected (ensure Wi-Fi & Location are ON)", Toast.LENGTH_LONG).show()
+            Toast.makeText(
+                this,
+                DesignR.string.opt_od_not_detected,
+                Toast.LENGTH_LONG
+            ).show()
         }
     }
 }
@@ -142,15 +159,31 @@ private fun OnDemandScreen(
     onRemoveSsid: (String) -> Unit,
     onDetectWifi: () -> Unit,
 ) {
+    val extColors = LocalCmfaColors.current
+
     Scaffold(
+        containerColor = MaterialTheme.colorScheme.background,
         topBar = {
             TopAppBar(
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = MaterialTheme.colorScheme.background
+                ),
                 navigationIcon = {
                     IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back")
+                        Icon(
+                            Icons.AutoMirrored.Rounded.ArrowBack,
+                            contentDescription = stringResource(DesignR.string.opt_back)
+                        )
                     }
                 },
-                title = { Text("On-Demand / 按需连接", fontWeight = FontWeight.Bold) }
+                title = {
+                    Text(
+                        text = stringResource(DesignR.string.opt_on_demand),
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
             )
         }
     ) { padding ->
@@ -159,106 +192,207 @@ private fun OnDemandScreen(
                 .fillMaxSize()
                 .padding(padding)
                 .verticalScroll(rememberScrollState())
-                .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp)
+                .padding(horizontal = 16.dp, vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
+            // Master toggle card
             Card(
-                shape = RoundedCornerShape(16.dp),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)
+                shape = RoundedCornerShape(18.dp),
+                colors = CardDefaults.cardColors(
+                    containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = if (extColors.isDark) 0.55f else 0.78f)
+                ),
+                elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
             ) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(16.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text("Enable Trusted Wi-Fi Automation", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                        Text("Automatically adjust proxy when entering/leaving trusted home or office Wi-Fi", style = MaterialTheme.typography.bodySmall)
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Text(
+                            text = stringResource(DesignR.string.opt_od_enable_title),
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onPrimaryContainer
+                        )
+                        Text(
+                            text = stringResource(DesignR.string.opt_od_enable_desc),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.82f)
+                        )
                     }
                     Switch(checked = enabled, onCheckedChange = onToggleEnabled)
                 }
             }
 
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text("Action on Trusted Wi-Fi / 连入信任 Wi-Fi 时的动作", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    FilterChip(
-                        selected = action == "direct",
-                        onClick = { onSelectAction("direct") },
-                        label = { Text("Switch to Direct / 切直连") }
-                    )
-                    FilterChip(
-                        selected = action == "pause",
-                        onClick = { onSelectAction("pause") },
-                        label = { Text("Pause Proxy / 暂停代理") }
-                    )
-                }
-            }
-
-            HorizontalDivider()
-
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
-                modifier = Modifier.fillMaxWidth()
+            // Action selection card
+            Card(
+                shape = RoundedCornerShape(18.dp),
+                colors = CardDefaults.cardColors(containerColor = extColors.cardSurface),
+                border = cmfaCardBorder(),
+                elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
             ) {
-                Text("Trusted Wi-Fi SSIDs / 信任 Wi-Fi 列表", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
-                FilledTonalButton(onClick = onDetectWifi) {
-                    Icon(Icons.Rounded.WifiFind, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text(detectedSsid?.let { "Add $it" } ?: "Add Current Wi-Fi")
-                }
-            }
-
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                OutlinedTextField(
-                    value = inputSsid,
-                    onValueChange = onInputChange,
-                    label = { Text("Wi-Fi SSID") },
-                    placeholder = { Text("e.g. Home-5G or Corp-WiFi") },
-                    singleLine = true,
-                    modifier = Modifier.weight(1f)
-                )
-                Button(
-                    onClick = { onAddSsid(inputSsid) },
-                    enabled = inputSsid.isNotBlank()
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    Text("Add")
-                }
-            }
-
-            if (ssids.isEmpty()) {
-                Text(
-                    text = "No trusted Wi-Fi networks added yet.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            } else {
-                ssids.forEach { ssid ->
-                    Card(
-                        shape = RoundedCornerShape(12.dp),
-                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)),
+                    Text(
+                        text = stringResource(DesignR.string.opt_od_action_title),
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
                         modifier = Modifier.fillMaxWidth()
                     ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 14.dp, vertical = 10.dp)
+                        FilterChip(
+                            selected = action == "direct",
+                            onClick = { onSelectAction("direct") },
+                            label = {
+                                Text(
+                                    text = stringResource(DesignR.string.opt_od_action_direct),
+                                    maxLines = 1,
+                                    softWrap = false
+                                )
+                            },
+                            modifier = Modifier.weight(1f)
+                        )
+                        FilterChip(
+                            selected = action == "pause",
+                            onClick = { onSelectAction("pause") },
+                            label = {
+                                Text(
+                                    text = stringResource(DesignR.string.opt_od_action_pause),
+                                    maxLines = 1,
+                                    softWrap = false
+                                )
+                            },
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                }
+            }
+
+            // Trusted Wi-Fi list card
+            Card(
+                shape = RoundedCornerShape(18.dp),
+                colors = CardDefaults.cardColors(containerColor = extColors.cardSurface),
+                border = cmfaCardBorder(),
+                elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
+            ) {
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Text(
+                        text = stringResource(DesignR.string.opt_od_list_title),
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold
+                    )
+
+                    FilledTonalButton(
+                        onClick = onDetectWifi,
+                        shape = RoundedCornerShape(12.dp),
+                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Icon(
+                            Icons.Rounded.WifiFind,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            text = detectedSsid?.let {
+                                stringResource(DesignR.string.opt_od_add_detected, it)
+                            } ?: stringResource(DesignR.string.opt_od_add_current),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        OutlinedTextField(
+                            value = inputSsid,
+                            onValueChange = onInputChange,
+                            label = { Text(stringResource(DesignR.string.opt_od_ssid_label)) },
+                            placeholder = { Text(stringResource(DesignR.string.opt_od_ssid_hint)) },
+                            singleLine = true,
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier.weight(1f)
+                        )
+                        Button(
+                            onClick = { onAddSsid(inputSsid) },
+                            enabled = inputSsid.isNotBlank(),
+                            shape = RoundedCornerShape(12.dp),
+                            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp)
                         ) {
-                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                Icon(Icons.Rounded.Wifi, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
-                                Text(ssid, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
-                            }
-                            IconButton(onClick = { onRemoveSsid(ssid) }) {
-                                Icon(Icons.Rounded.DeleteOutline, contentDescription = "Remove")
+                            Text(
+                                text = stringResource(DesignR.string.opt_od_add_btn),
+                                maxLines = 1,
+                                softWrap = false
+                            )
+                        }
+                    }
+
+                    if (ssids.isEmpty()) {
+                        Text(
+                            text = stringResource(DesignR.string.opt_od_empty),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    } else {
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            ssids.forEach { ssid ->
+                                Surface(
+                                    shape = RoundedCornerShape(12.dp),
+                                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(start = 14.dp, end = 6.dp, top = 6.dp, bottom = 6.dp)
+                                    ) {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                            modifier = Modifier.weight(1f)
+                                        ) {
+                                            Icon(
+                                                Icons.Rounded.Wifi,
+                                                contentDescription = null,
+                                                tint = MaterialTheme.colorScheme.primary,
+                                                modifier = Modifier.size(20.dp)
+                                            )
+                                            Text(
+                                                text = ssid,
+                                                style = MaterialTheme.typography.bodyMedium,
+                                                fontWeight = FontWeight.Medium,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
+                                        IconButton(onClick = { onRemoveSsid(ssid) }) {
+                                            Icon(
+                                                Icons.Rounded.DeleteOutline,
+                                                contentDescription = null,
+                                                tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                        }
+                                    }
+                                }
                             }
                         }
                     }

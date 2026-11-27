@@ -3,12 +3,14 @@ package com.github.kr328.clash
 import android.os.Bundle
 import android.view.KeyEvent
 import androidx.activity.compose.setContent
-import androidx.compose.foundation.background
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
@@ -20,18 +22,24 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.github.kr328.clash.core.model.Proxy
 import com.github.kr328.clash.core.model.ProxyGroup
 import com.github.kr328.clash.core.model.ProxySort
+import com.github.kr328.clash.design.R as DesignR
 import com.github.kr328.clash.ui.BaseComposeActivity
 import com.github.kr328.clash.ui.theme.CmfaTheme
+import com.github.kr328.clash.ui.theme.LocalCmfaColors
+import com.github.kr328.clash.ui.theme.cmfaCardBorder
 import com.github.kr328.clash.ui.theme.tvFocusHighlight
 import com.github.kr328.clash.util.RemoteInputController
 import com.github.kr328.clash.util.withClash
 import kotlinx.coroutines.launch
+
+private const val MAX_VALID_DELAY = 65535
 
 class ProxyActivity : BaseComposeActivity() {
 
@@ -172,6 +180,8 @@ class ProxyActivity : BaseComposeActivity() {
     }
 }
 
+private fun Proxy.hasValidDelay(): Boolean = delay in 1 until MAX_VALID_DELAY
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun ProxyManagerScreen(
@@ -199,7 +209,7 @@ private fun ProxyManagerScreen(
     val isWide = LocalConfiguration.current.screenWidthDp >= 640
     val columns = if (isWide) 3 else 2
 
-    val filteredProxies = remember(activeGroup, searchQuery, hideTimeout, favorites) {
+    val filteredProxies = remember(activeGroup, searchQuery, hideTimeout, favorites, sortMode) {
         val raw = activeGroup?.proxies.orEmpty()
         val q = searchQuery.trim()
         raw
@@ -208,26 +218,47 @@ private fun ProxyManagerScreen(
                     p.name.contains(q, ignoreCase = true) ||
                     p.title.contains(q, ignoreCase = true) ||
                     p.type.contains(q, ignoreCase = true)
-                val matchesAlive = !hideTimeout || p.delay > 0 || p.isGroup || p.name == activeGroup?.now
+                val matchesAlive = !hideTimeout || p.hasValidDelay() || p.isGroup || p.name == activeGroup?.now
                 matchesQuery && matchesAlive
             }
-            .sortedByDescending { it.name in favorites }
+            .let { list ->
+                if (sortMode == ProxySort.Delay) {
+                    list.sortedWith(
+                        compareByDescending<Proxy> { it.name in favorites }
+                            .thenBy { if (it.hasValidDelay()) it.delay else Int.MAX_VALUE }
+                    )
+                } else {
+                    list.sortedByDescending { it.name in favorites }
+                }
+            }
     }
 
     Scaffold(
+        containerColor = MaterialTheme.colorScheme.background,
         topBar = {
             TopAppBar(
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = MaterialTheme.colorScheme.background
+                ),
                 navigationIcon = {
                     IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back")
+                        Icon(
+                            Icons.AutoMirrored.Rounded.ArrowBack,
+                            contentDescription = stringResource(DesignR.string.opt_back)
+                        )
                     }
                 },
                 title = {
                     Column {
-                        Text("Proxies / 节点管理", fontWeight = FontWeight.Bold)
+                        Text(
+                            text = stringResource(DesignR.string.opt_proxy_title),
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
                         activeGroup?.let {
                             Text(
-                                text = "${it.type} • ${it.now}",
+                                text = "${it.type} · ${it.now}",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 maxLines = 1,
@@ -238,7 +269,10 @@ private fun ProxyManagerScreen(
                 },
                 actions = {
                     IconButton(onClick = onOpenRemote) {
-                        Icon(Icons.Rounded.QrCode2, contentDescription = "Remote Control")
+                        Icon(
+                            Icons.Rounded.QrCode2,
+                            contentDescription = stringResource(DesignR.string.opt_tile_remote)
+                        )
                     }
                     if (activeGroupName != null) {
                         IconButton(
@@ -251,7 +285,10 @@ private fun ProxyManagerScreen(
                                     strokeWidth = 2.dp
                                 )
                             } else {
-                                Icon(Icons.Rounded.Speed, contentDescription = "URL Test")
+                                Icon(
+                                    Icons.Rounded.Speed,
+                                    contentDescription = stringResource(DesignR.string.opt_proxy_url_test)
+                                )
                             }
                         }
                     }
@@ -267,7 +304,7 @@ private fun ProxyManagerScreen(
             if (groupNames.isEmpty()) {
                 Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     Text(
-                        text = "No proxy groups available (Start core or switch away from Direct mode)",
+                        text = stringResource(DesignR.string.opt_proxy_empty),
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.padding(24.dp)
                     )
@@ -277,7 +314,8 @@ private fun ProxyManagerScreen(
 
             ScrollableTabRow(
                 selectedTabIndex = selectedTabIndex.coerceIn(0, (groupNames.size - 1).coerceAtLeast(0)),
-                edgePadding = 12.dp
+                edgePadding = 12.dp,
+                containerColor = MaterialTheme.colorScheme.background
             ) {
                 groupNames.forEachIndexed { index, name ->
                     Tab(
@@ -288,7 +326,6 @@ private fun ProxyManagerScreen(
                 }
             }
 
-            // Search + Sort + Hide Timeout toolbar
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -298,12 +335,21 @@ private fun ProxyManagerScreen(
                 OutlinedTextField(
                     value = searchQuery,
                     onValueChange = onSearchChange,
-                    placeholder = { Text("Search nodes / 搜索节点名称或协议...") },
+                    placeholder = {
+                        Text(
+                            text = stringResource(DesignR.string.opt_proxy_search_hint),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    },
                     leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
                     trailingIcon = {
                         if (searchQuery.isNotEmpty()) {
                             IconButton(onClick = { onSearchChange("") }) {
-                                Icon(Icons.Rounded.Close, contentDescription = "Clear")
+                                Icon(
+                                    Icons.Rounded.Close,
+                                    contentDescription = stringResource(DesignR.string.opt_clear)
+                                )
                             }
                         }
                     },
@@ -315,26 +361,41 @@ private fun ProxyManagerScreen(
                 Row(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.fillMaxWidth()
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState())
                 ) {
                     listOf(
-                        ProxySort.Default to "Default",
-                        ProxySort.Delay to "Delay",
-                        ProxySort.Title to "Name",
+                        ProxySort.Default to stringResource(DesignR.string.opt_proxy_sort_default),
+                        ProxySort.Delay to stringResource(DesignR.string.opt_proxy_sort_delay),
+                        ProxySort.Title to stringResource(DesignR.string.opt_proxy_sort_name),
                     ).forEach { (mode, label) ->
                         FilterChip(
                             selected = sortMode == mode,
                             onClick = { onChangeSort(mode) },
-                            label = { Text(label) }
+                            label = {
+                                Text(label, maxLines = 1, softWrap = false)
+                            }
                         )
                     }
-                    Spacer(Modifier.weight(1f))
                     FilterChip(
                         selected = hideTimeout,
                         onClick = onToggleHideTimeout,
-                        label = { Text("Hide Timeout") },
+                        label = {
+                            Text(
+                                text = stringResource(DesignR.string.opt_proxy_hide_timeout),
+                                maxLines = 1,
+                                softWrap = false
+                            )
+                        },
                         leadingIcon = if (hideTimeout) {
-                            { Icon(Icons.Rounded.VisibilityOff, contentDescription = null, modifier = Modifier.size(16.dp)) }
+                            {
+                                Icon(
+                                    Icons.Rounded.VisibilityOff,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            }
                         } else null
                     )
                 }
@@ -349,8 +410,9 @@ private fun ProxyManagerScreen(
                         color = if (fixedNode.isNotBlank()) {
                             MaterialTheme.colorScheme.tertiaryContainer
                         } else {
-                            MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f)
+                            LocalCmfaColors.current.cardSurface
                         },
+                        border = cmfaCardBorder(),
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Row(
@@ -360,16 +422,20 @@ private fun ProxyManagerScreen(
                         ) {
                             Text(
                                 text = if (fixedNode.isNotBlank()) {
-                                    "Manual Pin / 已临时固定: $fixedNode"
+                                    stringResource(DesignR.string.opt_proxy_pinned, fixedNode)
                                 } else {
-                                    "Auto (${activeGroup?.type}): Tap any node to temporarily pin it"
+                                    stringResource(DesignR.string.opt_proxy_auto_hint, activeGroup?.type.orEmpty())
                                 },
                                 style = MaterialTheme.typography.bodySmall,
                                 modifier = Modifier.weight(1f)
                             )
                             if (fixedNode.isNotBlank()) {
                                 TextButton(onClick = { onClearFixedPin(activeGroupName) }) {
-                                    Text("Restore Auto")
+                                    Text(
+                                        text = stringResource(DesignR.string.opt_proxy_restore_auto),
+                                        maxLines = 1,
+                                        softWrap = false
+                                    )
                                 }
                             }
                         }
@@ -381,7 +447,7 @@ private fun ProxyManagerScreen(
 
             LazyVerticalGrid(
                 columns = GridCells.Fixed(columns),
-                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
+                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 24.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
                 modifier = Modifier.fillMaxSize()
@@ -420,20 +486,38 @@ private fun ProxyNodeCard(
     onSelect: () -> Unit,
     onToggleFavorite: () -> Unit,
 ) {
-    val bgColor = when {
-        isSelected -> MaterialTheme.colorScheme.primaryContainer
-        else -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)
+    val extColors = LocalCmfaColors.current
+    val bgColor = if (isSelected) {
+        MaterialTheme.colorScheme.primaryContainer.copy(alpha = if (extColors.isDark) 0.55f else 0.72f)
+    } else {
+        extColors.cardSurface
+    }
+    val border = if (isSelected) {
+        BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary)
+    } else {
+        cmfaCardBorder()
+    }
+
+    val validDelay = proxy.hasValidDelay()
+    val delayText = when {
+        validDelay -> "${proxy.delay} ms"
+        proxy.isGroup || proxy.type.equals("Direct", ignoreCase = true) || proxy.type.equals("Reject", ignoreCase = true) ->
+            stringResource(DesignR.string.opt_proxy_untested)
+        proxy.delay >= MAX_VALID_DELAY -> stringResource(DesignR.string.opt_proxy_timeout)
+        else -> stringResource(DesignR.string.opt_proxy_untested)
     }
     val delayColor = when {
-        proxy.delay <= 0 -> MaterialTheme.colorScheme.outline
-        proxy.delay < 150 -> Color(0xFF2E7D32)
-        proxy.delay < 400 -> Color(0xFFEF6C00)
+        !validDelay -> MaterialTheme.colorScheme.outline
+        proxy.delay < 150 -> extColors.success
+        proxy.delay < 400 -> extColors.warning
         else -> MaterialTheme.colorScheme.error
     }
 
     Card(
         shape = RoundedCornerShape(16.dp),
         colors = CardDefaults.cardColors(containerColor = bgColor),
+        border = border,
+        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
         modifier = Modifier
             .fillMaxWidth()
             .tvFocusHighlight(16)
@@ -442,10 +526,10 @@ private fun ProxyNodeCard(
     ) {
         Column(
             modifier = Modifier.padding(12.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp)
+            verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Row(
-                verticalAlignment = Alignment.CenterVertically,
+                verticalAlignment = Alignment.Top,
                 horizontalArrangement = Arrangement.SpaceBetween,
                 modifier = Modifier.fillMaxWidth()
             ) {
@@ -454,17 +538,18 @@ private fun ProxyNodeCard(
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
                     maxLines = 2,
+                    minLines = 2,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f)
                 )
                 IconButton(
                     onClick = onToggleFavorite,
-                    modifier = Modifier.size(28.dp)
+                    modifier = Modifier.size(26.dp)
                 ) {
                     Icon(
                         imageVector = if (isFavorite) Icons.Rounded.Star else Icons.Rounded.StarBorder,
-                        contentDescription = "Favorite",
-                        tint = if (isFavorite) Color(0xFFFFB300) else MaterialTheme.colorScheme.onSurfaceVariant,
+                        contentDescription = stringResource(DesignR.string.opt_proxy_favorite),
+                        tint = if (isFavorite) Color(0xFFF59E0B) else MaterialTheme.colorScheme.outline,
                         modifier = Modifier.size(18.dp)
                     )
                 }
@@ -490,18 +575,27 @@ private fun ProxyNodeCard(
                     if (isFixed) {
                         Icon(
                             imageVector = Icons.Rounded.PushPin,
-                            contentDescription = "Pinned",
+                            contentDescription = null,
                             tint = MaterialTheme.colorScheme.tertiary,
                             modifier = Modifier.size(14.dp)
                         )
                     }
                 }
-                Text(
-                    text = if (proxy.delay > 0) "${proxy.delay} ms" else "Timeout",
-                    style = MaterialTheme.typography.labelSmall,
-                    fontWeight = FontWeight.SemiBold,
-                    color = delayColor
-                )
+                Spacer(Modifier.width(6.dp))
+                Surface(
+                    shape = RoundedCornerShape(6.dp),
+                    color = delayColor.copy(alpha = 0.12f)
+                ) {
+                    Text(
+                        text = delayText,
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        color = delayColor,
+                        maxLines = 1,
+                        softWrap = false,
+                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                    )
+                }
             }
         }
     }

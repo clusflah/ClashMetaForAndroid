@@ -12,10 +12,12 @@ import android.widget.Toast
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
@@ -24,9 +26,10 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.content.getSystemService
 import com.github.kr328.clash.common.compat.startForegroundServiceCompat
@@ -40,6 +43,8 @@ import com.github.kr328.clash.log.LogcatFilter
 import com.github.kr328.clash.log.LogcatReader
 import com.github.kr328.clash.ui.BaseComposeActivity
 import com.github.kr328.clash.ui.theme.CmfaTheme
+import com.github.kr328.clash.ui.theme.LocalCmfaColors
+import com.github.kr328.clash.ui.theme.cmfaCardBorder
 import com.github.kr328.clash.util.logsDir
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -76,7 +81,11 @@ class LogcatActivity : BaseComposeActivity() {
                     }
                     Toast.makeText(this@LogcatActivity, DesignR.string.file_exported, Toast.LENGTH_LONG).show()
                 }.onFailure {
-                    Toast.makeText(this@LogcatActivity, it.message ?: "Export failed", Toast.LENGTH_LONG).show()
+                    Toast.makeText(
+                        this@LogcatActivity,
+                        getString(DesignR.string.opt_log_export_failed, it.message ?: ""),
+                        Toast.LENGTH_LONG
+                    ).show()
                 }
             }
         }
@@ -215,6 +224,7 @@ private fun LogcatScreen(
     onExport: () -> Unit,
     onDelete: () -> Unit,
 ) {
+    val extColors = LocalCmfaColors.current
     val timeFmt = remember { SimpleDateFormat("HH:mm:ss", Locale.US) }
     val filtered = remember(messages, searchQuery, selectedLevel) {
         val q = searchQuery.trim()
@@ -233,20 +243,34 @@ private fun LogcatScreen(
     }
 
     Scaffold(
+        containerColor = MaterialTheme.colorScheme.background,
         topBar = {
             TopAppBar(
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = MaterialTheme.colorScheme.background
+                ),
                 navigationIcon = {
                     IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back")
+                        Icon(
+                            Icons.AutoMirrored.Rounded.ArrowBack,
+                            contentDescription = stringResource(DesignR.string.opt_back)
+                        )
                     }
                 },
                 title = {
                     Column {
-                        Text(if (streaming) "Live Logs / 实时日志" else "Log Viewer / 日志查看", fontWeight = FontWeight.Bold)
                         Text(
-                            text = "${filtered.size} / ${messages.size} entries",
+                            text = stringResource(if (streaming) DesignR.string.opt_log_live else DesignR.string.opt_log_viewer),
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            text = stringResource(DesignR.string.opt_log_entries, filtered.size, messages.size),
                             style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                 },
@@ -255,18 +279,21 @@ private fun LogcatScreen(
                         IconButton(onClick = onToggleAutoScroll) {
                             Icon(
                                 imageVector = if (autoScroll) Icons.Rounded.VerticalAlignTop else Icons.Rounded.Pause,
-                                contentDescription = "Toggle auto scroll"
+                                contentDescription = null
                             )
                         }
                         IconButton(onClick = onStopStreaming) {
-                            Icon(Icons.Rounded.Stop, contentDescription = "Stop")
+                            Icon(
+                                Icons.Rounded.Stop,
+                                contentDescription = stringResource(DesignR.string.opt_btn_stop)
+                            )
                         }
                     } else {
                         IconButton(onClick = onExport) {
-                            Icon(Icons.Rounded.SaveAlt, contentDescription = "Export")
+                            Icon(Icons.Rounded.SaveAlt, contentDescription = null)
                         }
                         IconButton(onClick = onDelete) {
-                            Icon(Icons.Rounded.Delete, contentDescription = "Delete")
+                            Icon(Icons.Rounded.Delete, contentDescription = null)
                         }
                     }
                 }
@@ -287,12 +314,21 @@ private fun LogcatScreen(
                 OutlinedTextField(
                     value = searchQuery,
                     onValueChange = onSearchChange,
-                    placeholder = { Text("Filter by domain, package name, IP, or keyword...") },
+                    placeholder = {
+                        Text(
+                            text = stringResource(DesignR.string.opt_log_search_hint),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    },
                     leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
                     trailingIcon = {
                         if (searchQuery.isNotEmpty()) {
                             IconButton(onClick = { onSearchChange("") }) {
-                                Icon(Icons.Rounded.Close, contentDescription = "Clear")
+                                Icon(
+                                    Icons.Rounded.Close,
+                                    contentDescription = stringResource(DesignR.string.opt_clear)
+                                )
                             }
                         }
                     },
@@ -301,18 +337,23 @@ private fun LogcatScreen(
                     modifier = Modifier.fillMaxWidth()
                 )
 
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState())
+                ) {
                     listOf(
-                        null to "All",
-                        LogMessage.Level.Debug to "Debug",
-                        LogMessage.Level.Info to "Info",
-                        LogMessage.Level.Warning to "Warn",
-                        LogMessage.Level.Error to "Error",
+                        null to stringResource(DesignR.string.opt_log_level_all),
+                        LogMessage.Level.Debug to stringResource(DesignR.string.opt_log_level_debug),
+                        LogMessage.Level.Info to stringResource(DesignR.string.opt_log_level_info),
+                        LogMessage.Level.Warning to stringResource(DesignR.string.opt_log_level_warn),
+                        LogMessage.Level.Error to stringResource(DesignR.string.opt_log_level_error),
                     ).forEach { (level, label) ->
                         FilterChip(
                             selected = selectedLevel == level,
                             onClick = { onSelectLevel(level) },
-                            label = { Text(label) }
+                            label = { Text(label, maxLines = 1, softWrap = false) }
                         )
                     }
                 }
@@ -320,43 +361,51 @@ private fun LogcatScreen(
 
             LazyColumn(
                 state = listState,
-                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp),
+                contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = 4.dp, bottom = 24.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
                 modifier = Modifier.fillMaxSize()
             ) {
                 items(filtered) { msg ->
-                    val levelColor = when (msg.level) {
-                        LogMessage.Level.Error -> MaterialTheme.colorScheme.error
-                        LogMessage.Level.Warning -> Color(0xFFEF6C00)
-                        LogMessage.Level.Info -> MaterialTheme.colorScheme.primary
-                        LogMessage.Level.Debug -> MaterialTheme.colorScheme.secondary
-                        else -> MaterialTheme.colorScheme.onSurfaceVariant
+                    val (levelColor, levelLabel) = when (msg.level) {
+                        LogMessage.Level.Error -> MaterialTheme.colorScheme.error to stringResource(DesignR.string.opt_log_level_error)
+                        LogMessage.Level.Warning -> extColors.warning to stringResource(DesignR.string.opt_log_level_warn)
+                        LogMessage.Level.Info -> MaterialTheme.colorScheme.primary to stringResource(DesignR.string.opt_log_level_info)
+                        LogMessage.Level.Debug -> MaterialTheme.colorScheme.secondary to stringResource(DesignR.string.opt_log_level_debug)
+                        else -> MaterialTheme.colorScheme.onSurfaceVariant to msg.level.name
                     }
                     Surface(
-                        shape = RoundedCornerShape(10.dp),
-                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f),
+                        shape = RoundedCornerShape(12.dp),
+                        color = extColors.cardSurface,
+                        border = cmfaCardBorder(),
                         modifier = Modifier
                             .fillMaxWidth()
                             .clickable { onCopyMessage(msg) }
                     ) {
-                        Column(modifier = Modifier.padding(10.dp)) {
+                        Column(modifier = Modifier.padding(12.dp)) {
                             Row(
                                 horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
                                 modifier = Modifier.fillMaxWidth()
                             ) {
-                                Text(
-                                    text = msg.level.name.uppercase(Locale.US),
-                                    style = MaterialTheme.typography.labelSmall,
-                                    fontWeight = FontWeight.Bold,
-                                    color = levelColor
-                                )
+                                Surface(
+                                    shape = RoundedCornerShape(6.dp),
+                                    color = levelColor.copy(alpha = 0.14f)
+                                ) {
+                                    Text(
+                                        text = levelLabel,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.Bold,
+                                        color = levelColor,
+                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                    )
+                                }
                                 Text(
                                     text = timeFmt.format(msg.time),
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
-                            Spacer(Modifier.height(2.dp))
+                            Spacer(Modifier.height(6.dp))
                             Text(
                                 text = msg.message,
                                 style = MaterialTheme.typography.bodySmall,

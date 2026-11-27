@@ -141,10 +141,10 @@ func QueryProxyGroup(name string, sortMode SortMode, uiSubtitlePattern *regexp2.
 			less: func(a, b *Proxy) bool {
 				da := a.Delay
 				db := b.Delay
-				if da <= 0 {
+				if da <= 0 || da >= 65535 {
 					da = math.MaxInt
 				}
-				if db <= 0 {
+				if db <= 0 || db >= 65535 {
 					db = math.MaxInt
 				}
 				return da < db

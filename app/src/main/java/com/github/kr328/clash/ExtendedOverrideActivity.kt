@@ -3,6 +3,7 @@ package com.github.kr328.clash
 import android.os.Bundle
 import android.widget.Toast
 import androidx.activity.compose.setContent
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -14,12 +15,17 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.github.kr328.clash.core.model.ExtendedOverride
+import com.github.kr328.clash.design.R as DesignR
 import com.github.kr328.clash.ui.BaseComposeActivity
 import com.github.kr328.clash.ui.theme.CmfaTheme
+import com.github.kr328.clash.ui.theme.LocalCmfaColors
+import com.github.kr328.clash.ui.theme.cmfaCardBorder
 import com.github.kr328.clash.util.withClash
 import kotlinx.coroutines.launch
 
@@ -87,7 +93,11 @@ class ExtendedOverrideActivity : BaseComposeActivity() {
                             }
                             yamlError = err.takeIf { it.isNotBlank() }
                             if (yamlError == null) {
-                                Toast.makeText(this@ExtendedOverrideActivity, "YAML syntax valid!", Toast.LENGTH_SHORT).show()
+                                Toast.makeText(
+                                    this@ExtendedOverrideActivity,
+                                    DesignR.string.opt_yaml_valid,
+                                    Toast.LENGTH_SHORT
+                                ).show()
                             }
                         }
                     },
@@ -113,10 +123,18 @@ class ExtendedOverrideActivity : BaseComposeActivity() {
                             )
                             runCatching {
                                 withClash { patchExtendedOverride(payload) }
-                                Toast.makeText(this@ExtendedOverrideActivity, "Saved & applied!", Toast.LENGTH_SHORT).show()
+                                Toast.makeText(
+                                    this@ExtendedOverrideActivity,
+                                    DesignR.string.opt_ext_saved_toast,
+                                    Toast.LENGTH_SHORT
+                                ).show()
                                 finish()
                             }.onFailure {
-                                Toast.makeText(this@ExtendedOverrideActivity, "Save failed: ${it.message}", Toast.LENGTH_LONG).show()
+                                Toast.makeText(
+                                    this@ExtendedOverrideActivity,
+                                    getString(DesignR.string.opt_ext_save_failed, it.message ?: ""),
+                                    Toast.LENGTH_LONG
+                                ).show()
                             }
                         }
                     },
@@ -133,7 +151,11 @@ class ExtendedOverrideActivity : BaseComposeActivity() {
                             appendRulesText = ""
                             mergeYaml = ""
                             yamlError = null
-                            Toast.makeText(this@ExtendedOverrideActivity, "Extended overrides cleared", Toast.LENGTH_SHORT).show()
+                            Toast.makeText(
+                                this@ExtendedOverrideActivity,
+                                DesignR.string.opt_ext_cleared_toast,
+                                Toast.LENGTH_SHORT
+                            ).show()
                         }
                     }
                 )
@@ -169,21 +191,43 @@ private fun ExtendedOverrideScreen(
     onSave: () -> Unit,
     onReset: () -> Unit,
 ) {
+    val extColors = LocalCmfaColors.current
+
     Scaffold(
+        containerColor = MaterialTheme.colorScheme.background,
         topBar = {
             TopAppBar(
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = MaterialTheme.colorScheme.background
+                ),
                 navigationIcon = {
                     IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back")
+                        Icon(
+                            Icons.AutoMirrored.Rounded.ArrowBack,
+                            contentDescription = stringResource(DesignR.string.opt_back)
+                        )
                     }
                 },
-                title = { Text("Preprocessing / 增强覆写", fontWeight = FontWeight.Bold) },
+                title = {
+                    Text(
+                        text = stringResource(DesignR.string.opt_extended_override),
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                },
                 actions = {
                     IconButton(onClick = onReset) {
-                        Icon(Icons.Rounded.RestartAlt, contentDescription = "Reset")
+                        Icon(
+                            Icons.Rounded.RestartAlt,
+                            contentDescription = stringResource(DesignR.string.opt_reset)
+                        )
                     }
                     IconButton(onClick = onSave) {
-                        Icon(Icons.Rounded.Check, contentDescription = "Save")
+                        Icon(
+                            Icons.Rounded.Check,
+                            contentDescription = stringResource(DesignR.string.opt_save)
+                        )
                     }
                 }
             )
@@ -194,169 +238,294 @@ private fun ExtendedOverrideScreen(
                 .fillMaxSize()
                 .padding(padding)
                 .verticalScroll(rememberScrollState())
-                .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp)
+                .padding(horizontal = 16.dp, vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
+            // Master switch card
             Card(
-                shape = RoundedCornerShape(16.dp),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)
+                shape = RoundedCornerShape(18.dp),
+                colors = CardDefaults.cardColors(
+                    containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = if (extColors.isDark) 0.55f else 0.78f)
+                ),
+                elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
             ) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(16.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    Column(modifier = Modifier.weight(1f)) {
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
                         Text(
-                            text = "Enable Global Preprocessing",
+                            text = stringResource(DesignR.string.opt_ext_enable_title),
                             style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onPrimaryContainer
                         )
                         Text(
-                            text = "Non-destructive rule injection, DNS templates, regex node filtering & YAML merge",
-                            style = MaterialTheme.typography.bodySmall
+                            text = stringResource(DesignR.string.opt_ext_enable_desc),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.82f)
                         )
                     }
                     Switch(checked = enabled, onCheckedChange = onEnabledChange)
                 }
             }
 
-            OutlinedTextField(
-                value = userAgent,
-                onValueChange = onUserAgentChange,
-                label = { Text("Subscription User-Agent Override / 订阅拉取 UA") },
-                placeholder = { Text("e.g. clash-verge/v2.0.0 or mihomo/1.19") },
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth()
-            )
+            // Subscription & DNS card
+            Card(
+                shape = RoundedCornerShape(18.dp),
+                colors = CardDefaults.cardColors(containerColor = extColors.cardSurface),
+                border = cmfaCardBorder(),
+                elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
+            ) {
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Text(
+                        text = stringResource(DesignR.string.opt_ext_basic_section),
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold
+                    )
 
-            // DNS Template Presets
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text("DNS Template Preset / DNS 模板", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    listOf(
-                        "" to "Keep Profile",
-                        "china_doh" to "China DoH",
-                        "privacy_dot" to "Privacy DoT",
-                    ).forEach { (key, label) ->
-                        FilterChip(
-                            selected = dnsTemplate == key,
-                            onClick = { onDnsTemplateChange(key) },
-                            label = { Text(label) }
+                    OutlinedTextField(
+                        value = userAgent,
+                        onValueChange = onUserAgentChange,
+                        label = { Text(stringResource(DesignR.string.opt_ext_ua_label)) },
+                        placeholder = { Text(stringResource(DesignR.string.opt_ext_ua_hint)) },
+                        singleLine = true,
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text(
+                            text = stringResource(DesignR.string.opt_ext_dns_title),
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Medium
                         )
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState())
+                        ) {
+                            listOf(
+                                "" to stringResource(DesignR.string.opt_ext_dns_keep),
+                                "china_doh" to stringResource(DesignR.string.opt_ext_dns_china),
+                                "privacy_dot" to stringResource(DesignR.string.opt_ext_dns_privacy),
+                            ).forEach { (key, label) ->
+                                FilterChip(
+                                    selected = dnsTemplate == key,
+                                    onClick = { onDnsTemplateChange(key) },
+                                    label = { Text(label, maxLines = 1, softWrap = false) }
+                                )
+                            }
+                        }
+                    }
+
+                    HorizontalDivider(color = extColors.cardBorder)
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(2.dp)
+                        ) {
+                            Text(
+                                text = stringResource(DesignR.string.opt_ext_mrs_title),
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Medium
+                            )
+                            Text(
+                                text = stringResource(DesignR.string.opt_ext_mrs_desc),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Switch(checked = preferMrs, onCheckedChange = onPreferMrsChange)
                     }
                 }
             }
 
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
+            // Regex node filter card
+            Card(
+                shape = RoundedCornerShape(18.dp),
+                colors = CardDefaults.cardColors(containerColor = extColors.cardSurface),
+                border = cmfaCardBorder(),
+                elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
             ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text("Prefer Binary .mrs / memconservative", style = MaterialTheme.typography.titleSmall)
-                    Text("Reduces RAM spikes when loading GeoSite/rulesets", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-                Switch(checked = preferMrs, onCheckedChange = onPreferMrsChange)
-            }
-
-            HorizontalDivider()
-
-            Text("Regex Node Filter / 正则过滤节点", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
-            OutlinedTextField(
-                value = includeRegex,
-                onValueChange = onIncludeRegexChange,
-                label = { Text("Include Regex (Keep matching) / 仅保留匹配节点") },
-                placeholder = { Text("e.g. HK|JP|SG|US|TW") },
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth()
-            )
-            OutlinedTextField(
-                value = excludeRegex,
-                onValueChange = onExcludeRegexChange,
-                label = { Text("Exclude Regex (Drop matching) / 排除匹配节点") },
-                placeholder = { Text("e.g. 到期|剩余|官网|过期|倍率5") },
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth()
-            )
-
-            HorizontalDivider()
-
-            OutlinedTextField(
-                value = prependRulesText,
-                onValueChange = onPrependRulesChange,
-                label = { Text("Prepend Rules (1 per line) / 前置自定义分流规则") },
-                placeholder = { Text("DOMAIN-SUFFIX,example.com,DIRECT\nIP-CIDR,192.168.0.0/16,DIRECT,no-resolve") },
-                minLines = 3,
-                maxLines = 8,
-                textStyle = LocalTextStyle.current.copy(fontFamily = FontFamily.Monospace),
-                modifier = Modifier.fillMaxWidth()
-            )
-
-            OutlinedTextField(
-                value = appendRulesText,
-                onValueChange = onAppendRulesChange,
-                label = { Text("Append Rules (before MATCH) / 后置分流规则") },
-                placeholder = { Text("DOMAIN-KEYWORD,openai,PROXY") },
-                minLines = 2,
-                maxLines = 6,
-                textStyle = LocalTextStyle.current.copy(fontFamily = FontFamily.Monospace),
-                modifier = Modifier.fillMaxWidth()
-            )
-
-            HorizontalDivider()
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Text("Merge YAML Fragment / 深度合并 YAML", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
-                TextButton(onClick = onValidateMergeYaml) {
-                    Icon(Icons.Rounded.CheckCircleOutline, contentDescription = null, modifier = Modifier.size(16.dp))
-                    Spacer(Modifier.width(4.dp))
-                    Text("Validate")
-                }
-            }
-
-            OutlinedTextField(
-                value = mergeYaml,
-                onValueChange = onMergeYamlChange,
-                placeholder = { Text("sniffer:\n  enable: true\nhosts:\n  my.lan: 192.168.1.10") },
-                minLines = 5,
-                maxLines = 14,
-                isError = yamlError != null,
-                textStyle = LocalTextStyle.current.copy(fontFamily = FontFamily.Monospace),
-                modifier = Modifier.fillMaxWidth()
-            )
-
-            yamlError?.let { err ->
-                Surface(
-                    shape = RoundedCornerShape(10.dp),
-                    color = MaterialTheme.colorScheme.errorContainer,
-                    modifier = Modifier.fillMaxWidth()
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     Text(
-                        text = err,
-                        color = MaterialTheme.colorScheme.onErrorContainer,
-                        style = MaterialTheme.typography.bodySmall,
-                        fontFamily = FontFamily.Monospace,
-                        modifier = Modifier.padding(10.dp)
+                        text = stringResource(DesignR.string.opt_ext_regex_title),
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold
                     )
+                    OutlinedTextField(
+                        value = includeRegex,
+                        onValueChange = onIncludeRegexChange,
+                        label = { Text(stringResource(DesignR.string.opt_ext_regex_include)) },
+                        placeholder = { Text(stringResource(DesignR.string.opt_ext_regex_include_hint)) },
+                        singleLine = true,
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    OutlinedTextField(
+                        value = excludeRegex,
+                        onValueChange = onExcludeRegexChange,
+                        label = { Text(stringResource(DesignR.string.opt_ext_regex_exclude)) },
+                        placeholder = { Text(stringResource(DesignR.string.opt_ext_regex_exclude_hint)) },
+                        singleLine = true,
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            }
+
+            // Custom routing rules card
+            Card(
+                shape = RoundedCornerShape(18.dp),
+                colors = CardDefaults.cardColors(containerColor = extColors.cardSurface),
+                border = cmfaCardBorder(),
+                elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
+            ) {
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Text(
+                        text = stringResource(DesignR.string.opt_ext_rules_title),
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    OutlinedTextField(
+                        value = prependRulesText,
+                        onValueChange = onPrependRulesChange,
+                        label = { Text(stringResource(DesignR.string.opt_ext_rules_prepend)) },
+                        placeholder = {
+                            Text("DOMAIN-SUFFIX,example.com,DIRECT\nIP-CIDR,192.168.0.0/16,DIRECT,no-resolve")
+                        },
+                        minLines = 3,
+                        maxLines = 8,
+                        shape = RoundedCornerShape(12.dp),
+                        textStyle = LocalTextStyle.current.copy(fontFamily = FontFamily.Monospace),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    OutlinedTextField(
+                        value = appendRulesText,
+                        onValueChange = onAppendRulesChange,
+                        label = { Text(stringResource(DesignR.string.opt_ext_rules_append)) },
+                        placeholder = { Text("DOMAIN-KEYWORD,openai,PROXY") },
+                        minLines = 2,
+                        maxLines = 6,
+                        shape = RoundedCornerShape(12.dp),
+                        textStyle = LocalTextStyle.current.copy(fontFamily = FontFamily.Monospace),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            }
+
+            // Merge YAML card
+            Card(
+                shape = RoundedCornerShape(18.dp),
+                colors = CardDefaults.cardColors(containerColor = extColors.cardSurface),
+                border = cmfaCardBorder(),
+                elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
+            ) {
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Text(
+                            text = stringResource(DesignR.string.opt_ext_merge_title),
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f)
+                        )
+                        FilledTonalButton(
+                            onClick = onValidateMergeYaml,
+                            shape = RoundedCornerShape(10.dp),
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
+                        ) {
+                            Icon(
+                                Icons.Rounded.CheckCircleOutline,
+                                contentDescription = null,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Spacer(Modifier.width(4.dp))
+                            Text(
+                                text = stringResource(DesignR.string.opt_ext_validate),
+                                maxLines = 1,
+                                softWrap = false
+                            )
+                        }
+                    }
+
+                    OutlinedTextField(
+                        value = mergeYaml,
+                        onValueChange = onMergeYamlChange,
+                        placeholder = { Text("sniffer:\n  enable: true\nhosts:\n  my.lan: 192.168.1.10") },
+                        minLines = 5,
+                        maxLines = 14,
+                        isError = yamlError != null,
+                        shape = RoundedCornerShape(12.dp),
+                        textStyle = LocalTextStyle.current.copy(fontFamily = FontFamily.Monospace),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+
+                    yamlError?.let { err ->
+                        Surface(
+                            shape = RoundedCornerShape(10.dp),
+                            color = MaterialTheme.colorScheme.errorContainer,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(
+                                text = err,
+                                color = MaterialTheme.colorScheme.onErrorContainer,
+                                style = MaterialTheme.typography.bodySmall,
+                                fontFamily = FontFamily.Monospace,
+                                modifier = Modifier.padding(10.dp)
+                            )
+                        }
+                    }
                 }
             }
 
             Button(
                 onClick = onSave,
                 shape = RoundedCornerShape(14.dp),
+                contentPadding = PaddingValues(vertical = 14.dp),
                 modifier = Modifier.fillMaxWidth()
             ) {
-                Icon(Icons.Rounded.Save, contentDescription = null)
+                Icon(Icons.Rounded.Save, contentDescription = null, modifier = Modifier.size(18.dp))
                 Spacer(Modifier.width(8.dp))
-                Text("Save & Apply Preprocessing / 保存并生效")
+                Text(
+                    text = stringResource(DesignR.string.opt_ext_save),
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    softWrap = false
+                )
             }
+
+            Spacer(Modifier.height(12.dp))
         }
     }
 }

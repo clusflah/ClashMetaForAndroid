@@ -64,7 +64,7 @@ subprojects {
 
             val tvReleaseTag = (project.findProperty("tvReleaseTag") as? String)
                 ?.takeIf { it.isNotBlank() }
-                ?: "v$versionName-tv5"
+                ?: "v$versionName-tv6"
             buildConfigField("String", "TV_RELEASE_TAG", "\"$tvReleaseTag\"")
             buildConfigField("String", "GITHUB_REPO_URL", "\"https://github.com/clusflah/ClashMetaForAndroid\"")
 

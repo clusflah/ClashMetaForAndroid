@@ -10,6 +10,7 @@ import android.widget.Toast
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -20,14 +21,17 @@ import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.Article
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -45,10 +49,11 @@ import com.github.kr328.clash.core.util.trafficDownload
 import com.github.kr328.clash.core.util.trafficTotal
 import com.github.kr328.clash.core.util.trafficUpload
 import com.github.kr328.clash.design.R as DesignR
-import com.github.kr328.clash.design.util.TvCompat
 import com.github.kr328.clash.service.store.ServiceStore
 import com.github.kr328.clash.ui.BaseComposeActivity
 import com.github.kr328.clash.ui.theme.CmfaTheme
+import com.github.kr328.clash.ui.theme.LocalCmfaColors
+import com.github.kr328.clash.ui.theme.cmfaCardBorder
 import com.github.kr328.clash.ui.theme.tvFocusHighlight
 import com.github.kr328.clash.util.*
 import kotlinx.coroutines.Dispatchers
@@ -56,7 +61,6 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import java.util.*
 
 data class DashboardState(
     val running: Boolean = false,
@@ -64,11 +68,11 @@ data class DashboardState(
     val mode: TunnelState.Mode = TunnelState.Mode.Rule,
     val uploadSpeed: String = "0 B/s",
     val downloadSpeed: String = "0 B/s",
-    val totalTraffic: String = "0 Bytes",
+    val totalTraffic: String = "0 B",
     val activeNodeSummary: String = "",
     val hasProviders: Boolean = false,
     val pureProxyEndpoint: String? = null,
-    val onDemandActiveHint: String? = null,
+    val onDemandTrustedCount: Int = 0,
 )
 
 class MainActivity : BaseComposeActivity() {
@@ -154,7 +158,7 @@ class MainActivity : BaseComposeActivity() {
                     AlertDialog(
                         onDismissRequest = { showAboutDialog = false },
                         icon = { Icon(Icons.Rounded.Info, contentDescription = null) },
-                        title = { Text("Clash Meta for Android") },
+                        title = { Text(getString(R.string.launch_name)) },
                         text = { Text(aboutVersion) },
                         confirmButton = {
                             TextButton(onClick = {
@@ -231,9 +235,9 @@ class MainActivity : BaseComposeActivity() {
                         }
                         state = state.copy(
                             running = true,
-                            uploadSpeed = "${nowTraffic.trafficUpload()}/s",
-                            downloadSpeed = "${nowTraffic.trafficDownload()}/s",
-                            totalTraffic = totalTraffic.trafficTotal(),
+                            uploadSpeed = "${compactTrafficText(nowTraffic.trafficUpload())}/s",
+                            downloadSpeed = "${compactTrafficText(nowTraffic.trafficDownload())}/s",
+                            totalTraffic = compactTrafficText(totalTraffic.trafficTotal()),
                         )
                     }
                 } else if (state.running) {
@@ -289,13 +293,11 @@ class MainActivity : BaseComposeActivity() {
                 "$ip:$port"
             } else null
 
-            val onDemandHint = withContext(Dispatchers.IO) {
+            val onDemandCount = withContext(Dispatchers.IO) {
                 runCatching {
                     val srvStore = ServiceStore(this@MainActivity)
-                    if (srvStore.onDemandEnabled && srvStore.onDemandTrustedSsids.isNotEmpty()) {
-                        "On-Demand: ${srvStore.onDemandTrustedSsids.size} trusted Wi-Fi"
-                    } else null
-                }.getOrNull()
+                    if (srvStore.onDemandEnabled) srvStore.onDemandTrustedSsids.size else 0
+                }.getOrDefault(0)
             }
 
             val tunnelMode = runCatching { withClash { queryTunnelState().mode } }
@@ -311,7 +313,7 @@ class MainActivity : BaseComposeActivity() {
                         val first = names.firstOrNull()
                         if (first != null) {
                             val group = queryProxyGroup(first, ProxySort.Default)
-                            "$first → ${group.now}"
+                            "$first · ${group.now}"
                         } else ""
                     }
                 }.getOrDefault("")
@@ -324,7 +326,7 @@ class MainActivity : BaseComposeActivity() {
                 hasProviders = providers.isNotEmpty(),
                 pureProxyEndpoint = pureProxy,
                 activeNodeSummary = activeNode,
-                onDemandActiveHint = onDemandHint,
+                onDemandTrustedCount = onDemandCount,
             )
             runCatching { ClashAppWidgetProvider.requestUpdate(this@MainActivity) }
         }
@@ -426,10 +428,37 @@ class MainActivity : BaseComposeActivity() {
     }
 }
 
+private fun compactTrafficText(raw: String): String {
+    val compact = raw
+        .replace(" Bytes", " B")
+        .replace(" KiB", " KB")
+        .replace(" MiB", " MB")
+        .replace(" GiB", " GB")
+    val parts = compact.split(" ")
+    if (parts.size == 2) {
+        val num = parts[0].toDoubleOrNull()
+        val unit = parts[1]
+        if (num != null && unit != "B") {
+            val formatted = if (num >= 100.0) {
+                String.format(java.util.Locale.US, "%.0f", num)
+            } else {
+                String.format(java.util.Locale.US, "%.1f", num)
+            }
+            return "$formatted $unit"
+        }
+    }
+    return compact
+}
+
 private data class QuickTile(
+    val id: String,
     val title: String,
     val subtitle: String,
     val icon: ImageVector,
+    val lightBg: Color,
+    val lightFg: Color,
+    val darkBg: Color,
+    val darkFg: Color,
     val onClick: () -> Unit,
 )
 
@@ -455,113 +484,179 @@ private fun MainDashboardScreen(
     val configuration = LocalConfiguration.current
     val isWide = configuration.screenWidthDp >= 640
     val columns = if (isWide) 3 else 2
+    val isDark = LocalCmfaColors.current.isDark
 
-    val tiles = remember(state) {
-        buildList {
-            add(
-                QuickTile(
-                    title = "Proxy / 节点",
-                    subtitle = state.activeNodeSummary.ifBlank {
-                        if (state.running) "Tap to select nodes" else "Start core first"
-                    },
-                    icon = Icons.Rounded.Public,
-                    onClick = onOpenProxies
-                )
+    val tileProxyTitle = stringResource(DesignR.string.opt_tile_proxy)
+    val tileProxySub = state.activeNodeSummary.ifBlank {
+        if (state.running) stringResource(DesignR.string.opt_tile_proxy_sub_active)
+        else stringResource(DesignR.string.opt_tile_proxy_sub_idle)
+    }
+    val tileProfilesTitle = stringResource(DesignR.string.opt_tile_profiles)
+    val tileProfilesSub = state.profileName ?: stringResource(DesignR.string.opt_tile_profiles_empty)
+    val tileConnTitle = stringResource(DesignR.string.opt_connections)
+    val tileConnSub = stringResource(DesignR.string.opt_connections_summary)
+    val tileDiagTitle = stringResource(DesignR.string.opt_diagnostics)
+    val tileDiagSub = stringResource(DesignR.string.opt_diagnostics_summary)
+    val tileOverrideTitle = stringResource(DesignR.string.opt_extended_override)
+    val tileOverrideSub = stringResource(DesignR.string.opt_extended_override_summary)
+    val tileBackupTitle = stringResource(DesignR.string.opt_backup_sync)
+    val tileBackupSub = stringResource(DesignR.string.opt_backup_sync_summary)
+    val tileOnDemandTitle = stringResource(DesignR.string.opt_on_demand)
+    val tileOnDemandSub = if (state.onDemandTrustedCount > 0) {
+        stringResource(DesignR.string.opt_on_demand_badge, state.onDemandTrustedCount)
+    } else {
+        stringResource(DesignR.string.opt_on_demand_summary)
+    }
+    val tileProvidersTitle = stringResource(DesignR.string.opt_tile_providers)
+    val tileProvidersSub = stringResource(DesignR.string.opt_tile_providers_sub)
+    val tileLogsTitle = stringResource(DesignR.string.opt_tile_logs)
+    val tileLogsSub = stringResource(DesignR.string.opt_tile_logs_sub)
+    val tileRemoteTitle = stringResource(DesignR.string.opt_tile_remote)
+    val tileRemoteSub = stringResource(DesignR.string.opt_tile_remote_sub)
+    val tileSettingsTitle = stringResource(DesignR.string.opt_tile_settings)
+    val tileSettingsSub = stringResource(DesignR.string.opt_tile_settings_sub)
+
+    val tiles = buildList {
+        add(
+            QuickTile(
+                id = "proxies",
+                title = tileProxyTitle,
+                subtitle = tileProxySub,
+                icon = Icons.Rounded.Public,
+                lightBg = Color(0xFFDBEAFE), lightFg = Color(0xFF1D4ED8),
+                darkBg = Color(0xFF172554), darkFg = Color(0xFF93C5FD),
+                onClick = onOpenProxies
             )
-            add(
-                QuickTile(
-                    title = "Profiles / 配置",
-                    subtitle = state.profileName ?: "No active profile",
-                    icon = Icons.Rounded.Description,
-                    onClick = onOpenProfiles
-                )
+        )
+        add(
+            QuickTile(
+                id = "profiles",
+                title = tileProfilesTitle,
+                subtitle = tileProfilesSub,
+                icon = Icons.Rounded.Description,
+                lightBg = Color(0xFFE0E7FF), lightFg = Color(0xFF4338CA),
+                darkBg = Color(0xFF1E1B4B), darkFg = Color(0xFFA5B4FC),
+                onClick = onOpenProfiles
             )
-            add(
-                QuickTile(
-                    title = "Connections / 连接",
-                    subtitle = "Live traffic by app & rule",
-                    icon = Icons.Rounded.SwapVert,
-                    onClick = onOpenConnections
-                )
+        )
+        add(
+            QuickTile(
+                id = "connections",
+                title = tileConnTitle,
+                subtitle = tileConnSub,
+                icon = Icons.Rounded.SwapVert,
+                lightBg = Color(0xFFCCFBF1), lightFg = Color(0xFF0F766E),
+                darkBg = Color(0xFF134E4A), darkFg = Color(0xFF5EEAD4),
+                onClick = onOpenConnections
             )
-            add(
-                QuickTile(
-                    title = "Diagnostics / 诊断",
-                    subtitle = "DNS hijack, Exit IP & TUN",
-                    icon = Icons.Rounded.HealthAndSafety,
-                    onClick = onOpenDiagnostics
-                )
+        )
+        add(
+            QuickTile(
+                id = "diagnostics",
+                title = tileDiagTitle,
+                subtitle = tileDiagSub,
+                icon = Icons.Rounded.HealthAndSafety,
+                lightBg = Color(0xFFDCFCE7), lightFg = Color(0xFF15803D),
+                darkBg = Color(0xFF14532D), darkFg = Color(0xFF86EFAC),
+                onClick = onOpenDiagnostics
             )
-            add(
-                QuickTile(
-                    title = "Preprocessing / 覆写",
-                    subtitle = "Rules, DNS, Regex & Merge",
-                    icon = Icons.Rounded.Tune,
-                    onClick = onOpenExtendedOverride
-                )
+        )
+        add(
+            QuickTile(
+                id = "override",
+                title = tileOverrideTitle,
+                subtitle = tileOverrideSub,
+                icon = Icons.Rounded.Tune,
+                lightBg = Color(0xFFF3E8FF), lightFg = Color(0xFF7E22CE),
+                darkBg = Color(0xFF3B0764), darkFg = Color(0xFFD8B4FE),
+                onClick = onOpenExtendedOverride
             )
-            add(
-                QuickTile(
-                    title = "Backup & WebDAV",
-                    subtitle = "Export, restore & sync",
-                    icon = Icons.Rounded.CloudSync,
-                    onClick = onOpenBackupSync
-                )
+        )
+        add(
+            QuickTile(
+                id = "backup",
+                title = tileBackupTitle,
+                subtitle = tileBackupSub,
+                icon = Icons.Rounded.CloudSync,
+                lightBg = Color(0xFFE0F2FE), lightFg = Color(0xFF0369A1),
+                darkBg = Color(0xFF0C4A6E), darkFg = Color(0xFF7DD3FC),
+                onClick = onOpenBackupSync
             )
-            add(
-                QuickTile(
-                    title = "On-Demand / 按需",
-                    subtitle = state.onDemandActiveHint ?: "Trusted Wi-Fi automation",
-                    icon = Icons.Rounded.Wifi,
-                    onClick = onOpenOnDemand
-                )
+        )
+        add(
+            QuickTile(
+                id = "ondemand",
+                title = tileOnDemandTitle,
+                subtitle = tileOnDemandSub,
+                icon = Icons.Rounded.Wifi,
+                lightBg = Color(0xFFFEF3C7), lightFg = Color(0xFFB45309),
+                darkBg = Color(0xFF451A03), darkFg = Color(0xFFFCD34D),
+                onClick = onOpenOnDemand
             )
-            if (state.hasProviders) {
-                add(
-                    QuickTile(
-                        title = "Providers / 资源",
-                        subtitle = "Rule & proxy providers",
-                        icon = Icons.Rounded.Inventory2,
-                        onClick = onOpenProviders
-                    )
-                )
-            }
+        )
+        if (state.hasProviders) {
             add(
                 QuickTile(
-                    title = "Logs / 日志",
-                    subtitle = "Realtime filterable logcat",
-                    icon = Icons.Rounded.Article,
-                    onClick = onOpenLogs
-                )
-            )
-            add(
-                QuickTile(
-                    title = "Phone Remote / 扫码",
-                    subtitle = "LAN web console & push",
-                    icon = Icons.Rounded.QrCode2,
-                    onClick = onOpenRemoteControl
-                )
-            )
-            add(
-                QuickTile(
-                    title = "Settings / 设置",
-                    subtitle = "VPN, Memory, Font & Lang",
-                    icon = Icons.Rounded.Settings,
-                    onClick = onOpenSettings
+                    id = "providers",
+                    title = tileProvidersTitle,
+                    subtitle = tileProvidersSub,
+                    icon = Icons.Rounded.Inventory2,
+                    lightBg = Color(0xFFCFFAFE), lightFg = Color(0xFF0E7490),
+                    darkBg = Color(0xFF164E63), darkFg = Color(0xFF67E8F9),
+                    onClick = onOpenProviders
                 )
             )
         }
+        add(
+            QuickTile(
+                id = "logs",
+                title = tileLogsTitle,
+                subtitle = tileLogsSub,
+                icon = Icons.AutoMirrored.Rounded.Article,
+                lightBg = Color(0xFFFFEDD5), lightFg = Color(0xFFC2410C),
+                darkBg = Color(0xFF431407), darkFg = Color(0xFFFDBA74),
+                onClick = onOpenLogs
+            )
+        )
+        add(
+            QuickTile(
+                id = "remote",
+                title = tileRemoteTitle,
+                subtitle = tileRemoteSub,
+                icon = Icons.Rounded.QrCode2,
+                lightBg = Color(0xFFFCE7F3), lightFg = Color(0xFFBE185D),
+                darkBg = Color(0xFF500724), darkFg = Color(0xFFF9A8D4),
+                onClick = onOpenRemoteControl
+            )
+        )
+        add(
+            QuickTile(
+                id = "settings",
+                title = tileSettingsTitle,
+                subtitle = tileSettingsSub,
+                icon = Icons.Rounded.Settings,
+                lightBg = Color(0xFFF1F5F9), lightFg = Color(0xFF334155),
+                darkBg = Color(0xFF1E293B), darkFg = Color(0xFFCBD5E1),
+                onClick = onOpenSettings
+            )
+        )
     }
 
     Scaffold(
+        containerColor = MaterialTheme.colorScheme.background,
         topBar = {
             TopAppBar(
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = MaterialTheme.colorScheme.background
+                ),
                 title = {
                     Column {
                         Text(
-                            text = "Clash Meta",
+                            text = stringResource(R.string.launch_name),
                             style = MaterialTheme.typography.titleLarge,
-                            fontWeight = FontWeight.Bold
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                         state.profileName?.let {
                             Text(
@@ -576,10 +671,16 @@ private fun MainDashboardScreen(
                 },
                 actions = {
                     IconButton(onClick = onOpenRemoteControl) {
-                        Icon(Icons.Rounded.QrCodeScanner, contentDescription = "Remote Console")
+                        Icon(
+                            Icons.Rounded.QrCodeScanner,
+                            contentDescription = stringResource(DesignR.string.opt_tile_remote)
+                        )
                     }
                     IconButton(onClick = onOpenAbout) {
-                        Icon(Icons.Rounded.Info, contentDescription = "About")
+                        Icon(
+                            Icons.Rounded.Info,
+                            contentDescription = stringResource(DesignR.string.about)
+                        )
                     }
                 }
             )
@@ -590,14 +691,13 @@ private fun MainDashboardScreen(
             contentPadding = PaddingValues(
                 start = 16.dp,
                 end = 16.dp,
-                top = padding.calculateTopPadding() + 8.dp,
+                top = padding.calculateTopPadding() + 6.dp,
                 bottom = padding.calculateBottomPadding() + 24.dp
             ),
             verticalArrangement = Arrangement.spacedBy(12.dp),
             horizontalArrangement = Arrangement.spacedBy(12.dp),
             modifier = Modifier.fillMaxSize()
         ) {
-            // Hero Status Card
             item(span = { GridItemSpan(columns) }) {
                 HeroStatusCard(
                     state = state,
@@ -606,17 +706,21 @@ private fun MainDashboardScreen(
                 )
             }
 
-            // Dashboard Feature Cards
-            items(tiles, key = { it.title }) { tile ->
+            items(tiles, key = { it.id }) { tile ->
+                val iconBg = if (isDark) tile.darkBg else tile.lightBg
+                val iconFg = if (isDark) tile.darkFg else tile.lightFg
+
                 Card(
-                    shape = RoundedCornerShape(18.dp),
+                    shape = RoundedCornerShape(20.dp),
                     colors = CardDefaults.cardColors(
-                        containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)
+                        containerColor = LocalCmfaColors.current.cardSurface
                     ),
+                    border = cmfaCardBorder(),
+                    elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .tvFocusHighlight(18)
-                        .clip(RoundedCornerShape(18.dp))
+                        .tvFocusHighlight(20)
+                        .clip(RoundedCornerShape(20.dp))
                         .clickable(onClick = tile.onClick)
                 ) {
                     Column(
@@ -627,13 +731,14 @@ private fun MainDashboardScreen(
                             modifier = Modifier
                                 .size(40.dp)
                                 .clip(RoundedCornerShape(12.dp))
-                                .background(MaterialTheme.colorScheme.primaryContainer),
+                                .background(iconBg),
                             contentAlignment = Alignment.Center
                         ) {
                             Icon(
                                 imageVector = tile.icon,
                                 contentDescription = null,
-                                tint = MaterialTheme.colorScheme.onPrimaryContainer
+                                tint = iconFg,
+                                modifier = Modifier.size(22.dp)
                             )
                         }
                         Text(
@@ -648,6 +753,7 @@ private fun MainDashboardScreen(
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 2,
+                            minLines = 2,
                             overflow = TextOverflow.Ellipsis
                         )
                     }
@@ -663,16 +769,30 @@ private fun HeroStatusCard(
     onToggleClash: () -> Unit,
     onSwitchMode: (TunnelState.Mode) -> Unit,
 ) {
+    val extColors = LocalCmfaColors.current
     val containerColor by animateColorAsState(
         targetValue = if (state.running) {
-            MaterialTheme.colorScheme.primaryContainer
+            MaterialTheme.colorScheme.primaryContainer.copy(alpha = if (extColors.isDark) 0.55f else 0.72f)
         } else {
-            MaterialTheme.colorScheme.surfaceVariant
+            extColors.cardSurface
         },
         label = "heroColor"
     )
-    val contentColor = if (state.running) {
+    val borderColor by animateColorAsState(
+        targetValue = if (state.running) {
+            MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)
+        } else {
+            extColors.cardBorder
+        },
+        label = "heroBorder"
+    )
+    val primaryTextColor = if (state.running) {
         MaterialTheme.colorScheme.onPrimaryContainer
+    } else {
+        MaterialTheme.colorScheme.onSurface
+    }
+    val secondaryTextColor = if (state.running) {
+        MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.78f)
     } else {
         MaterialTheme.colorScheme.onSurfaceVariant
     }
@@ -680,110 +800,196 @@ private fun HeroStatusCard(
     Card(
         shape = RoundedCornerShape(24.dp),
         colors = CardDefaults.cardColors(containerColor = containerColor),
+        border = BorderStroke(1.dp, borderColor),
+        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
         modifier = Modifier
             .fillMaxWidth()
             .tvFocusHighlight(24)
     ) {
         Column(
-            modifier = Modifier.padding(20.dp),
+            modifier = Modifier.padding(18.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
                 modifier = Modifier.fillMaxWidth()
             ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    modifier = Modifier.weight(1f)
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(48.dp)
-                            .clip(CircleShape)
-                            .background(
-                                if (state.running) MaterialTheme.colorScheme.primary
-                                else MaterialTheme.colorScheme.outline.copy(alpha = 0.25f)
-                            ),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            imageVector = if (state.running) Icons.Rounded.Shield else Icons.Rounded.PowerSettingsNew,
-                            contentDescription = null,
-                            tint = if (state.running) MaterialTheme.colorScheme.onPrimary else contentColor
-                        )
-                    }
-                    Column {
-                        Text(
-                            text = if (state.running) "Running / 运行中" else "Stopped / 已停止",
-                            style = MaterialTheme.typography.titleLarge,
-                            fontWeight = FontWeight.Bold,
-                            color = contentColor
-                        )
-                        Text(
-                            text = state.pureProxyEndpoint?.let { "Pure Proxy: $it" }
-                                ?: state.activeNodeSummary.ifBlank { state.profileName ?: "Tap Start to connect" },
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = contentColor.copy(alpha = 0.85f),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                }
-
-                FilledTonalButton(
-                    onClick = onToggleClash,
-                    shape = RoundedCornerShape(14.dp),
-                    modifier = Modifier.tvFocusHighlight(14)
+                Box(
+                    modifier = Modifier
+                        .size(46.dp)
+                        .clip(CircleShape)
+                        .background(
+                            if (state.running) MaterialTheme.colorScheme.primary
+                            else MaterialTheme.colorScheme.surfaceVariant
+                        ),
+                    contentAlignment = Alignment.Center
                 ) {
                     Icon(
-                        imageVector = if (state.running) Icons.Rounded.Stop else Icons.Rounded.PlayArrow,
-                        contentDescription = null
+                        imageVector = if (state.running) Icons.Rounded.Shield else Icons.Rounded.PowerSettingsNew,
+                        contentDescription = null,
+                        tint = if (state.running) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(24.dp)
                     )
-                    Spacer(Modifier.width(6.dp))
-                    Text(if (state.running) "Stop" else "Start")
+                }
+
+                Column(modifier = Modifier.weight(1f)) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Text(
+                            text = if (state.running) {
+                                stringResource(DesignR.string.opt_status_running)
+                            } else {
+                                stringResource(DesignR.string.opt_status_stopped)
+                            },
+                            style = MaterialTheme.typography.titleLarge,
+                            fontWeight = FontWeight.Bold,
+                            color = primaryTextColor,
+                            maxLines = 1,
+                            softWrap = false
+                        )
+                        if (state.running) {
+                            Box(
+                                modifier = Modifier
+                                    .size(8.dp)
+                                    .clip(CircleShape)
+                                    .background(extColors.success)
+                            )
+                        }
+                    }
+                    Text(
+                        text = state.pureProxyEndpoint?.let {
+                            stringResource(DesignR.string.opt_pure_proxy_fmt, it)
+                        } ?: state.activeNodeSummary.ifBlank {
+                            state.profileName ?: stringResource(DesignR.string.opt_tap_start)
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = secondaryTextColor,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+
+                if (state.running) {
+                    FilledTonalButton(
+                        onClick = onToggleClash,
+                        shape = RoundedCornerShape(14.dp),
+                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
+                        colors = ButtonDefaults.filledTonalButtonColors(
+                            containerColor = extColors.cardSurface.copy(alpha = 0.92f),
+                            contentColor = MaterialTheme.colorScheme.error
+                        ),
+                        modifier = Modifier.tvFocusHighlight(14)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Stop,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(Modifier.width(4.dp))
+                        Text(
+                            text = stringResource(DesignR.string.opt_btn_stop),
+                            maxLines = 1,
+                            softWrap = false,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                } else {
+                    Button(
+                        onClick = onToggleClash,
+                        shape = RoundedCornerShape(14.dp),
+                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
+                        modifier = Modifier.tvFocusHighlight(14)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.PlayArrow,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(Modifier.width(4.dp))
+                        Text(
+                            text = stringResource(DesignR.string.opt_btn_start),
+                            maxLines = 1,
+                            softWrap = false,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
                 }
             }
 
-            // Real-time speed & total traffic metrics row
+            // Real-time speed & total traffic metrics row (equal height, compact text)
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 MetricPill(
-                    label = "↑ Upload",
+                    label = "↑ ${stringResource(DesignR.string.opt_metric_upload)}",
                     value = state.uploadSpeed,
                     modifier = Modifier.weight(1f)
                 )
                 MetricPill(
-                    label = "↓ Download",
+                    label = "↓ ${stringResource(DesignR.string.opt_metric_download)}",
                     value = state.downloadSpeed,
                     modifier = Modifier.weight(1f)
                 )
                 MetricPill(
-                    label = "Total",
+                    label = stringResource(DesignR.string.opt_metric_total),
                     value = state.totalTraffic,
                     modifier = Modifier.weight(1f)
                 )
             }
 
-            // Quick Mode Selector
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically
+            // Equal-width 3-segment mode switcher (Rule / Global / Direct)
+            val modes = listOf(
+                TunnelState.Mode.Rule to stringResource(DesignR.string.opt_mode_rule),
+                TunnelState.Mode.Global to stringResource(DesignR.string.opt_mode_global),
+                TunnelState.Mode.Direct to stringResource(DesignR.string.opt_mode_direct),
+            )
+            Surface(
+                shape = RoundedCornerShape(14.dp),
+                color = MaterialTheme.colorScheme.surface.copy(alpha = if (state.running) 0.55f else 0.85f),
+                border = BorderStroke(0.6.dp, extColors.cardBorder),
+                modifier = Modifier.fillMaxWidth()
             ) {
-                listOf(
-                    TunnelState.Mode.Rule to "Rule / 规则",
-                    TunnelState.Mode.Global to "Global / 全局",
-                    TunnelState.Mode.Direct to "Direct / 直连",
-                ).forEach { (mode, label) ->
-                    FilterChip(
-                        selected = state.mode == mode,
-                        onClick = { onSwitchMode(mode) },
-                        label = { Text(label) },
-                        modifier = Modifier.tvFocusHighlight(10)
-                    )
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    modes.forEach { (mode, label) ->
+                        val selected = state.mode == mode
+                        val segBg by animateColorAsState(
+                            targetValue = if (selected) MaterialTheme.colorScheme.primary else Color.Transparent,
+                            label = "modeSegBg"
+                        )
+                        val segFg = if (selected) {
+                            MaterialTheme.colorScheme.onPrimary
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        }
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier
+                                .weight(1f)
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(segBg)
+                                .tvFocusHighlight(10)
+                                .clickable { onSwitchMode(mode) }
+                                .padding(vertical = 8.dp)
+                        ) {
+                            Text(
+                                text = label,
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                                color = segFg,
+                                maxLines = 1,
+                                softWrap = false
+                            )
+                        }
+                    }
                 }
             }
         }
@@ -798,20 +1004,29 @@ private fun MetricPill(
 ) {
     Surface(
         shape = RoundedCornerShape(14.dp),
-        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.65f),
+        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.78f),
+        border = BorderStroke(0.6.dp, LocalCmfaColors.current.cardBorder.copy(alpha = 0.7f)),
         modifier = modifier
     ) {
-        Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)) {
+        Column(
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(3.dp)
+        ) {
             Text(
                 text = label,
                 style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis
             )
             Text(
                 text = value,
                 style = MaterialTheme.typography.titleSmall,
-                fontWeight = FontWeight.SemiBold,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.onSurface,
                 maxLines = 1,
+                softWrap = false,
                 overflow = TextOverflow.Ellipsis
             )
         }

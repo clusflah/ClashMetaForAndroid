@@ -15,14 +15,20 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.content.getSystemService
 import com.github.kr328.clash.common.util.intent
+import com.github.kr328.clash.core.model.TunnelState
+import com.github.kr328.clash.design.R as DesignR
 import com.github.kr328.clash.service.store.ServiceStore
 import com.github.kr328.clash.ui.BaseComposeActivity
 import com.github.kr328.clash.ui.theme.CmfaTheme
+import com.github.kr328.clash.ui.theme.LocalCmfaColors
+import com.github.kr328.clash.ui.theme.cmfaCardBorder
 import com.github.kr328.clash.ui.theme.tvFocusHighlight
 import com.github.kr328.clash.util.withClash
 import com.github.kr328.clash.util.withProfile
@@ -68,14 +74,30 @@ class NetworkDiagnosticsActivity : BaseComposeActivity() {
         runDiagnostics()
     }
 
+    private fun localizedModeName(mode: TunnelState.Mode?): String = when (mode) {
+        TunnelState.Mode.Global -> getString(DesignR.string.opt_mode_global)
+        TunnelState.Mode.Direct -> getString(DesignR.string.opt_mode_direct)
+        else -> getString(DesignR.string.opt_mode_rule)
+    }
+
+    private fun localizedBool(value: Boolean): String =
+        getString(if (value) DesignR.string.opt_yes else DesignR.string.opt_no)
+
     private fun runDiagnostics() {
         if (runningDiag) return
         runningDiag = true
+
+        val checking = getString(DesignR.string.opt_diag_checking)
+        val titleCore = getString(DesignR.string.opt_diag_core)
+        val titleTun = getString(DesignR.string.opt_diag_tun)
+        val titleDns = getString(DesignR.string.opt_diag_dns)
+        val titleExit = getString(DesignR.string.opt_diag_exit)
+
         items = listOf(
-            DiagnosticItem("Core & Profile", DiagStatus.RUNNING, "Checking...", ""),
-            DiagnosticItem("TUN Interface & Routes", DiagStatus.RUNNING, "Checking...", ""),
-            DiagnosticItem("DNS Resolution & Hijack Check", DiagStatus.RUNNING, "Checking...", ""),
-            DiagnosticItem("Connectivity & Exit IP", DiagStatus.RUNNING, "Checking...", ""),
+            DiagnosticItem(titleCore, DiagStatus.RUNNING, checking, ""),
+            DiagnosticItem(titleTun, DiagStatus.RUNNING, checking, ""),
+            DiagnosticItem(titleDns, DiagStatus.RUNNING, checking, ""),
+            DiagnosticItem(titleExit, DiagStatus.RUNNING, checking, ""),
         )
 
         launch {
@@ -87,73 +109,94 @@ class NetworkDiagnosticsActivity : BaseComposeActivity() {
             val mode = runCatching { withClash { queryTunnelState().mode } }.getOrNull()
             val coreItem = when {
                 activeProfile == null -> DiagnosticItem(
-                    title = "1. Core & Profile / 核心与配置",
+                    title = titleCore,
                     status = DiagStatus.FAIL,
-                    summary = "No active profile selected",
-                    detail = "Import and activate a Clash YAML profile before starting the proxy.",
-                    suggestion = "Open Profiles and import or select a subscription.",
-                    actionLabel = "Open Profiles",
+                    summary = getString(DesignR.string.opt_diag_no_profile_sum),
+                    detail = getString(DesignR.string.opt_diag_no_profile_detail),
+                    suggestion = getString(DesignR.string.opt_diag_no_profile_fix),
+                    actionLabel = getString(DesignR.string.opt_diag_btn_profiles),
                     onAction = { startActivity(ProfilesActivity::class.intent) }
                 )
                 !clashRunning -> DiagnosticItem(
-                    title = "1. Core & Profile / 核心与配置",
+                    title = titleCore,
                     status = DiagStatus.WARN,
-                    summary = "Core stopped (Profile: ${activeProfile.name})",
-                    detail = "Proxy service is currently stopped. Network checks below test direct system network.",
-                    suggestion = "Return to dashboard and tap Start to enable proxy.",
-                    actionLabel = "Back to Dashboard",
+                    summary = getString(DesignR.string.opt_diag_stopped_sum, activeProfile.name),
+                    detail = getString(DesignR.string.opt_diag_stopped_detail),
+                    suggestion = getString(DesignR.string.opt_diag_stopped_fix),
+                    actionLabel = getString(DesignR.string.opt_diag_btn_dashboard),
                     onAction = { finish() }
                 )
                 else -> DiagnosticItem(
-                    title = "1. Core & Profile / 核心与配置",
+                    title = titleCore,
                     status = DiagStatus.PASS,
-                    summary = "Running (${mode?.name ?: "Rule"}) • ${activeProfile.name}",
-                    detail = "VPN Mode: ${uiStore.enableVpn}, Stack: ${srvStore.tunStackMode}, Low-RAM: ${srvStore.tvLowMemoryMode}"
+                    summary = getString(DesignR.string.opt_diag_running_sum, localizedModeName(mode), activeProfile.name),
+                    detail = getString(
+                        DesignR.string.opt_diag_running_detail,
+                        localizedBool(uiStore.enableVpn),
+                        srvStore.tunStackMode,
+                        localizedBool(srvStore.tvLowMemoryMode)
+                    )
                 )
             }
             results.add(coreItem)
-            items = results.toList()
+            items = results + items.drop(results.size)
 
             // 2. TUN Interface & Routes Check
             val tunItem = withContext(Dispatchers.IO) {
                 val cm = getSystemService<ConnectivityManager>()
                 val activeNet = cm?.activeNetwork
-                val caps = activeNet?.let { cm.getNetworkCapabilities(it) }
                 val lp = activeNet?.let { cm.getLinkProperties(it) }
                 val hasVpn = cm?.allNetworks?.any {
                     cm.getNetworkCapabilities(it)?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) == true
                 } == true
                 val dnsServers = lp?.dnsServers?.joinToString(", ") { it.hostAddress ?: "" }.orEmpty()
+                val ipv6Display = if (srvStore.allowIpv6) srvStore.tunIpv6Cidr else getString(DesignR.string.opt_disabled)
 
                 when {
                     clashRunning && uiStore.enableVpn && !hasVpn -> DiagnosticItem(
-                        title = "2. TUN Interface / 虚拟网卡状态",
+                        title = titleTun,
                         status = DiagStatus.FAIL,
-                        summary = "VPN transport not active",
-                        detail = "Clash is running in VPN mode, but Android reports no active VPN interface.",
-                        suggestion = "Check VPN consent permission or switch to Pure Proxy mode on restricted ROMs.",
-                        actionLabel = "Network Settings",
+                        summary = getString(DesignR.string.opt_diag_vpn_missing_sum),
+                        detail = getString(DesignR.string.opt_diag_vpn_missing_detail),
+                        suggestion = getString(DesignR.string.opt_diag_vpn_missing_fix),
+                        actionLabel = getString(DesignR.string.opt_diag_btn_network),
                         onAction = { startActivity(NetworkSettingsActivity::class.intent) }
                     )
                     !srvStore.dnsHijacking && uiStore.enableVpn -> DiagnosticItem(
-                        title = "2. TUN Interface / 虚拟网卡状态",
+                        title = titleTun,
                         status = DiagStatus.WARN,
-                        summary = "DNS Hijacking is OFF",
-                        detail = "CIDR4=${srvStore.tunIpv4Cidr}, MTU=${srvStore.tunMtu}, IPv6=${srvStore.allowIpv6}\nSystem DNS: $dnsServers",
-                        suggestion = "Enable DNS Hijacking in Network Settings so apps using hardcoded DNS still resolve through Clash.",
-                        actionLabel = "Network Settings",
+                        summary = getString(DesignR.string.opt_diag_dns_hijack_off_sum),
+                        detail = getString(
+                            DesignR.string.opt_diag_dns_hijack_off_detail,
+                            srvStore.tunIpv4Cidr,
+                            srvStore.tunMtu,
+                            ipv6Display,
+                            dnsServers.ifBlank { getString(DesignR.string.opt_auto) }
+                        ),
+                        suggestion = getString(DesignR.string.opt_diag_dns_hijack_off_fix),
+                        actionLabel = getString(DesignR.string.opt_diag_btn_network),
                         onAction = { startActivity(NetworkSettingsActivity::class.intent) }
                     )
                     else -> DiagnosticItem(
-                        title = "2. TUN Interface / 虚拟网卡状态",
+                        title = titleTun,
                         status = DiagStatus.PASS,
-                        summary = if (hasVpn) "TUN Active (MTU ${srvStore.tunMtu})" else "Direct / Pure Proxy Network",
-                        detail = "CIDR4: ${srvStore.tunIpv4Cidr} | IPv6: ${if (srvStore.allowIpv6) srvStore.tunIpv6Cidr else "Disabled"}\nDNS Hijack: ${srvStore.dnsHijacking} | Active DNS: ${dnsServers.ifBlank { "Auto" }}"
+                        summary = if (hasVpn) {
+                            getString(DesignR.string.opt_diag_tun_ok_sum, srvStore.tunMtu)
+                        } else {
+                            getString(DesignR.string.opt_diag_tun_direct_sum)
+                        },
+                        detail = getString(
+                            DesignR.string.opt_diag_tun_detail,
+                            srvStore.tunIpv4Cidr,
+                            ipv6Display,
+                            localizedBool(srvStore.dnsHijacking),
+                            dnsServers.ifBlank { getString(DesignR.string.opt_auto) }
+                        )
                     )
                 }
             }
             results.add(tunItem)
-            items = results.toList()
+            items = results + items.drop(results.size)
 
             // 3. DNS Resolution & Hijack Check
             val dnsItem = withContext(Dispatchers.IO) {
@@ -162,13 +205,14 @@ class NetworkDiagnosticsActivity : BaseComposeActivity() {
                 val resolvedLines = mutableListOf<String>()
                 var bogusCount = 0
                 var fakeIpCount = 0
+                val failedTag = getString(DesignR.string.opt_diag_dns_failed_tag)
 
                 for (domain in testDomains) {
                     val addrs = runCatching { InetAddress.getAllByName(domain).mapNotNull { it.hostAddress } }
                         .getOrNull()
                     if (addrs.isNullOrEmpty()) {
                         bogusCount++
-                        resolvedLines.add("$domain → FAILED")
+                        resolvedLines.add("$domain → $failedTag")
                     } else {
                         val first = addrs.first()
                         if (first == "0.0.0.0" || first == "127.0.0.1" || first == "::1") {
@@ -184,24 +228,28 @@ class NetworkDiagnosticsActivity : BaseComposeActivity() {
 
                 when {
                     bogusCount > 0 -> DiagnosticItem(
-                        title = "3. DNS & Hijack Check / DNS 劫持检测",
+                        title = titleDns,
                         status = DiagStatus.FAIL,
-                        summary = "$bogusCount domain(s) failed or returned polluted/loopback IP (${elapsed}ms)",
+                        summary = getString(DesignR.string.opt_diag_dns_fail_sum, bogusCount, elapsed),
                         detail = resolvedLines.joinToString("\n"),
-                        suggestion = "Local ISP/router DNS may be hijacked. Enable DNS Hijacking + Fake-IP or apply China DoH DNS template in Extended Override.",
-                        actionLabel = "Extended Override",
+                        suggestion = getString(DesignR.string.opt_diag_dns_fail_fix),
+                        actionLabel = getString(DesignR.string.opt_diag_btn_override),
                         onAction = { startActivity(ExtendedOverrideActivity::class.intent) }
                     )
                     else -> DiagnosticItem(
-                        title = "3. DNS & Hijack Check / DNS 劫持检测",
+                        title = titleDns,
                         status = DiagStatus.PASS,
-                        summary = if (fakeIpCount > 0) "Healthy (Fake-IP active, ${elapsed}ms)" else "Healthy (${elapsed}ms)",
+                        summary = if (fakeIpCount > 0) {
+                            getString(DesignR.string.opt_diag_dns_fakeip_sum, elapsed)
+                        } else {
+                            getString(DesignR.string.opt_diag_dns_ok_sum, elapsed)
+                        },
                         detail = resolvedLines.joinToString("\n")
                     )
                 }
             }
             results.add(dnsItem)
-            items = results.toList()
+            items = results + items.drop(results.size)
 
             // 4. Connectivity & Exit IP / Geo Lookup
             val exitItem = withContext(Dispatchers.IO) {
@@ -219,28 +267,28 @@ class NetworkDiagnosticsActivity : BaseComposeActivity() {
 
                 when {
                     http204 !in 200..299 && ipInfo == null -> DiagnosticItem(
-                        title = "4. Connectivity & Exit IP / 连通性与出口归属",
+                        title = titleExit,
                         status = DiagStatus.FAIL,
-                        summary = "Outbound HTTPS probe failed (HTTP $http204)",
-                        detail = "Unable to reach gstatic.com or IP lookup endpoints within 5s.",
-                        suggestion = "Check active proxy node delay (URL Test) or inspect live Connections to see which rule matched.",
-                        actionLabel = "Open Proxies",
+                        summary = getString(DesignR.string.opt_diag_exit_fail_sum, http204),
+                        detail = getString(DesignR.string.opt_diag_exit_fail_detail),
+                        suggestion = getString(DesignR.string.opt_diag_exit_fail_fix),
+                        actionLabel = getString(DesignR.string.opt_diag_btn_proxies),
                         onAction = { startActivity(ProxyActivity::class.intent) }
                     )
                     http204 !in 200..299 -> DiagnosticItem(
-                        title = "4. Connectivity & Exit IP / 连通性与出口归属",
+                        title = titleExit,
                         status = DiagStatus.WARN,
-                        summary = "Exit IP reachable, but Google 204 probe failed (HTTP $http204)",
-                        detail = ipInfo ?: "No IP info",
-                        suggestion = "Current route may be Direct or node cannot reach Google. Switch proxy node or check rules.",
-                        actionLabel = "Open Connections",
+                        summary = getString(DesignR.string.opt_diag_exit_warn_sum, http204),
+                        detail = ipInfo ?: "",
+                        suggestion = getString(DesignR.string.opt_diag_exit_warn_fix),
+                        actionLabel = getString(DesignR.string.opt_diag_btn_connections),
                         onAction = { startActivity(ConnectionsActivity::class.intent) }
                     )
                     else -> DiagnosticItem(
-                        title = "4. Connectivity & Exit IP / 连通性与出口归属",
+                        title = titleExit,
                         status = DiagStatus.PASS,
-                        summary = "Connected (204 OK in ${latency}ms)",
-                        detail = ipInfo ?: "Outbound HTTPS reachable"
+                        summary = getString(DesignR.string.opt_diag_exit_ok_sum, latency),
+                        detail = ipInfo ?: getString(DesignR.string.opt_diag_exit_ok_fallback)
                     )
                 }
             }
@@ -251,7 +299,6 @@ class NetworkDiagnosticsActivity : BaseComposeActivity() {
     }
 
     private fun fetchExitIpInfo(): String? {
-        // Primary: ipwho.is JSON
         runCatching {
             val conn = URL("https://ipwho.is/").openConnection() as HttpURLConnection
             conn.connectTimeout = 5000
@@ -269,12 +316,15 @@ class NetworkDiagnosticsActivity : BaseComposeActivity() {
                         ?: obj.optJSONObject("connection")?.optString("org")
                         ?: ""
                     if (ip.isNotBlank()) {
-                        return "Exit IP: $ip\nRegion: $country ${city.takeIf { it.isNotBlank() }?.let { "($it)" } ?: ""}\nISP/ASN: $org"
+                        val region = buildString {
+                            append(country)
+                            if (city.isNotBlank()) append(" ($city)")
+                        }
+                        return getString(DesignR.string.opt_diag_exit_ip_fmt, ip, region, org.ifBlank { "—" })
                     }
                 }
             }
         }
-        // Fallback: Cloudflare trace
         return runCatching {
             val conn = URL("https://www.cloudflare.com/cdn-cgi/trace").openConnection() as HttpURLConnection
             conn.connectTimeout = 5000
@@ -288,7 +338,7 @@ class NetworkDiagnosticsActivity : BaseComposeActivity() {
             val ip = map["ip"] ?: return null
             val loc = map["loc"] ?: "?"
             val colo = map["colo"] ?: "?"
-            "Exit IP: $ip\nRegion: $loc (Cloudflare Edge: $colo)"
+            getString(DesignR.string.opt_diag_exit_cf_fmt, ip, loc, colo)
         }.getOrNull()
     }
 }
@@ -301,21 +351,40 @@ private fun DiagnosticsScreen(
     onBack: () -> Unit,
     onRunAgain: () -> Unit,
 ) {
+    val extColors = LocalCmfaColors.current
+
     Scaffold(
+        containerColor = MaterialTheme.colorScheme.background,
         topBar = {
             TopAppBar(
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = MaterialTheme.colorScheme.background
+                ),
                 navigationIcon = {
                     IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back")
+                        Icon(
+                            Icons.AutoMirrored.Rounded.ArrowBack,
+                            contentDescription = stringResource(DesignR.string.opt_back)
+                        )
                     }
                 },
-                title = { Text("Diagnostics / 一键网络诊断", fontWeight = FontWeight.Bold) },
+                title = {
+                    Text(
+                        text = stringResource(DesignR.string.opt_diagnostics),
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                },
                 actions = {
                     IconButton(onClick = onRunAgain, enabled = !running) {
                         if (running) {
                             CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
                         } else {
-                            Icon(Icons.Rounded.Refresh, contentDescription = "Re-run")
+                            Icon(
+                                Icons.Rounded.Refresh,
+                                contentDescription = stringResource(DesignR.string.opt_diag_rerun)
+                            )
                         }
                     }
                 }
@@ -333,65 +402,120 @@ private fun DiagnosticsScreen(
             modifier = Modifier.fillMaxSize()
         ) {
             items(items) { item ->
-                val (icon, tint) = when (item.status) {
-                    DiagStatus.PASS -> Icons.Rounded.CheckCircle to Color(0xFF2E7D32)
-                    DiagStatus.WARN -> Icons.Rounded.Warning to Color(0xFFEF6C00)
-                    DiagStatus.FAIL -> Icons.Rounded.Error to MaterialTheme.colorScheme.error
-                    DiagStatus.RUNNING -> Icons.Rounded.HourglassTop to MaterialTheme.colorScheme.primary
+                val (icon, tint, badgeText) = when (item.status) {
+                    DiagStatus.PASS -> Triple(
+                        Icons.Rounded.CheckCircle,
+                        extColors.success,
+                        stringResource(DesignR.string.opt_diag_pass)
+                    )
+                    DiagStatus.WARN -> Triple(
+                        Icons.Rounded.Warning,
+                        extColors.warning,
+                        stringResource(DesignR.string.opt_diag_warn)
+                    )
+                    DiagStatus.FAIL -> Triple(
+                        Icons.Rounded.Error,
+                        MaterialTheme.colorScheme.error,
+                        stringResource(DesignR.string.opt_diag_fail)
+                    )
+                    DiagStatus.RUNNING -> Triple(
+                        Icons.Rounded.HourglassTop,
+                        MaterialTheme.colorScheme.primary,
+                        stringResource(DesignR.string.opt_diag_checking)
+                    )
                 }
 
                 Card(
                     shape = RoundedCornerShape(18.dp),
-                    colors = CardDefaults.cardColors(
-                        containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)
-                    ),
+                    colors = CardDefaults.cardColors(containerColor = extColors.cardSurface),
+                    border = cmfaCardBorder(),
+                    elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
                     modifier = Modifier
                         .fillMaxWidth()
                         .tvFocusHighlight(18)
                 ) {
                     Column(
                         modifier = Modifier.padding(16.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            modifier = Modifier.fillMaxWidth()
                         ) {
                             if (item.status == DiagStatus.RUNNING) {
                                 CircularProgressIndicator(modifier = Modifier.size(22.dp), strokeWidth = 2.dp)
                             } else {
-                                Icon(icon, contentDescription = null, tint = tint)
+                                Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(22.dp))
                             }
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(item.title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                                Text(item.summary, style = MaterialTheme.typography.bodyMedium, color = tint, fontWeight = FontWeight.Medium)
-                            }
-                        }
-                        if (item.detail.isNotBlank()) {
                             Text(
-                                text = item.detail,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                text = item.title,
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f)
                             )
+                            Surface(
+                                shape = RoundedCornerShape(8.dp),
+                                color = tint.copy(alpha = 0.14f)
+                            ) {
+                                Text(
+                                    text = badgeText,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = tint,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                                )
+                            }
                         }
+
+                        Text(
+                            text = item.summary,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = tint,
+                            fontWeight = FontWeight.Medium
+                        )
+
+                        if (item.detail.isNotBlank()) {
+                            Surface(
+                                shape = RoundedCornerShape(12.dp),
+                                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Text(
+                                    text = item.detail,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    fontFamily = FontFamily.Monospace,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.padding(10.dp)
+                                )
+                            }
+                        }
+
                         if (!item.suggestion.isNullOrBlank()) {
                             Surface(
                                 shape = RoundedCornerShape(12.dp),
-                                color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.7f),
+                                color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.65f),
                                 modifier = Modifier.fillMaxWidth()
                             ) {
                                 Column(
                                     modifier = Modifier.padding(12.dp),
-                                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                                    verticalArrangement = Arrangement.spacedBy(8.dp)
                                 ) {
                                     Text(
-                                        text = "Fix Suggestion / 修复建议: ${item.suggestion}",
+                                        text = stringResource(DesignR.string.opt_diag_suggestion, item.suggestion),
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSecondaryContainer
                                     )
                                     if (item.actionLabel != null && item.onAction != null) {
-                                        FilledTonalButton(onClick = item.onAction) {
-                                            Text(item.actionLabel)
+                                        FilledTonalButton(
+                                            onClick = item.onAction,
+                                            shape = RoundedCornerShape(10.dp)
+                                        ) {
+                                            Text(item.actionLabel, maxLines = 1, softWrap = false)
                                         }
                                     }
                                 }

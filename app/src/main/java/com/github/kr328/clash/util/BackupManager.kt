@@ -5,6 +5,7 @@ import com.github.kr328.clash.core.Clash
 import com.github.kr328.clash.core.model.ConfigurationOverride
 import com.github.kr328.clash.core.model.ExtendedOverride
 import com.github.kr328.clash.core.model.ProxySort
+import com.github.kr328.clash.design.R as DesignR
 import com.github.kr328.clash.design.model.DarkMode
 import com.github.kr328.clash.design.store.UiStore
 import com.github.kr328.clash.remote.FilesClient
@@ -252,7 +253,7 @@ object BackupManager {
             }
         }
 
-        return "Restored settings, overrides & $restoredProfiles/${manifest.profiles.size} profile(s)"
+        return context.getString(DesignR.string.opt_backup_restored, restoredProfiles, manifest.profiles.size)
     }
 
     private fun writeZipText(zos: ZipOutputStream, name: String, content: String) {

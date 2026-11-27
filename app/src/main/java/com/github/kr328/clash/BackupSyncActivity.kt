@@ -16,11 +16,16 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.github.kr328.clash.design.R as DesignR
 import com.github.kr328.clash.ui.BaseComposeActivity
 import com.github.kr328.clash.ui.theme.CmfaTheme
+import com.github.kr328.clash.ui.theme.LocalCmfaColors
+import com.github.kr328.clash.ui.theme.cmfaCardBorder
 import com.github.kr328.clash.util.BackupManager
 import com.github.kr328.clash.util.WebDavClient
 import com.github.kr328.clash.util.WebDavConfig
@@ -50,9 +55,9 @@ class BackupSyncActivity : BaseComposeActivity() {
                     val count = contentResolver.openOutputStream(uri)?.use { out ->
                         BackupManager.exportBackup(this@BackupSyncActivity, out)
                     } ?: throw IllegalStateException("Cannot write output file")
-                    statusMessage = "Exported backup with $count profile(s)!"
+                    statusMessage = getString(DesignR.string.opt_backup_exported, count)
                 }.onFailure {
-                    statusMessage = "Export failed: ${it.message}"
+                    statusMessage = getString(DesignR.string.opt_backup_export_failed, it.message ?: "")
                 }
                 busy = false
             }
@@ -71,7 +76,7 @@ class BackupSyncActivity : BaseComposeActivity() {
                     } ?: throw IllegalStateException("Cannot read backup file")
                     statusMessage = msg
                 }.onFailure {
-                    statusMessage = "Restore failed: ${it.message}"
+                    statusMessage = getString(DesignR.string.opt_backup_restore_failed, it.message ?: "")
                 }
                 busy = false
             }
@@ -115,8 +120,8 @@ class BackupSyncActivity : BaseComposeActivity() {
                             val cfg = currentConfig()
                             val res = WebDavClient.testConnection(cfg)
                             statusMessage = res.fold(
-                                onSuccess = { "WebDAV OK: $it" },
-                                onFailure = { "WebDAV Error: ${it.message}" }
+                                onSuccess = { code -> getString(DesignR.string.opt_webdav_ok, code) },
+                                onFailure = { err -> getString(DesignR.string.opt_webdav_err, err.message ?: "") }
                             )
                             if (res.isSuccess) {
                                 remoteFiles = WebDavClient.listZipBackups(cfg).getOrDefault(emptyList())
@@ -132,13 +137,18 @@ class BackupSyncActivity : BaseComposeActivity() {
                             runCatching {
                                 val buf = ByteArrayOutputStream()
                                 BackupManager.exportBackup(this@BackupSyncActivity, buf)
+                                val bytes = buf.toByteArray()
                                 val stamp = SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US).format(Date())
                                 val name = "cmfa-backup-$stamp.zip"
-                                val res = WebDavClient.upload(cfg, name, buf.toByteArray()).getOrThrow()
-                                statusMessage = res
+                                WebDavClient.upload(cfg, name, bytes).getOrThrow()
+                                statusMessage = getString(
+                                    DesignR.string.opt_webdav_uploaded,
+                                    name,
+                                    (bytes.size / 1024).coerceAtLeast(1)
+                                )
                                 remoteFiles = WebDavClient.listZipBackups(cfg).getOrDefault(remoteFiles)
                             }.onFailure {
-                                statusMessage = "Upload failed: ${it.message}"
+                                statusMessage = getString(DesignR.string.opt_webdav_upload_failed, it.message ?: "")
                             }
                             busy = false
                         }
@@ -150,9 +160,9 @@ class BackupSyncActivity : BaseComposeActivity() {
                             val res = WebDavClient.listZipBackups(currentConfig())
                             res.onSuccess {
                                 remoteFiles = it
-                                statusMessage = "Found ${it.size} remote backup(s)"
+                                statusMessage = getString(DesignR.string.opt_webdav_found, it.size)
                             }.onFailure {
-                                statusMessage = "List failed: ${it.message}"
+                                statusMessage = getString(DesignR.string.opt_webdav_list_failed, it.message ?: "")
                             }
                             busy = false
                         }
@@ -164,10 +174,10 @@ class BackupSyncActivity : BaseComposeActivity() {
                             runCatching {
                                 val bytes = WebDavClient.download(currentConfig(), fileName).getOrThrow()
                                 val msg = BackupManager.restoreBackup(this@BackupSyncActivity, ByteArrayInputStream(bytes))
-                                statusMessage = "$fileName: $msg"
+                                statusMessage = "$fileName · $msg"
                                 Toast.makeText(this@BackupSyncActivity, msg, Toast.LENGTH_LONG).show()
                             }.onFailure {
-                                statusMessage = "Remote restore failed: ${it.message}"
+                                statusMessage = getString(DesignR.string.opt_webdav_remote_restore_failed, it.message ?: "")
                             }
                             busy = false
                         }
@@ -214,15 +224,31 @@ private fun BackupSyncScreen(
     onListWebDav: () -> Unit,
     onRestoreRemote: (String) -> Unit,
 ) {
+    val extColors = LocalCmfaColors.current
+
     Scaffold(
+        containerColor = MaterialTheme.colorScheme.background,
         topBar = {
             TopAppBar(
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = MaterialTheme.colorScheme.background
+                ),
                 navigationIcon = {
                     IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back")
+                        Icon(
+                            Icons.AutoMirrored.Rounded.ArrowBack,
+                            contentDescription = stringResource(DesignR.string.opt_back)
+                        )
                     }
                 },
-                title = { Text("Backup & WebDAV / 备份同步", fontWeight = FontWeight.Bold) }
+                title = {
+                    Text(
+                        text = stringResource(DesignR.string.opt_backup_sync),
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
             )
         }
     ) { padding ->
@@ -231,16 +257,21 @@ private fun BackupSyncScreen(
                 .fillMaxSize()
                 .padding(padding)
                 .verticalScroll(rememberScrollState())
-                .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp)
+                .padding(horizontal = 16.dp, vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             statusMessage?.let { msg ->
                 Surface(
-                    shape = RoundedCornerShape(12.dp),
+                    shape = RoundedCornerShape(14.dp),
                     color = MaterialTheme.colorScheme.secondaryContainer,
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Text(msg, modifier = Modifier.padding(12.dp), style = MaterialTheme.typography.bodyMedium)
+                    Text(
+                        text = msg,
+                        modifier = Modifier.padding(12.dp),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSecondaryContainer
+                    )
                 }
             }
 
@@ -248,118 +279,189 @@ private fun BackupSyncScreen(
                 LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
             }
 
+            // Local ZIP Backup card
             Card(
                 shape = RoundedCornerShape(18.dp),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f))
+                colors = CardDefaults.cardColors(containerColor = extColors.cardSurface),
+                border = cmfaCardBorder(),
+                elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
             ) {
                 Column(
                     modifier = Modifier.padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    Text("Local Bundle Backup / 本地一键打包", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
                     Text(
-                        text = "Includes profiles, YAML configs, persistent & extended overrides, per-app proxy lists, favorites, and preferences.",
+                        text = stringResource(DesignR.string.opt_backup_local_title),
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    Text(
+                        text = stringResource(DesignR.string.opt_backup_local_desc),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
-                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
                         Button(
                             onClick = onExportLocal,
                             enabled = !busy,
+                            shape = RoundedCornerShape(12.dp),
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 12.dp),
                             modifier = Modifier.weight(1f)
                         ) {
-                            Icon(Icons.Rounded.UploadFile, contentDescription = null)
+                            Icon(Icons.Rounded.UploadFile, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(6.dp))
-                            Text("Export ZIP")
+                            Text(
+                                text = stringResource(DesignR.string.opt_backup_export),
+                                maxLines = 1,
+                                softWrap = false
+                            )
                         }
                         FilledTonalButton(
                             onClick = onImportLocal,
                             enabled = !busy,
+                            shape = RoundedCornerShape(12.dp),
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 12.dp),
                             modifier = Modifier.weight(1f)
                         ) {
-                            Icon(Icons.Rounded.Download, contentDescription = null)
+                            Icon(Icons.Rounded.Download, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(6.dp))
-                            Text("Restore ZIP")
+                            Text(
+                                text = stringResource(DesignR.string.opt_backup_restore),
+                                maxLines = 1,
+                                softWrap = false
+                            )
                         }
                     }
                 }
             }
 
+            // WebDAV Cloud Sync card
             Card(
                 shape = RoundedCornerShape(18.dp),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f))
+                colors = CardDefaults.cardColors(containerColor = extColors.cardSurface),
+                border = cmfaCardBorder(),
+                elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
             ) {
                 Column(
                     modifier = Modifier.padding(16.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    Text("WebDAV Cloud Sync / WebDAV 多端同步", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                    Text(
+                        text = stringResource(DesignR.string.opt_webdav_title),
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold
+                    )
                     OutlinedTextField(
                         value = webDavUrl,
                         onValueChange = onUrlChange,
-                        label = { Text("Server URL (e.g. https://dav.jianguoyun.com/dav)") },
+                        label = { Text(stringResource(DesignR.string.opt_webdav_url)) },
+                        placeholder = { Text(stringResource(DesignR.string.opt_webdav_url_hint)) },
                         singleLine = true,
+                        shape = RoundedCornerShape(12.dp),
                         modifier = Modifier.fillMaxWidth()
                     )
                     OutlinedTextField(
                         value = webDavUser,
                         onValueChange = onUserChange,
-                        label = { Text("Username") },
+                        label = { Text(stringResource(DesignR.string.opt_webdav_user)) },
                         singleLine = true,
+                        shape = RoundedCornerShape(12.dp),
                         modifier = Modifier.fillMaxWidth()
                     )
                     OutlinedTextField(
                         value = webDavPass,
                         onValueChange = onPassChange,
-                        label = { Text("Password / App Token") },
+                        label = { Text(stringResource(DesignR.string.opt_webdav_pass)) },
                         visualTransformation = PasswordVisualTransformation(),
                         singleLine = true,
+                        shape = RoundedCornerShape(12.dp),
                         modifier = Modifier.fillMaxWidth()
                     )
                     OutlinedTextField(
                         value = webDavDir,
                         onValueChange = onDirChange,
-                        label = { Text("Remote Folder") },
+                        label = { Text(stringResource(DesignR.string.opt_webdav_dir)) },
                         singleLine = true,
+                        shape = RoundedCornerShape(12.dp),
                         modifier = Modifier.fillMaxWidth()
                     )
 
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 4.dp)
+                    ) {
                         OutlinedButton(
                             onClick = onTestWebDav,
                             enabled = !busy && webDavUrl.isNotBlank(),
+                            shape = RoundedCornerShape(12.dp),
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 11.dp),
                             modifier = Modifier.weight(1f)
                         ) {
-                            Text("Test")
+                            Text(
+                                text = stringResource(DesignR.string.opt_webdav_test),
+                                maxLines = 1,
+                                softWrap = false
+                            )
                         }
                         Button(
                             onClick = onUploadWebDav,
                             enabled = !busy && webDavUrl.isNotBlank(),
+                            shape = RoundedCornerShape(12.dp),
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 11.dp),
                             modifier = Modifier.weight(1f)
                         ) {
-                            Text("Upload")
+                            Text(
+                                text = stringResource(DesignR.string.opt_webdav_upload),
+                                maxLines = 1,
+                                softWrap = false
+                            )
                         }
                         FilledTonalButton(
                             onClick = onListWebDav,
                             enabled = !busy && webDavUrl.isNotBlank(),
+                            shape = RoundedCornerShape(12.dp),
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 11.dp),
                             modifier = Modifier.weight(1f)
                         ) {
-                            Text("List")
+                            Text(
+                                text = stringResource(DesignR.string.opt_webdav_list),
+                                maxLines = 1,
+                                softWrap = false
+                            )
                         }
                     }
 
                     if (remoteFiles.isNotEmpty()) {
-                        HorizontalDivider()
-                        Text("Remote Backups / 云端备份列表", style = MaterialTheme.typography.labelLarge)
+                        HorizontalDivider(color = extColors.cardBorder, modifier = Modifier.padding(vertical = 4.dp))
+                        Text(
+                            text = stringResource(DesignR.string.opt_webdav_remote_list),
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Medium
+                        )
                         remoteFiles.forEach { file ->
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.SpaceBetween,
                                 modifier = Modifier.fillMaxWidth()
                             ) {
-                                Text(file, style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
+                                Text(
+                                    text = file,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f)
+                                )
                                 TextButton(onClick = { onRestoreRemote(file) }, enabled = !busy) {
-                                    Text("Restore")
+                                    Text(
+                                        text = stringResource(DesignR.string.opt_webdav_restore_btn),
+                                        maxLines = 1,
+                                        softWrap = false
+                                    )
                                 }
                             }
                         }

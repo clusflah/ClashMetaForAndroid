@@ -15,6 +15,7 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.FactCheck
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -22,6 +23,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextRange
@@ -33,10 +35,13 @@ import androidx.compose.ui.text.input.OffsetMapping
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.input.TransformedText
 import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.github.kr328.clash.design.R as DesignR
 import com.github.kr328.clash.ui.BaseComposeActivity
 import com.github.kr328.clash.ui.theme.CmfaTheme
+import com.github.kr328.clash.ui.theme.LocalCmfaColors
 import com.github.kr328.clash.util.withClash
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -45,7 +50,7 @@ import kotlinx.coroutines.withContext
 class YamlEditorActivity : BaseComposeActivity() {
 
     private var documentUri: Uri? = null
-    private var fileTitle by mutableStateOf("YAML Editor")
+    private var fileTitle by mutableStateOf("config.yaml")
     private var readOnly by mutableStateOf(false)
     private var editorValue by mutableStateOf(TextFieldValue(""))
     private var validationError by mutableStateOf<String?>(null)
@@ -112,7 +117,11 @@ class YamlEditorActivity : BaseComposeActivity() {
                 editorValue = TextFieldValue(text)
                 indentWarnings = checkIndentation(text)
             } catch (e: Exception) {
-                Toast.makeText(this@YamlEditorActivity, "Load failed: ${e.message}", Toast.LENGTH_LONG).show()
+                Toast.makeText(
+                    this@YamlEditorActivity,
+                    getString(DesignR.string.opt_yaml_load_failed, e.message ?: ""),
+                    Toast.LENGTH_LONG
+                ).show()
             } finally {
                 loading = false
             }
@@ -129,7 +138,7 @@ class YamlEditorActivity : BaseComposeActivity() {
             if (err.isBlank()) {
                 validationError = null
                 errorLineNumber = null
-                Toast.makeText(this@YamlEditorActivity, "YAML is valid / 校验通过", Toast.LENGTH_SHORT).show()
+                Toast.makeText(this@YamlEditorActivity, DesignR.string.opt_yaml_valid, Toast.LENGTH_SHORT).show()
             } else {
                 validationError = err
                 errorLineNumber = Regex("line\\s+(\\d+)", RegexOption.IGNORE_CASE)
@@ -141,7 +150,7 @@ class YamlEditorActivity : BaseComposeActivity() {
     private fun saveDocument() {
         val uri = documentUri ?: return
         if (readOnly) {
-            Toast.makeText(this, "File is read-only", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, DesignR.string.opt_yaml_readonly_toast, Toast.LENGTH_SHORT).show()
             return
         }
         launch {
@@ -151,7 +160,7 @@ class YamlEditorActivity : BaseComposeActivity() {
                 validationError = err
                 errorLineNumber = Regex("line\\s+(\\d+)", RegexOption.IGNORE_CASE)
                     .find(err)?.groupValues?.getOrNull(1)?.toIntOrNull()
-                Toast.makeText(this@YamlEditorActivity, "Fix YAML error before saving", Toast.LENGTH_LONG).show()
+                Toast.makeText(this@YamlEditorActivity, DesignR.string.opt_yaml_fix_before_save, Toast.LENGTH_LONG).show()
                 return@launch
             }
             try {
@@ -160,10 +169,14 @@ class YamlEditorActivity : BaseComposeActivity() {
                         it.write(content)
                     } ?: throw IllegalStateException("Cannot open output stream")
                 }
-                Toast.makeText(this@YamlEditorActivity, "Saved / 已保存", Toast.LENGTH_SHORT).show()
+                Toast.makeText(this@YamlEditorActivity, DesignR.string.opt_yaml_saved, Toast.LENGTH_SHORT).show()
                 finish()
             } catch (e: Exception) {
-                Toast.makeText(this@YamlEditorActivity, "Save failed: ${e.message}", Toast.LENGTH_LONG).show()
+                Toast.makeText(
+                    this@YamlEditorActivity,
+                    getString(DesignR.string.opt_yaml_save_failed, e.message ?: ""),
+                    Toast.LENGTH_LONG
+                ).show()
             }
         }
     }
@@ -173,13 +186,13 @@ class YamlEditorActivity : BaseComposeActivity() {
         text.lines().forEachIndexed { idx, line ->
             val lineNo = idx + 1
             if (line.startsWith("\t") || line.takeWhile { it == ' ' || it == '\t' }.contains('\t')) {
-                warnings.add("Line $lineNo: Tab character in indentation (YAML requires spaces)")
+                warnings.add(getString(DesignR.string.opt_yaml_warn_tab, lineNo))
             } else {
                 val trimmed = line.trimStart(' ')
                 if (trimmed.isNotEmpty() && !trimmed.startsWith("#")) {
                     val spaces = line.length - trimmed.length
                     if (spaces % 2 != 0 && !trimmed.startsWith("-")) {
-                        warnings.add("Line $lineNo: Odd indentation ($spaces spaces)")
+                        warnings.add(getString(DesignR.string.opt_yaml_warn_odd, lineNo, spaces))
                     }
                 }
             }
@@ -223,7 +236,6 @@ private class YamlHighlightTransformation(
                         addStyle(SpanStyle(color = commentColor), offset, offset + line.length)
                     }
                     else -> {
-                        // Highlight list marker "- "
                         if (trimmed.startsWith("- ")) {
                             addStyle(
                                 SpanStyle(color = dashColor, fontWeight = FontWeight.Bold),
@@ -231,7 +243,6 @@ private class YamlHighlightTransformation(
                                 offset + leading + 1
                             )
                         }
-                        // Highlight inline comments
                         val commentIdx = line.indexOf(" #")
                         val codeEnd = if (commentIdx >= 0) {
                             addStyle(SpanStyle(color = commentColor), offset + commentIdx, offset + line.length)
@@ -288,40 +299,61 @@ private fun YamlEditorScreen(
     onValidate: () -> Unit,
     onSave: () -> Unit,
 ) {
+    val extColors = LocalCmfaColors.current
     val lineCount = remember(value.text) { value.text.count { it == '\n' } + 1 }
     val highlight = YamlHighlightTransformation(
         keyColor = MaterialTheme.colorScheme.primary,
         commentColor = MaterialTheme.colorScheme.outline,
         stringColor = MaterialTheme.colorScheme.tertiary,
-        boolNumColor = Color(0xFFEF6C00),
+        boolNumColor = extColors.warning,
         dashColor = MaterialTheme.colorScheme.secondary,
     )
 
     Scaffold(
+        containerColor = MaterialTheme.colorScheme.background,
         topBar = {
             TopAppBar(
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = MaterialTheme.colorScheme.background
+                ),
                 navigationIcon = {
                     IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back")
+                        Icon(
+                            Icons.AutoMirrored.Rounded.ArrowBack,
+                            contentDescription = stringResource(DesignR.string.opt_back)
+                        )
                     }
                 },
                 title = {
                     Column {
-                        Text(title, fontWeight = FontWeight.Bold)
                         Text(
-                            text = "$lineCount lines" + if (readOnly) " (Read-only)" else "",
+                            text = title,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            text = stringResource(DesignR.string.opt_yaml_lines, lineCount) +
+                                if (readOnly) stringResource(DesignR.string.opt_yaml_readonly_suffix) else "",
                             style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1
                         )
                     }
                 },
                 actions = {
                     IconButton(onClick = onValidate) {
-                        Icon(Icons.Rounded.FactCheck, contentDescription = "Validate YAML")
+                        Icon(
+                            Icons.AutoMirrored.Rounded.FactCheck,
+                            contentDescription = stringResource(DesignR.string.opt_ext_validate)
+                        )
                     }
                     if (!readOnly) {
                         IconButton(onClick = onSave) {
-                            Icon(Icons.Rounded.Save, contentDescription = "Save")
+                            Icon(
+                                Icons.Rounded.Save,
+                                contentDescription = stringResource(DesignR.string.opt_save)
+                            )
                         }
                     }
                 }
@@ -333,7 +365,6 @@ private fun YamlEditorScreen(
                 .fillMaxSize()
                 .padding(padding)
         ) {
-            // Quick YAML helper bar
             if (!readOnly) {
                 Row(
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -343,7 +374,7 @@ private fun YamlEditorScreen(
                         .padding(horizontal = 12.dp, vertical = 6.dp)
                 ) {
                     listOf(
-                        "2 Spaces" to "  ",
+                        stringResource(DesignR.string.opt_yaml_two_spaces) to "  ",
                         "- " to "- ",
                         ": " to ": ",
                         "# " to "# ",
@@ -353,13 +384,14 @@ private fun YamlEditorScreen(
                     ).forEach { (label, snippet) ->
                         AssistChip(
                             onClick = { onInsertSnippet(snippet) },
-                            label = { Text(label, fontFamily = FontFamily.Monospace) }
+                            label = {
+                                Text(label, fontFamily = FontFamily.Monospace, maxLines = 1, softWrap = false)
+                            }
                         )
                     }
                 }
             }
 
-            // Validation error banner
             validationError?.let { err ->
                 Surface(
                     color = MaterialTheme.colorScheme.errorContainer,
@@ -369,7 +401,11 @@ private fun YamlEditorScreen(
                         .padding(horizontal = 12.dp, vertical = 4.dp)
                 ) {
                     Text(
-                        text = (errorLineNumber?.let { "Error at Line $it: " } ?: "YAML Error: ") + err,
+                        text = if (errorLineNumber != null) {
+                            stringResource(DesignR.string.opt_yaml_err_line, errorLineNumber, err)
+                        } else {
+                            stringResource(DesignR.string.opt_yaml_err_generic, err)
+                        },
                         color = MaterialTheme.colorScheme.onErrorContainer,
                         style = MaterialTheme.typography.bodySmall,
                         fontFamily = FontFamily.Monospace,
@@ -378,7 +414,6 @@ private fun YamlEditorScreen(
                 }
             }
 
-            // Live indentation warnings
             if (indentWarnings.isNotEmpty()) {
                 Surface(
                     color = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.7f),
@@ -410,11 +445,10 @@ private fun YamlEditorScreen(
                         .verticalScroll(vScroll)
                         .padding(horizontal = 8.dp, vertical = 6.dp)
                 ) {
-                    // Line numbers gutter
                     Column(
                         horizontalAlignment = Alignment.End,
                         modifier = Modifier
-                            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f))
+                            .background(extColors.cardSurface)
                             .padding(horizontal = 8.dp, vertical = 4.dp)
                     ) {
                         for (i in 1..lineCount) {
