@@ -27,6 +27,7 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -37,9 +38,12 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -58,6 +62,7 @@ import com.github.kr328.clash.core.util.trafficDownload
 import com.github.kr328.clash.core.util.trafficTotal
 import com.github.kr328.clash.core.util.trafficUpload
 import com.github.kr328.clash.design.R as DesignR
+import com.github.kr328.clash.design.util.TvCompat
 import com.github.kr328.clash.service.store.ServiceStore
 import com.github.kr328.clash.ui.BaseComposeActivity
 import com.github.kr328.clash.ui.theme.CmfaTheme
@@ -67,6 +72,7 @@ import com.github.kr328.clash.ui.theme.bouncyClickable
 import com.github.kr328.clash.ui.theme.cmfaCardBorder
 import com.github.kr328.clash.ui.theme.pressScale
 import com.github.kr328.clash.ui.theme.tvFocusHighlight
+import com.github.kr328.clash.ui.theme.tvTopBarDownTarget
 import com.github.kr328.clash.util.*
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -654,10 +660,36 @@ private fun MainDashboardScreen(
         )
     }
 
+    val gridState = rememberLazyGridState()
+    val scope = rememberCoroutineScope()
+    val heroActionFocusRequester = remember { FocusRequester() }
+    val context = LocalContext.current
+
+    LaunchedEffect(Unit) {
+        if (TvCompat.isTelevision(context)) {
+            runCatching { heroActionFocusRequester.requestFocus() }
+        }
+    }
+
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
         topBar = {
             TopAppBar(
+                modifier = Modifier.tvTopBarDownTarget(
+                    target = heroActionFocusRequester,
+                    onMoveDown = {
+                        if (gridState.firstVisibleItemIndex > 0 || gridState.firstVisibleItemScrollOffset > 0) {
+                            scope.launch {
+                                gridState.scrollToItem(0)
+                                delay(32)
+                                runCatching { heroActionFocusRequester.requestFocus() }
+                            }
+                            true
+                        } else {
+                            runCatching { heroActionFocusRequester.requestFocus(); true }.getOrDefault(false)
+                        }
+                    }
+                ),
                 colors = TopAppBarDefaults.topAppBarColors(
                     containerColor = MaterialTheme.colorScheme.background
                 ),
@@ -682,13 +714,19 @@ private fun MainDashboardScreen(
                     }
                 },
                 actions = {
-                    IconButton(onClick = onOpenRemoteControl) {
+                    IconButton(
+                        onClick = onOpenRemoteControl,
+                        modifier = Modifier.tvFocusHighlight(24)
+                    ) {
                         Icon(
                             Icons.Rounded.QrCodeScanner,
                             contentDescription = stringResource(DesignR.string.opt_tile_remote)
                         )
                     }
-                    IconButton(onClick = onOpenAbout) {
+                    IconButton(
+                        onClick = onOpenAbout,
+                        modifier = Modifier.tvFocusHighlight(24)
+                    ) {
                         Icon(
                             Icons.Rounded.Info,
                             contentDescription = stringResource(DesignR.string.about)
@@ -699,20 +737,24 @@ private fun MainDashboardScreen(
         }
     ) { padding ->
         LazyVerticalGrid(
+            state = gridState,
             columns = GridCells.Fixed(columns),
             contentPadding = PaddingValues(
                 start = 16.dp,
                 end = 16.dp,
-                top = padding.calculateTopPadding() + 6.dp,
-                bottom = padding.calculateBottomPadding() + 24.dp
+                top = 6.dp,
+                bottom = 24.dp
             ),
             verticalArrangement = Arrangement.spacedBy(12.dp),
             horizontalArrangement = Arrangement.spacedBy(12.dp),
-            modifier = Modifier.fillMaxSize()
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(padding)
         ) {
             item(span = { GridItemSpan(columns) }) {
                 HeroStatusCard(
                     state = state,
+                    actionFocusRequester = heroActionFocusRequester,
                     onToggleClash = onToggleClash,
                     onSwitchMode = onSwitchMode
                 )
@@ -778,6 +820,7 @@ private fun MainDashboardScreen(
 @Composable
 private fun HeroStatusCard(
     state: DashboardState,
+    actionFocusRequester: FocusRequester,
     onToggleClash: () -> Unit,
     onSwitchMode: (TunnelState.Mode) -> Unit,
 ) {
@@ -817,7 +860,6 @@ private fun HeroStatusCard(
         modifier = Modifier
             .fillMaxWidth()
             .animateContentSize(spring(stiffness = Spring.StiffnessMediumLow))
-            .tvFocusHighlight(24)
     ) {
         Column(
             modifier = Modifier.padding(18.dp),
@@ -903,6 +945,7 @@ private fun HeroStatusCard(
                             contentColor = MaterialTheme.colorScheme.error
                         ),
                         modifier = Modifier
+                            .focusRequester(actionFocusRequester)
                             .pressScale(toggleInteraction, 0.94f)
                             .tvFocusHighlight(14)
                     ) {
@@ -926,6 +969,7 @@ private fun HeroStatusCard(
                         shape = RoundedCornerShape(14.dp),
                         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
                         modifier = Modifier
+                            .focusRequester(actionFocusRequester)
                             .pressScale(toggleInteraction, 0.94f)
                             .tvFocusHighlight(14)
                     ) {

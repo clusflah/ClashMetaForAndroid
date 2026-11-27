@@ -27,6 +27,8 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -40,7 +42,9 @@ import com.github.kr328.clash.ui.theme.LocalCmfaColors
 import com.github.kr328.clash.ui.theme.bouncyClickable
 import com.github.kr328.clash.ui.theme.cmfaCardBorder
 import com.github.kr328.clash.ui.theme.pressScale
+import com.github.kr328.clash.ui.theme.tvDpadEscapeField
 import com.github.kr328.clash.ui.theme.tvFocusHighlight
+import com.github.kr328.clash.ui.theme.tvTopBarDownTarget
 import com.github.kr328.clash.util.withClash
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -177,16 +181,18 @@ private fun ConnectionsScreen(
     val totalDown = remember(filtered) { filtered.sumOf { it.download } }
 
     var expandedApps by remember { mutableStateOf<Set<String>>(emptySet()) }
+    val firstContentFocus = remember { FocusRequester() }
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
         topBar = {
             TopAppBar(
+                modifier = Modifier.tvTopBarDownTarget(target = firstContentFocus),
                 colors = TopAppBarDefaults.topAppBarColors(
                     containerColor = MaterialTheme.colorScheme.background
                 ),
                 navigationIcon = {
-                    IconButton(onClick = onBack) {
+                    IconButton(onClick = onBack, modifier = Modifier.tvFocusHighlight(24)) {
                         Icon(
                             Icons.AutoMirrored.Rounded.ArrowBack,
                             contentDescription = stringResource(DesignR.string.opt_back)
@@ -216,7 +222,7 @@ private fun ConnectionsScreen(
                     }
                 },
                 actions = {
-                    IconButton(onClick = onTogglePause) {
+                    IconButton(onClick = onTogglePause, modifier = Modifier.tvFocusHighlight(24)) {
                         Icon(
                             imageVector = if (paused) Icons.Rounded.PlayArrow else Icons.Rounded.Pause,
                             contentDescription = stringResource(
@@ -224,7 +230,11 @@ private fun ConnectionsScreen(
                             )
                         )
                     }
-                    IconButton(onClick = onCloseAll, enabled = connections.isNotEmpty()) {
+                    IconButton(
+                        onClick = onCloseAll,
+                        enabled = connections.isNotEmpty(),
+                        modifier = Modifier.tvFocusHighlight(24)
+                    ) {
                         Icon(
                             Icons.Rounded.DeleteSweep,
                             contentDescription = stringResource(DesignR.string.opt_conn_close_all)
@@ -268,7 +278,9 @@ private fun ConnectionsScreen(
                     },
                     singleLine = true,
                     shape = RoundedCornerShape(14.dp),
-                    modifier = Modifier.fillMaxWidth()
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .tvDpadEscapeField()
                 )
 
                 Row(
@@ -281,7 +293,10 @@ private fun ConnectionsScreen(
                         selected = groupByApp,
                         onClick = { if (!groupByApp) onToggleGroupByApp() },
                         interactionSource = byAppInt,
-                        modifier = Modifier.pressScale(byAppInt, 0.94f),
+                        modifier = Modifier
+                            .focusRequester(firstContentFocus)
+                            .pressScale(byAppInt, 0.94f)
+                            .tvFocusHighlight(10),
                         label = {
                             Text(
                                 text = stringResource(DesignR.string.opt_conn_by_app),

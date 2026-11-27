@@ -2,6 +2,7 @@ package com.github.kr328.clash.ui.theme
 
 import android.os.Build
 import android.view.HapticFeedbackConstants
+import android.view.KeyEvent as NativeKeyEvent
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
@@ -41,10 +42,16 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusDirection
+import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -299,4 +306,56 @@ fun Modifier.tvFocusHighlight(cornerRadiusDp: Int = 16): Modifier = composed {
                 Modifier
             }
         )
+}
+
+/**
+ * Ensures Android TV D-Pad Down from a TopAppBar never gets trapped at the top of the screen.
+ * Intercepts DPAD_DOWN key events and routes focus explicitly to the primary content target
+ * (or falls back to FocusManager.moveFocus(Down)).
+ */
+fun Modifier.tvTopBarDownTarget(
+    target: FocusRequester? = null,
+    onMoveDown: (() -> Boolean)? = null,
+): Modifier = composed {
+    val focusManager = LocalFocusManager.current
+    this.onPreviewKeyEvent { event ->
+        if (event.type == KeyEventType.KeyDown &&
+            event.nativeKeyEvent.keyCode == NativeKeyEvent.KEYCODE_DPAD_DOWN
+        ) {
+            if (onMoveDown != null && onMoveDown()) {
+                return@onPreviewKeyEvent true
+            }
+            if (target != null && runCatching { target.requestFocus(); true }.getOrDefault(false)) {
+                return@onPreviewKeyEvent true
+            }
+            focusManager.moveFocus(FocusDirection.Down)
+            true
+        } else {
+            false
+        }
+    }
+}
+
+/**
+ * Prevents single-line Compose TextFields from trapping Android TV D-Pad Up/Down navigation.
+ */
+fun Modifier.tvDpadEscapeField(): Modifier = composed {
+    val focusManager = LocalFocusManager.current
+    this.onPreviewKeyEvent { event ->
+        if (event.type == KeyEventType.KeyDown) {
+            when (event.nativeKeyEvent.keyCode) {
+                NativeKeyEvent.KEYCODE_DPAD_DOWN -> {
+                    focusManager.moveFocus(FocusDirection.Down)
+                    true
+                }
+                NativeKeyEvent.KEYCODE_DPAD_UP -> {
+                    focusManager.moveFocus(FocusDirection.Up)
+                    true
+                }
+                else -> false
+            }
+        } else {
+            false
+        }
+    }
 }

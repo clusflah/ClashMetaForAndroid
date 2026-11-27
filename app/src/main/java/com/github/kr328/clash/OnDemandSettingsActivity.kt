@@ -19,6 +19,8 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -31,6 +33,8 @@ import com.github.kr328.clash.ui.theme.CmfaTheme
 import com.github.kr328.clash.ui.theme.LocalCmfaColors
 import com.github.kr328.clash.ui.theme.cmfaCardBorder
 import com.github.kr328.clash.ui.theme.pressScale
+import com.github.kr328.clash.ui.theme.tvFocusHighlight
+import com.github.kr328.clash.ui.theme.tvTopBarDownTarget
 import com.github.kr328.clash.util.OnDemandMonitor
 
 class OnDemandSettingsActivity : BaseComposeActivity() {
@@ -163,16 +167,18 @@ private fun OnDemandScreen(
     onDetectWifi: () -> Unit,
 ) {
     val extColors = LocalCmfaColors.current
+    val firstContentFocus = remember { FocusRequester() }
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
         topBar = {
             TopAppBar(
+                modifier = Modifier.tvTopBarDownTarget(target = firstContentFocus),
                 colors = TopAppBarDefaults.topAppBarColors(
                     containerColor = MaterialTheme.colorScheme.background
                 ),
                 navigationIcon = {
-                    IconButton(onClick = onBack) {
+                    IconButton(onClick = onBack, modifier = Modifier.tvFocusHighlight(24)) {
                         Icon(
                             Icons.AutoMirrored.Rounded.ArrowBack,
                             contentDescription = stringResource(DesignR.string.opt_back)
@@ -229,7 +235,13 @@ private fun OnDemandScreen(
                             color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.82f)
                         )
                     }
-                    Switch(checked = enabled, onCheckedChange = onToggleEnabled)
+                    Switch(
+                        checked = enabled,
+                        onCheckedChange = onToggleEnabled,
+                        modifier = Modifier
+                            .focusRequester(firstContentFocus)
+                            .tvFocusHighlight(16)
+                    )
                 }
             }
 

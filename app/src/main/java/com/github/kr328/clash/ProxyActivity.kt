@@ -26,6 +26,8 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalConfiguration
@@ -43,7 +45,9 @@ import com.github.kr328.clash.ui.theme.LocalCmfaColors
 import com.github.kr328.clash.ui.theme.bouncyClickable
 import com.github.kr328.clash.ui.theme.cmfaCardBorder
 import com.github.kr328.clash.ui.theme.pressScale
+import com.github.kr328.clash.ui.theme.tvDpadEscapeField
 import com.github.kr328.clash.ui.theme.tvFocusHighlight
+import com.github.kr328.clash.ui.theme.tvTopBarDownTarget
 import com.github.kr328.clash.util.RemoteInputController
 import com.github.kr328.clash.util.withClash
 import kotlinx.coroutines.launch
@@ -242,15 +246,18 @@ private fun ProxyManagerScreen(
             }
     }
 
+    val firstContentFocus = remember { FocusRequester() }
+
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
         topBar = {
             TopAppBar(
+                modifier = Modifier.tvTopBarDownTarget(target = firstContentFocus),
                 colors = TopAppBarDefaults.topAppBarColors(
                     containerColor = MaterialTheme.colorScheme.background
                 ),
                 navigationIcon = {
-                    IconButton(onClick = onBack) {
+                    IconButton(onClick = onBack, modifier = Modifier.tvFocusHighlight(24)) {
                         Icon(
                             Icons.AutoMirrored.Rounded.ArrowBack,
                             contentDescription = stringResource(DesignR.string.opt_back)
@@ -277,7 +284,7 @@ private fun ProxyManagerScreen(
                     }
                 },
                 actions = {
-                    IconButton(onClick = onOpenRemote) {
+                    IconButton(onClick = onOpenRemote, modifier = Modifier.tvFocusHighlight(24)) {
                         Icon(
                             Icons.Rounded.QrCode2,
                             contentDescription = stringResource(DesignR.string.opt_tile_remote)
@@ -286,7 +293,8 @@ private fun ProxyManagerScreen(
                     if (activeGroupName != null) {
                         IconButton(
                             onClick = { onRunUrlTest(activeGroupName) },
-                            enabled = testingGroup == null
+                            enabled = testingGroup == null,
+                            modifier = Modifier.tvFocusHighlight(24)
                         ) {
                             if (testingGroup == activeGroupName) {
                                 CircularProgressIndicator(
@@ -330,6 +338,9 @@ private fun ProxyManagerScreen(
                     Tab(
                         selected = index == selectedTabIndex,
                         onClick = { onSelectTab(index) },
+                        modifier = Modifier
+                            .then(if (index == selectedTabIndex) Modifier.focusRequester(firstContentFocus) else Modifier)
+                            .tvFocusHighlight(10),
                         text = { Text(name, maxLines = 1, overflow = TextOverflow.Ellipsis) }
                     )
                 }
@@ -364,7 +375,9 @@ private fun ProxyManagerScreen(
                     },
                     singleLine = true,
                     shape = RoundedCornerShape(14.dp),
-                    modifier = Modifier.fillMaxWidth()
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .tvDpadEscapeField()
                 )
 
                 Row(

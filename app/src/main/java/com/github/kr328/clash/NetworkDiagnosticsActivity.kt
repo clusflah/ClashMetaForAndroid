@@ -7,10 +7,12 @@ import androidx.activity.compose.setContent
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
@@ -19,6 +21,8 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -35,9 +39,11 @@ import com.github.kr328.clash.ui.theme.LocalCmfaColors
 import com.github.kr328.clash.ui.theme.cmfaCardBorder
 import com.github.kr328.clash.ui.theme.pressScale
 import com.github.kr328.clash.ui.theme.tvFocusHighlight
+import com.github.kr328.clash.ui.theme.tvTopBarDownTarget
 import com.github.kr328.clash.util.withClash
 import com.github.kr328.clash.util.withProfile
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
@@ -357,16 +363,34 @@ private fun DiagnosticsScreen(
     onRunAgain: () -> Unit,
 ) {
     val extColors = LocalCmfaColors.current
+    val listState = rememberLazyListState()
+    val scope = rememberCoroutineScope()
+    val firstItemFocus = remember { FocusRequester() }
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
         topBar = {
             TopAppBar(
+                modifier = Modifier.tvTopBarDownTarget(
+                    target = firstItemFocus,
+                    onMoveDown = {
+                        if (listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 0) {
+                            scope.launch {
+                                listState.scrollToItem(0)
+                                delay(32)
+                                runCatching { firstItemFocus.requestFocus() }
+                            }
+                            true
+                        } else {
+                            runCatching { firstItemFocus.requestFocus(); true }.getOrDefault(false)
+                        }
+                    }
+                ),
                 colors = TopAppBarDefaults.topAppBarColors(
                     containerColor = MaterialTheme.colorScheme.background
                 ),
                 navigationIcon = {
-                    IconButton(onClick = onBack) {
+                    IconButton(onClick = onBack, modifier = Modifier.tvFocusHighlight(24)) {
                         Icon(
                             Icons.AutoMirrored.Rounded.ArrowBack,
                             contentDescription = stringResource(DesignR.string.opt_back)
@@ -382,7 +406,11 @@ private fun DiagnosticsScreen(
                     )
                 },
                 actions = {
-                    IconButton(onClick = onRunAgain, enabled = !running) {
+                    IconButton(
+                        onClick = onRunAgain,
+                        enabled = !running,
+                        modifier = Modifier.tvFocusHighlight(24)
+                    ) {
                         if (running) {
                             CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
                         } else {
@@ -397,16 +425,19 @@ private fun DiagnosticsScreen(
         }
     ) { padding ->
         LazyColumn(
+            state = listState,
             contentPadding = PaddingValues(
                 start = 16.dp,
                 end = 16.dp,
-                top = padding.calculateTopPadding() + 8.dp,
-                bottom = padding.calculateBottomPadding() + 24.dp
+                top = 8.dp,
+                bottom = 24.dp
             ),
             verticalArrangement = Arrangement.spacedBy(12.dp),
-            modifier = Modifier.fillMaxSize()
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(padding)
         ) {
-            items(items) { item ->
+            itemsIndexed(items) { index, item ->
                 val (icon, tint, badgeText) = when (item.status) {
                     DiagStatus.PASS -> Triple(
                         Icons.Rounded.CheckCircle,
@@ -438,7 +469,9 @@ private fun DiagnosticsScreen(
                     modifier = Modifier
                         .fillMaxWidth()
                         .animateContentSize(spring(stiffness = Spring.StiffnessMediumLow))
+                        .then(if (index == 0) Modifier.focusRequester(firstItemFocus) else Modifier)
                         .tvFocusHighlight(18)
+                        .focusable()
                 ) {
                     Column(
                         modifier = Modifier.padding(16.dp),
