@@ -307,4 +307,39 @@
     <string name="opt_widget_status_running">Clash Meta Pro • 运行中</string>
     <string name="opt_widget_status_stopped">Clash Meta Pro • 已停止</string>
     <string name="opt_widget_mode_fmt">模式：%1$s</string>
+
+    <!-- Quick HUD Control Pod & Notification Shortcuts -->
+    <string name="opt_qhud_title">快捷指令舱</string>
+    <string name="opt_qhud_tab_proxies">节点</string>
+    <string name="opt_qhud_tab_conns">连接</string>
+    <string name="opt_qhud_tab_logs">日志</string>
+    <string name="opt_qhud_tab_shortcuts">指令</string>
+    <string name="opt_qhud_core_stopped_hint">代理内核尚未启动，点击右上角「启动」即可激活实时控制。</string>
+    <string name="opt_qhud_speed_test">测速</string>
+    <string name="opt_qhud_testing">测速中…</string>
+    <string name="opt_qhud_cut_all_fmt">全切 (%1$d)</string>
+    <string name="opt_qhud_severed_toast">已切断 %1$d 条活跃连接</string>
+    <string name="opt_qhud_no_conns">当前暂无活跃连接</string>
+    <string name="opt_qhud_rec_on">● 录制中</string>
+    <string name="opt_qhud_rec_off">○ 后台抓包</string>
+    <string name="opt_qhud_log_started_toast">已开启后台日志录制</string>
+    <string name="opt_qhud_log_stopped_toast">已停止后台日志录制</string>
+    <string name="opt_qhud_log_copied_toast">已复制最近 %1$d 条日志</string>
+    <string name="opt_qhud_log_empty">等待实时内核日志输出…</string>
+    <string name="opt_qhud_btn_copy">复制</string>
+    <string name="opt_qhud_btn_clear">清空</string>
+    <string name="opt_qhud_btn_fullscreen">全屏</string>
+    <string name="opt_qhud_sc_flush_title">重连洗牌</string>
+    <string name="opt_qhud_sc_flush_sub">切断旧连接重建链路</string>
+    <string name="opt_qhud_sc_test_title">全组测速</string>
+    <string name="opt_qhud_sc_test_sub">并发刷新当前组延迟</string>
+    <string name="opt_qhud_sc_log_title">持久抓包</string>
+    <string name="opt_qhud_sc_log_sub_on">正在后台写入日志文件</string>
+    <string name="opt_qhud_sc_log_sub_off">开启后台日志捕获归档</string>
+    <string name="opt_qhud_sc_diag_title">链路诊断</string>
+    <string name="opt_qhud_sc_diag_sub">检测 DNS 与出口连通性</string>
+    <string name="opt_qhud_open_console">进入完整主控制台</string>
+    <string name="opt_log_notif_terminal">快捷终端</string>
+    <string name="opt_log_notif_stop">停止录制</string>
+    <string name="opt_log_notif_archive">历史归档</string>
 </resources>

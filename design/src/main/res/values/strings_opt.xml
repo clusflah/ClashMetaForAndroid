@@ -307,4 +307,39 @@
     <string name="opt_widget_status_running">Clash Meta Pro • Running</string>
     <string name="opt_widget_status_stopped">Clash Meta Pro • Stopped</string>
     <string name="opt_widget_mode_fmt">Mode: %1$s</string>
+
+    <!-- Quick HUD Control Pod & Notification Shortcuts -->
+    <string name="opt_qhud_title">Quick HUD Pod</string>
+    <string name="opt_qhud_tab_proxies">Nodes</string>
+    <string name="opt_qhud_tab_conns">Conns</string>
+    <string name="opt_qhud_tab_logs">Logs</string>
+    <string name="opt_qhud_tab_shortcuts">Actions</string>
+    <string name="opt_qhud_core_stopped_hint">Proxy core is stopped. Tap Start in the top-right corner to enable live controls.</string>
+    <string name="opt_qhud_speed_test">Test</string>
+    <string name="opt_qhud_testing">Testing…</string>
+    <string name="opt_qhud_cut_all_fmt">Cut All (%1$d)</string>
+    <string name="opt_qhud_severed_toast">Severed %1$d active connections</string>
+    <string name="opt_qhud_no_conns">No active connections</string>
+    <string name="opt_qhud_rec_on">● REC</string>
+    <string name="opt_qhud_rec_off">○ Capture</string>
+    <string name="opt_qhud_log_started_toast">Background log recording started</string>
+    <string name="opt_qhud_log_stopped_toast">Background log recording stopped</string>
+    <string name="opt_qhud_log_copied_toast">Copied %1$d recent log entries</string>
+    <string name="opt_qhud_log_empty">Waiting for live core logs…</string>
+    <string name="opt_qhud_btn_copy">Copy</string>
+    <string name="opt_qhud_btn_clear">Clear</string>
+    <string name="opt_qhud_btn_fullscreen">Full</string>
+    <string name="opt_qhud_sc_flush_title">Flush Links</string>
+    <string name="opt_qhud_sc_flush_sub">Sever active sockets &amp; reconnect</string>
+    <string name="opt_qhud_sc_test_title">URL Test</string>
+    <string name="opt_qhud_sc_test_sub">Benchmark active group latency</string>
+    <string name="opt_qhud_sc_log_title">Log Capture</string>
+    <string name="opt_qhud_sc_log_sub_on">Recording logs in background</string>
+    <string name="opt_qhud_sc_log_sub_off">Start background log capture</string>
+    <string name="opt_qhud_sc_diag_title">Diagnostics</string>
+    <string name="opt_qhud_sc_diag_sub">Check DNS &amp; outbound exit IP</string>
+    <string name="opt_qhud_open_console">Open Full Dashboard</string>
+    <string name="opt_log_notif_terminal">Quick Terminal</string>
+    <string name="opt_log_notif_stop">Stop Rec</string>
+    <string name="opt_log_notif_archive">Archives</string>
 </resources>

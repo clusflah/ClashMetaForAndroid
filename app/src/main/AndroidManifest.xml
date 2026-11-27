@@ -242,6 +242,20 @@
             android:configChanges="uiMode|keyboard|keyboardHidden|navigation"
             android:exported="false"
             android:label="@string/opt_on_demand" />
+        <activity
+            android:name=".QuickHudActivity"
+            android:configChanges="uiMode|keyboard|keyboardHidden|navigation|orientation|screenSize"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:label="@string/opt_qhud_title"
+            android:launchMode="singleInstance"
+            android:taskAffinity=""
+            android:theme="@style/QuickHudTheme" />
+
+        <receiver
+            android:name=".HudLogcatReceiver"
+            android:enabled="true"
+            android:exported="false" />
 
         <receiver
             android:name=".ClashAppWidgetProvider"

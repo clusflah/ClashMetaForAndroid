@@ -9,17 +9,24 @@ import android.os.Build
 import android.service.quicksettings.Tile
 import android.service.quicksettings.TileService
 import androidx.annotation.RequiresApi
+import com.github.kr328.clash.common.Global
 import com.github.kr328.clash.common.compat.registerReceiverCompat
 import com.github.kr328.clash.common.constants.Intents
 import com.github.kr328.clash.common.constants.Permissions
+import com.github.kr328.clash.core.model.ProxySort
+import com.github.kr328.clash.core.model.TunnelState
+import com.github.kr328.clash.design.R as DesignR
 import com.github.kr328.clash.remote.StatusClient
+import com.github.kr328.clash.service.R
 import com.github.kr328.clash.util.startClashService
 import com.github.kr328.clash.util.stopClashService
-import com.github.kr328.clash.service.R
+import com.github.kr328.clash.util.withClash
+import kotlinx.coroutines.launch
 
 @RequiresApi(Build.VERSION_CODES.N)
 class TileService : TileService() {
     private var currentProfile = ""
+    private var currentSubtitle = ""
     private var clashRunning = false
 
     override fun onClick() {
@@ -27,7 +34,7 @@ class TileService : TileService() {
 
         when (tile.state) {
             Tile.STATE_INACTIVE -> {
-                startClashService()
+                runCatching { startClashService() }
             }
             Tile.STATE_ACTIVE -> {
                 stopClashService()
@@ -44,24 +51,55 @@ class TileService : TileService() {
                 addAction(Intents.ACTION_CLASH_STARTED)
                 addAction(Intents.ACTION_CLASH_STOPPED)
                 addAction(Intents.ACTION_PROFILE_LOADED)
+                addAction(Intents.ACTION_OVERRIDE_CHANGED)
+                addAction(Intents.ACTION_HUD_REFRESH)
                 addAction(Intents.ACTION_SERVICE_RECREATED)
             },
             Permissions.RECEIVE_SELF_BROADCASTS,
             null
         )
 
-        val name = StatusClient(this).currentProfile()
-
-        clashRunning = name != null
-        currentProfile = name ?: ""
-
-        updateTile()
+        refreshStateAsync()
     }
 
     override fun onStopListening() {
         super.onStopListening()
 
-        unregisterReceiver(receiver)
+        runCatching { unregisterReceiver(receiver) }
+    }
+
+    private fun refreshStateAsync() {
+        val name = StatusClient(this).currentProfile()
+        clashRunning = name != null
+        currentProfile = name ?: ""
+        updateTile()
+
+        if (clashRunning && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            Global.launch {
+                val sub = runCatching {
+                    withClash {
+                        val mode = queryTunnelState().mode
+                        val modeText = when (mode) {
+                            TunnelState.Mode.Global -> getString(DesignR.string.opt_mode_global)
+                            TunnelState.Mode.Direct -> getString(DesignR.string.opt_mode_direct)
+                            else -> getString(DesignR.string.opt_mode_rule)
+                        }
+                        if (mode == TunnelState.Mode.Direct) {
+                            modeText
+                        } else {
+                            val firstGroup = queryProxyGroupNames(true).firstOrNull()
+                            val activeNode = firstGroup?.let { queryProxyGroup(it, ProxySort.Default).now }.orEmpty()
+                            if (activeNode.isNotBlank()) "$modeText · $activeNode" else modeText
+                        }
+                    }
+                }.getOrDefault("")
+                currentSubtitle = sub
+                updateTile()
+            }
+        } else {
+            currentSubtitle = ""
+            updateTile()
+        }
     }
 
     private fun updateTile() {
@@ -77,6 +115,14 @@ class TileService : TileService() {
         else
             currentProfile
 
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            tile.subtitle = if (clashRunning && currentSubtitle.isNotBlank()) {
+                currentSubtitle
+            } else {
+                ""
+            }
+        }
+
         tile.icon = Icon.createWithResource(this, R.drawable.ic_logo_service)
 
         tile.updateTile()
@@ -84,23 +130,7 @@ class TileService : TileService() {
 
     private val receiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
-            when (intent?.action) {
-                Intents.ACTION_CLASH_STARTED -> {
-                    clashRunning = true
-
-                    currentProfile = ""
-                }
-                Intents.ACTION_CLASH_STOPPED, Intents.ACTION_SERVICE_RECREATED -> {
-                    clashRunning = false
-
-                    currentProfile = ""
-                }
-                Intents.ACTION_PROFILE_LOADED -> {
-                    currentProfile = StatusClient(this@TileService).currentProfile() ?: ""
-                }
-            }
-
-            updateTile()
+            refreshStateAsync()
         }
     }
 }

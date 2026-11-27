@@ -69,6 +69,12 @@
             android:process=":background" />
 
         <receiver
+            android:name=".HudNotificationActionReceiver"
+            android:enabled="true"
+            android:exported="false"
+            android:process=":background" />
+
+        <receiver
             android:name=".ProfileReceiver"
             android:enabled="true"
             android:exported="true"

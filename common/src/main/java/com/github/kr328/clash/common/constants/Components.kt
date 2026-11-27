@@ -8,4 +8,6 @@ object Components {
 
     val MAIN_ACTIVITY = ComponentName(packageName, "$componentsPackageName.MainActivity")
     val PROPERTIES_ACTIVITY = ComponentName(packageName, "$componentsPackageName.PropertiesActivity")
+    val QUICK_HUD_ACTIVITY = ComponentName(packageName, "$componentsPackageName.QuickHudActivity")
+    val HUD_LOGCAT_RECEIVER = ComponentName(packageName, "$componentsPackageName.HudLogcatReceiver")
 }

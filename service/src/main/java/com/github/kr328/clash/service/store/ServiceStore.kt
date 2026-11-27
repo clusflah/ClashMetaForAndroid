@@ -129,4 +129,9 @@ class ServiceStore(context: Context) {
         key = "start_on_boot",
         defaultValue = false
     )
+
+    var logcatRunning by store.boolean(
+        key = "logcat_running_flag",
+        defaultValue = false
+    )
 }

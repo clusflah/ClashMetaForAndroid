@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="hud_mode_rule">Rule</string>
+    <string name="hud_mode_global">Global</string>
+    <string name="hud_mode_direct">Direct</string>
+    <string name="hud_btn_stop">Stop</string>
+    <string name="hud_tile_node_label">⚡ Node</string>
+    <string name="hud_btn_cycle">↻ Next</string>
+    <string name="hud_tile_conn_label">📡 Conns</string>
+    <string name="hud_btn_cut">✕ Cut</string>
+    <string name="hud_tile_logs_label">📟 Live Logs</string>
+    <string name="hud_btn_rec_idle">● Rec</string>
+    <string name="hud_btn_rec_on">● REC</string>
+    <string name="hud_tile_pod_label">🎛 Quick Pod</string>
+    <string name="hud_conn_idle">0 Active · Idle</string>
+    <string name="hud_conn_active_fmt">%1$d Active · %2$s</string>
+    <string name="hud_conn_count_short">%1$d Conns</string>
+    <string name="hud_cut_done_fmt">✓ Severed %1$d conns</string>
+    <string name="hud_switched_node_fmt">✓ %1$s</string>
+    <string name="hud_direct_mode_node">DIRECT Tunnel</string>
+</resources>

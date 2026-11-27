@@ -15,23 +15,27 @@ import androidx.core.app.NotificationManagerCompat
 import com.github.kr328.clash.common.compat.getColorCompat
 import com.github.kr328.clash.common.compat.pendingIntentFlags
 import com.github.kr328.clash.common.compat.startForegroundCompat
+import com.github.kr328.clash.common.constants.Intents
 import com.github.kr328.clash.common.log.Log
 import com.github.kr328.clash.common.util.intent
 import com.github.kr328.clash.core.model.LogMessage
+import com.github.kr328.clash.design.R as DesignR
 import com.github.kr328.clash.log.LogcatCache
 import com.github.kr328.clash.log.LogcatWriter
 import com.github.kr328.clash.service.RemoteService
 import com.github.kr328.clash.service.remote.ILogObserver
 import com.github.kr328.clash.service.remote.IRemoteService
 import com.github.kr328.clash.service.remote.unwrap
+import com.github.kr328.clash.service.store.ServiceStore
+import com.github.kr328.clash.service.util.sendBroadcastSelf
 import com.github.kr328.clash.util.logsDir
 import kotlinx.coroutines.*
 import kotlinx.coroutines.channels.Channel
 import java.io.IOException
-import java.util.*
 
 class LogcatService : Service(), CoroutineScope by CoroutineScope(Dispatchers.Default), IInterface {
-    private val cache = LogcatCache()
+    @Volatile
+    private var cache = LogcatCache()
 
     private val connection = object : ServiceConnection {
         override fun onServiceDisconnected(name: ComponentName?) {
@@ -47,6 +51,10 @@ class LogcatService : Service(), CoroutineScope by CoroutineScope(Dispatchers.De
         super.onCreate()
 
         running = true
+        runCatching { ServiceStore(this).logcatRunning = true }
+        sendBroadcastSelf(
+            Intent(Intents.ACTION_LOGCAT_STATE_CHANGED).putExtra(Intents.EXTRA_LOGCAT_RUNNING, true)
+        )
 
         createNotificationChannel()
 
@@ -58,11 +66,16 @@ class LogcatService : Service(), CoroutineScope by CoroutineScope(Dispatchers.De
     override fun onDestroy() {
         cancel()
 
-        unbindService(connection)
+        runCatching { unbindService(connection) }
 
+        @Suppress("DEPRECATION")
         stopForeground(true)
 
         running = false
+        runCatching { ServiceStore(this).logcatRunning = false }
+        sendBroadcastSelf(
+            Intent(Intents.ACTION_LOGCAT_STATE_CHANGED).putExtra(Intents.EXTRA_LOGCAT_RUNNING, false)
+        )
 
         super.onDestroy()
     }
@@ -81,6 +94,10 @@ class LogcatService : Service(), CoroutineScope by CoroutineScope(Dispatchers.De
 
     suspend fun snapshot(full: Boolean): LogcatCache.Snapshot? {
         return cache.snapshot(full)
+    }
+
+    fun clearCache() {
+        cache = LogcatCache()
     }
 
     private fun startObserver(binder: IBinder) {
@@ -130,27 +147,56 @@ class LogcatService : Service(), CoroutineScope by CoroutineScope(Dispatchers.De
             .createNotificationChannel(
                 NotificationChannelCompat.Builder(
                     CHANNEL_ID,
-                    NotificationManagerCompat.IMPORTANCE_DEFAULT
-                ).setName(getString(com.github.kr328.clash.design.R.string.clash_logcat)).build()
+                    NotificationManagerCompat.IMPORTANCE_LOW
+                ).setName(getString(DesignR.string.clash_logcat)).build()
             )
     }
 
     private fun showNotification() {
+        val openFullPi = PendingIntent.getActivity(
+            this,
+            R.id.nf_logcat_status,
+            LogcatActivity::class.intent
+                .setFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP),
+            pendingIntentFlags(PendingIntent.FLAG_UPDATE_CURRENT)
+        )
+
+        val openQuickPodPi = PendingIntent.getActivity(
+            this,
+            301,
+            QuickHudActivity::class.intent
+                .putExtra(Intents.EXTRA_QUICK_HUD_TAB, "logs")
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP),
+            pendingIntentFlags(PendingIntent.FLAG_UPDATE_CURRENT)
+        )
+
+        val stopRecPi = PendingIntent.getBroadcast(
+            this,
+            302,
+            Intent(this, HudLogcatReceiver::class.java).setAction(Intents.ACTION_HUD_STOP_LOGCAT),
+            pendingIntentFlags(PendingIntent.FLAG_UPDATE_CURRENT)
+        )
+
+        val openArchivesPi = PendingIntent.getActivity(
+            this,
+            303,
+            LogsActivity::class.intent
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP),
+            pendingIntentFlags(PendingIntent.FLAG_UPDATE_CURRENT)
+        )
+
         val notification = NotificationCompat
             .Builder(this, CHANNEL_ID)
             .setSmallIcon(com.github.kr328.clash.service.R.drawable.ic_logo_service)
-            .setColor(getColorCompat(com.github.kr328.clash.design.R.color.color_clash_light))
-            .setContentTitle(getString(com.github.kr328.clash.design.R.string.clash_logcat))
-            .setContentText(getString(com.github.kr328.clash.design.R.string.running))
-            .setContentIntent(
-                PendingIntent.getActivity(
-                    this,
-                    R.id.nf_logcat_status,
-                    LogcatActivity::class.intent
-                        .setFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP),
-                    pendingIntentFlags(PendingIntent.FLAG_UPDATE_CURRENT)
-                )
-            )
+            .setColor(getColorCompat(DesignR.color.color_clash_light))
+            .setOnlyAlertOnce(true)
+            .setSilent(true)
+            .setContentTitle(getString(DesignR.string.clash_logcat))
+            .setContentText(getString(DesignR.string.opt_qhud_sc_log_sub_on))
+            .setContentIntent(openFullPi)
+            .addAction(0, getString(DesignR.string.opt_log_notif_terminal), openQuickPodPi)
+            .addAction(0, getString(DesignR.string.opt_log_notif_stop), stopRecPi)
+            .addAction(0, getString(DesignR.string.opt_log_notif_archive), openArchivesPi)
             .build()
 
         startForegroundCompat(R.id.nf_logcat_status, notification)
@@ -160,6 +206,7 @@ class LogcatService : Service(), CoroutineScope by CoroutineScope(Dispatchers.De
         private const val CHANNEL_ID = "clash_logcat_channel"
         private const val CACHE_CAPACITY = 128
 
+        @Volatile
         var running: Boolean = false
     }
 }
