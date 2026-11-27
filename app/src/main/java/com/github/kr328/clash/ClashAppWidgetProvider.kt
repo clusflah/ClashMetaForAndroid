@@ -29,7 +29,7 @@ class ClashAppWidgetProvider : AppWidgetProvider() {
     override fun onReceive(context: Context, intent: Intent) {
         super.onReceive(context, intent)
         when (intent.action) {
-            ACTION_CYCLE_MODE -> {
+            actionCycleMode(context) -> {
                 val pendingResult = goAsync()
                 Global.launch {
                     try {
@@ -52,15 +52,15 @@ class ClashAppWidgetProvider : AppWidgetProvider() {
                     }
                 }
             }
-            ACTION_REFRESH -> {
+            actionRefresh(context) -> {
                 requestUpdate(context)
             }
         }
     }
 
     companion object {
-        const val ACTION_CYCLE_MODE = "com.github.kr328.clash.widget.CYCLE_MODE"
-        const val ACTION_REFRESH = "com.github.kr328.clash.widget.REFRESH"
+        fun actionCycleMode(context: Context) = "${context.packageName}.widget.CYCLE_MODE"
+        fun actionRefresh(context: Context) = "${context.packageName}.widget.REFRESH"
 
         fun requestUpdate(context: Context) {
             val manager = AppWidgetManager.getInstance(context)
@@ -103,7 +103,7 @@ class ClashAppWidgetProvider : AppWidgetProvider() {
                 val cycleModePi = PendingIntent.getBroadcast(
                     context,
                     102,
-                    Intent(context, ClashAppWidgetProvider::class.java).setAction(ACTION_CYCLE_MODE),
+                    Intent(context, ClashAppWidgetProvider::class.java).setAction(actionCycleMode(context)),
                     pendingIntentFlags(PendingIntent.FLAG_UPDATE_CURRENT)
                 )
 

@@ -48,7 +48,7 @@ subprojects {
         defaultConfig {
             if (isApp) {
                 val customApplicationId = queryConfigProperty("custom.application.id") as? String?
-                applicationId = customApplicationId.takeIf { it?.isNotBlank() == true } ?: "com.github.metacubex.clash"
+                applicationId = customApplicationId.takeIf { it?.isNotBlank() == true } ?: "com.github.clusflah.clash"
             }
 
             project.name.let { name ->
@@ -64,7 +64,7 @@ subprojects {
 
             val tvReleaseTag = (project.findProperty("tvReleaseTag") as? String)
                 ?.takeIf { it.isNotBlank() }
-                ?: "v$versionName-tv4"
+                ?: "v$versionName-tv5"
             buildConfigField("String", "TV_RELEASE_TAG", "\"$tvReleaseTag\"")
             buildConfigField("String", "GITHUB_REPO_URL", "\"https://github.com/clusflah/ClashMetaForAndroid\"")
 
