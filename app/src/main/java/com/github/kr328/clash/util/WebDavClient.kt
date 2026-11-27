@@ -1,11 +1,17 @@
 package com.github.kr328.clash.util
 
-import android.util.Base64
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import java.io.ByteArrayOutputStream
-import java.net.HttpURLConnection
-import java.net.URL
+import okhttp3.Credentials
+import okhttp3.HttpUrl
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
+import java.net.URI
+import java.net.URLDecoder
+import java.util.concurrent.TimeUnit
 
 data class WebDavConfig(
     val serverUrl: String,
@@ -15,88 +21,180 @@ data class WebDavConfig(
 )
 
 object WebDavClient {
-    private fun authHeader(config: WebDavConfig): String {
-        val raw = "${config.username}:${config.password}".toByteArray(Charsets.UTF_8)
-        return "Basic " + Base64.encodeToString(raw, Base64.NO_WRAP)
+    private val XML_MEDIA_TYPE = "application/xml; charset=utf-8".toMediaType()
+    private val ZIP_MEDIA_TYPE = "application/zip".toMediaType()
+
+    private const val PROPFIND_XML =
+        """<?xml version="1.0" encoding="utf-8"?><d:propfind xmlns:d="DAV:"><d:prop><d:displayname/><d:resourcetype/></d:prop></d:propfind>"""
+
+    private val client: OkHttpClient by lazy {
+        OkHttpClient.Builder()
+            .connectTimeout(15, TimeUnit.SECONDS)
+            .readTimeout(30, TimeUnit.SECONDS)
+            .writeTimeout(30, TimeUnit.SECONDS)
+            .followRedirects(true)
+            .followSslRedirects(true)
+            .build()
     }
 
-    private fun dirUrl(config: WebDavConfig): String {
-        val base = config.serverUrl.trim().trimEnd('/')
-        val dir = config.remoteDir.trim().trim('/')
-        return if (dir.isEmpty()) "$base/" else "$base/$dir/"
+    private fun authHeader(config: WebDavConfig): String =
+        Credentials.basic(config.username, config.password, Charsets.UTF_8)
+
+    /**
+     * Parses a user-entered WebDAV URL safely, encoding spaces and non-ASCII path segments
+     * (e.g. "https://host:5006/Resilio Sync/cmfa-pro") while avoiding double-encoding "%20".
+     */
+    private fun parseBaseUrl(rawUrl: String): HttpUrl {
+        val trimmed = rawUrl.trim().trimEnd('/')
+        val withScheme = if (trimmed.startsWith("http://", true) || trimmed.startsWith("https://", true)) {
+            trimmed
+        } else {
+            "https://$trimmed"
+        }
+
+        // Fast path if already a valid RFC 3986 URL
+        withScheme.toHttpUrlOrNull()?.let { return it }
+
+        // Encode raw spaces / Unicode segments cleanly
+        val schemeSep = withScheme.indexOf("://")
+        require(schemeSep > 0) { "Invalid server URL" }
+        val scheme = withScheme.substring(0, schemeSep).lowercase()
+        val rest = withScheme.substring(schemeSep + 3)
+        val slashIdx = rest.indexOf('/')
+        val authority = if (slashIdx >= 0) rest.substring(0, slashIdx) else rest
+        val rawPath = if (slashIdx >= 0) rest.substring(slashIdx) else ""
+
+        val hostPort = authority.split(':')
+        val host = hostPort[0]
+        val port = hostPort.getOrNull(1)?.toIntOrNull()
+
+        val builder = HttpUrl.Builder()
+            .scheme(scheme)
+            .host(host)
+        if (port != null) {
+            builder.port(port)
+        }
+        rawPath.split('/')
+            .filter { it.isNotEmpty() }
+            .forEach { seg ->
+                val decoded = runCatching { URLDecoder.decode(seg, "UTF-8") }.getOrDefault(seg)
+                builder.addPathSegment(decoded)
+            }
+        return builder.build()
     }
 
-    suspend fun testConnection(config: WebDavConfig): Result<Int> = withContext(Dispatchers.IO) {
-        runCatching {
-            ensureDirectory(config)
-            val conn = URL(dirUrl(config)).openConnection() as HttpURLConnection
-            conn.requestMethod = "PROPFIND"
-            conn.setRequestProperty("Authorization", authHeader(config))
-            conn.setRequestProperty("Depth", "0")
-            conn.connectTimeout = 10_000
-            conn.readTimeout = 10_000
-            val code = conn.responseCode
-            conn.disconnect()
-            if (code in 200..299 || code == 207) {
-                code
-            } else {
-                throw IllegalStateException("HTTP $code")
+    private fun dirHttpUrl(config: WebDavConfig, extraSegments: List<String> = emptyList()): HttpUrl {
+        val base = parseBaseUrl(config.serverUrl)
+        val builder = base.newBuilder()
+        config.remoteDir.trim().trim('/')
+            .split('/')
+            .filter { it.isNotEmpty() }
+            .forEach { seg ->
+                val decoded = runCatching { URLDecoder.decode(seg, "UTF-8") }.getOrDefault(seg)
+                builder.addPathSegment(decoded)
+            }
+        extraSegments.forEach { seg -> builder.addPathSegment(seg) }
+        // Trailing slash for collection URLs when no file name is appended
+        if (extraSegments.isEmpty()) {
+            builder.addPathSegment("")
+        }
+        return builder.build()
+    }
+
+    private fun ensureDirectories(config: WebDavConfig) {
+        val dirParts = config.remoteDir.trim().trim('/')
+            .split('/')
+            .filter { it.isNotEmpty() }
+        if (dirParts.isEmpty()) return
+
+        val base = parseBaseUrl(config.serverUrl)
+        val auth = authHeader(config)
+        val accumulated = mutableListOf<String>()
+        for (part in dirParts) {
+            accumulated.add(runCatching { URLDecoder.decode(part, "UTF-8") }.getOrDefault(part))
+            val url = base.newBuilder().apply {
+                accumulated.forEach { addPathSegment(it) }
+                addPathSegment("")
+            }.build()
+
+            val req = Request.Builder()
+                .url(url)
+                .method("MKCOL", null)
+                .header("Authorization", auth)
+                .build()
+            runCatching {
+                client.newCall(req).execute().use { /* 201 Created, 405 Already Exists, etc. */ }
             }
         }
     }
 
-    private fun ensureDirectory(config: WebDavConfig) {
-        if (config.remoteDir.isBlank()) return
-        val conn = URL(dirUrl(config)).openConnection() as HttpURLConnection
-        conn.requestMethod = "MKCOL"
-        conn.setRequestProperty("Authorization", authHeader(config))
-        conn.connectTimeout = 10_000
-        conn.readTimeout = 10_000
-        runCatching { conn.responseCode }
-        conn.disconnect()
+    suspend fun testConnection(config: WebDavConfig): Result<Int> = withContext(Dispatchers.IO) {
+        runCatching {
+            ensureDirectories(config)
+            val req = Request.Builder()
+                .url(dirHttpUrl(config))
+                .method("PROPFIND", PROPFIND_XML.toRequestBody(XML_MEDIA_TYPE))
+                .header("Authorization", authHeader(config))
+                .header("Depth", "0")
+                .build()
+
+            client.newCall(req).execute().use { resp ->
+                val code = resp.code
+                if (code in 200..299 || code == 207) {
+                    code
+                } else {
+                    throw IllegalStateException("HTTP $code ${resp.message}".trim())
+                }
+            }
+        }
     }
 
     suspend fun upload(config: WebDavConfig, fileName: String, bytes: ByteArray): Result<String> = withContext(Dispatchers.IO) {
         runCatching {
-            ensureDirectory(config)
-            val target = dirUrl(config) + fileName
-            val conn = URL(target).openConnection() as HttpURLConnection
-            conn.requestMethod = "PUT"
-            conn.doOutput = true
-            conn.setRequestProperty("Authorization", authHeader(config))
-            conn.setRequestProperty("Content-Type", "application/zip")
-            conn.connectTimeout = 15_000
-            conn.readTimeout = 30_000
-            conn.outputStream.use { it.write(bytes) }
-            val code = conn.responseCode
-            conn.disconnect()
-            if (code !in 200..299) {
-                throw IllegalStateException("Upload failed (HTTP $code)")
+            ensureDirectories(config)
+            val targetUrl = dirHttpUrl(config, listOf(fileName))
+            val req = Request.Builder()
+                .url(targetUrl)
+                .put(bytes.toRequestBody(ZIP_MEDIA_TYPE))
+                .header("Authorization", authHeader(config))
+                .build()
+
+            client.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) {
+                    throw IllegalStateException("HTTP ${resp.code} ${resp.message}".trim())
+                }
+                fileName
             }
-            "Uploaded $fileName (${bytes.size / 1024} KiB)"
         }
     }
 
     suspend fun listZipBackups(config: WebDavConfig): Result<List<String>> = withContext(Dispatchers.IO) {
         runCatching {
-            val conn = URL(dirUrl(config)).openConnection() as HttpURLConnection
-            conn.requestMethod = "PROPFIND"
-            conn.setRequestProperty("Authorization", authHeader(config))
-            conn.setRequestProperty("Depth", "1")
-            conn.connectTimeout = 10_000
-            conn.readTimeout = 15_000
-            val code = conn.responseCode
-            val body = if (code in 200..299 || code == 207) {
-                conn.inputStream.bufferedReader().readText()
-            } else {
-                conn.disconnect()
-                throw IllegalStateException("List failed (HTTP $code)")
+            ensureDirectories(config)
+            val req = Request.Builder()
+                .url(dirHttpUrl(config))
+                .method("PROPFIND", PROPFIND_XML.toRequestBody(XML_MEDIA_TYPE))
+                .header("Authorization", authHeader(config))
+                .header("Depth", "1")
+                .build()
+
+            val body = client.newCall(req).execute().use { resp ->
+                val code = resp.code
+                if (code in 200..299 || code == 207) {
+                    resp.body?.string().orEmpty()
+                } else {
+                    throw IllegalStateException("HTTP $code ${resp.message}".trim())
+                }
             }
-            conn.disconnect()
 
             val regex = Regex("<[^>]*href[^>]*>([^<]+)</[^>]*href>", RegexOption.IGNORE_CASE)
             regex.findAll(body)
-                .map { it.groupValues[1].substringAfterLast('/') }
+                .map { match ->
+                    val rawHref = match.groupValues[1].trim().trimEnd('/')
+                    val path = runCatching { URI(rawHref).rawPath ?: rawHref }.getOrDefault(rawHref)
+                    val lastSeg = path.substringAfterLast('/')
+                    runCatching { URLDecoder.decode(lastSeg, "UTF-8") }.getOrDefault(lastSeg)
+                }
                 .filter { it.endsWith(".zip", ignoreCase = true) }
                 .distinct()
                 .sortedDescending()
@@ -106,21 +204,19 @@ object WebDavClient {
 
     suspend fun download(config: WebDavConfig, fileName: String): Result<ByteArray> = withContext(Dispatchers.IO) {
         runCatching {
-            val target = dirUrl(config) + fileName
-            val conn = URL(target).openConnection() as HttpURLConnection
-            conn.requestMethod = "GET"
-            conn.setRequestProperty("Authorization", authHeader(config))
-            conn.connectTimeout = 15_000
-            conn.readTimeout = 30_000
-            val code = conn.responseCode
-            if (code !in 200..299) {
-                conn.disconnect()
-                throw IllegalStateException("Download failed (HTTP $code)")
+            val targetUrl = dirHttpUrl(config, listOf(fileName))
+            val req = Request.Builder()
+                .url(targetUrl)
+                .get()
+                .header("Authorization", authHeader(config))
+                .build()
+
+            client.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) {
+                    throw IllegalStateException("HTTP ${resp.code} ${resp.message}".trim())
+                }
+                resp.body?.bytes() ?: throw IllegalStateException("Empty response body")
             }
-            val out = ByteArrayOutputStream()
-            conn.inputStream.use { it.copyTo(out) }
-            conn.disconnect()
-            out.toByteArray()
         }
     }
 }
