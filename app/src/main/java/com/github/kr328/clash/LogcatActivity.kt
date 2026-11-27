@@ -11,8 +11,8 @@ import android.os.IBinder
 import android.widget.Toast
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -26,6 +26,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -44,7 +45,9 @@ import com.github.kr328.clash.log.LogcatReader
 import com.github.kr328.clash.ui.BaseComposeActivity
 import com.github.kr328.clash.ui.theme.CmfaTheme
 import com.github.kr328.clash.ui.theme.LocalCmfaColors
+import com.github.kr328.clash.ui.theme.bouncyClickable
 import com.github.kr328.clash.ui.theme.cmfaCardBorder
+import com.github.kr328.clash.ui.theme.pressScale
 import com.github.kr328.clash.util.logsDir
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -350,9 +353,12 @@ private fun LogcatScreen(
                         LogMessage.Level.Warning to stringResource(DesignR.string.opt_log_level_warn),
                         LogMessage.Level.Error to stringResource(DesignR.string.opt_log_level_error),
                     ).forEach { (level, label) ->
+                        val chipInt = remember { MutableInteractionSource() }
                         FilterChip(
                             selected = selectedLevel == level,
                             onClick = { onSelectLevel(level) },
+                            interactionSource = chipInt,
+                            modifier = Modifier.pressScale(chipInt, 0.94f),
                             label = { Text(label, maxLines = 1, softWrap = false) }
                         )
                     }
@@ -379,7 +385,8 @@ private fun LogcatScreen(
                         border = cmfaCardBorder(),
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clickable { onCopyMessage(msg) }
+                            .clip(RoundedCornerShape(12.dp))
+                            .bouncyClickable(pressedScale = 0.98f) { onCopyMessage(msg) }
                     ) {
                         Column(modifier = Modifier.padding(12.dp)) {
                             Row(

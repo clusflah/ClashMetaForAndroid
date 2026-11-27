@@ -3,8 +3,16 @@ package com.github.kr328.clash
 import android.content.pm.PackageManager
 import android.os.Bundle
 import androidx.activity.compose.setContent
-import androidx.compose.foundation.clickable
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -18,6 +26,8 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -27,7 +37,9 @@ import com.github.kr328.clash.design.R as DesignR
 import com.github.kr328.clash.ui.BaseComposeActivity
 import com.github.kr328.clash.ui.theme.CmfaTheme
 import com.github.kr328.clash.ui.theme.LocalCmfaColors
+import com.github.kr328.clash.ui.theme.bouncyClickable
 import com.github.kr328.clash.ui.theme.cmfaCardBorder
+import com.github.kr328.clash.ui.theme.pressScale
 import com.github.kr328.clash.ui.theme.tvFocusHighlight
 import com.github.kr328.clash.util.withClash
 import kotlinx.coroutines.Dispatchers
@@ -264,9 +276,12 @@ private fun ConnectionsScreen(
                     verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier.horizontalScroll(rememberScrollState())
                 ) {
+                    val byAppInt = remember { MutableInteractionSource() }
                     FilterChip(
                         selected = groupByApp,
                         onClick = { if (!groupByApp) onToggleGroupByApp() },
+                        interactionSource = byAppInt,
+                        modifier = Modifier.pressScale(byAppInt, 0.94f),
                         label = {
                             Text(
                                 text = stringResource(DesignR.string.opt_conn_by_app),
@@ -278,9 +293,12 @@ private fun ConnectionsScreen(
                             Icon(Icons.Rounded.Apps, contentDescription = null, modifier = Modifier.size(16.dp))
                         }
                     )
+                    val allInt = remember { MutableInteractionSource() }
                     FilterChip(
                         selected = !groupByApp,
                         onClick = { if (groupByApp) onToggleGroupByApp() },
+                        interactionSource = allInt,
+                        modifier = Modifier.pressScale(allInt, 0.94f),
                         label = {
                             Text(
                                 text = stringResource(DesignR.string.opt_conn_all),
@@ -331,6 +349,12 @@ private fun ConnectionsScreen(
                         val appUp = itemsForApp.sumOf { it.upload }
                         val appDown = itemsForApp.sumOf { it.download }
 
+                        val chevronRotation by animateFloatAsState(
+                            targetValue = if (isExpanded) 180f else 0f,
+                            animationSpec = spring(stiffness = Spring.StiffnessMedium),
+                            label = "connChevron"
+                        )
+
                         Card(
                             shape = RoundedCornerShape(18.dp),
                             colors = CardDefaults.cardColors(
@@ -347,7 +371,8 @@ private fun ConnectionsScreen(
                                     verticalAlignment = Alignment.CenterVertically,
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .clickable {
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .bouncyClickable(pressedScale = 0.98f) {
                                             expandedApps = if (isExpanded) expandedApps - pkg else expandedApps + pkg
                                         }
                                 ) {
@@ -387,23 +412,30 @@ private fun ConnectionsScreen(
                                         )
                                     }
                                     Icon(
-                                        imageVector = if (isExpanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                                        imageVector = Icons.Rounded.ExpandMore,
                                         contentDescription = null,
-                                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.graphicsLayer { rotationZ = chevronRotation }
                                     )
                                 }
 
-                                if (isExpanded) {
-                                    HorizontalDivider(
-                                        modifier = Modifier.padding(vertical = 8.dp),
-                                        color = LocalCmfaColors.current.cardBorder
-                                    )
-                                    itemsForApp.forEach { conn ->
-                                        ConnectionRowItem(
-                                            conn = conn,
-                                            appLabel = null,
-                                            onClose = { onCloseConnection(conn.id) }
+                                AnimatedVisibility(
+                                    visible = isExpanded,
+                                    enter = expandVertically(spring(stiffness = Spring.StiffnessMediumLow)) + fadeIn(),
+                                    exit = shrinkVertically(spring(stiffness = Spring.StiffnessMedium)) + fadeOut()
+                                ) {
+                                    Column {
+                                        HorizontalDivider(
+                                            modifier = Modifier.padding(vertical = 8.dp),
+                                            color = LocalCmfaColors.current.cardBorder
                                         )
+                                        itemsForApp.forEach { conn ->
+                                            ConnectionRowItem(
+                                                conn = conn,
+                                                appLabel = null,
+                                                onClose = { onCloseConnection(conn.id) }
+                                            )
+                                        }
                                     }
                                 }
                             }

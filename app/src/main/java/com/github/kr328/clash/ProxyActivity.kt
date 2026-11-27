@@ -3,9 +3,15 @@ package com.github.kr328.clash
 import android.os.Bundle
 import android.view.KeyEvent
 import androidx.activity.compose.setContent
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
@@ -21,6 +27,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -33,7 +40,9 @@ import com.github.kr328.clash.design.R as DesignR
 import com.github.kr328.clash.ui.BaseComposeActivity
 import com.github.kr328.clash.ui.theme.CmfaTheme
 import com.github.kr328.clash.ui.theme.LocalCmfaColors
+import com.github.kr328.clash.ui.theme.bouncyClickable
 import com.github.kr328.clash.ui.theme.cmfaCardBorder
+import com.github.kr328.clash.ui.theme.pressScale
 import com.github.kr328.clash.ui.theme.tvFocusHighlight
 import com.github.kr328.clash.util.RemoteInputController
 import com.github.kr328.clash.util.withClash
@@ -370,17 +379,23 @@ private fun ProxyManagerScreen(
                         ProxySort.Delay to stringResource(DesignR.string.opt_proxy_sort_delay),
                         ProxySort.Title to stringResource(DesignR.string.opt_proxy_sort_name),
                     ).forEach { (mode, label) ->
+                        val chipInteraction = remember { MutableInteractionSource() }
                         FilterChip(
                             selected = sortMode == mode,
                             onClick = { onChangeSort(mode) },
+                            interactionSource = chipInteraction,
+                            modifier = Modifier.pressScale(chipInteraction, 0.94f),
                             label = {
                                 Text(label, maxLines = 1, softWrap = false)
                             }
                         )
                     }
+                    val hideInteraction = remember { MutableInteractionSource() }
                     FilterChip(
                         selected = hideTimeout,
                         onClick = onToggleHideTimeout,
+                        interactionSource = hideInteraction,
+                        modifier = Modifier.pressScale(hideInteraction, 0.94f),
                         label = {
                             Text(
                                 text = stringResource(DesignR.string.opt_proxy_hide_timeout),
@@ -487,16 +502,31 @@ private fun ProxyNodeCard(
     onToggleFavorite: () -> Unit,
 ) {
     val extColors = LocalCmfaColors.current
-    val bgColor = if (isSelected) {
-        MaterialTheme.colorScheme.primaryContainer.copy(alpha = if (extColors.isDark) 0.55f else 0.72f)
-    } else {
-        extColors.cardSurface
-    }
-    val border = if (isSelected) {
-        BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary)
-    } else {
-        cmfaCardBorder()
-    }
+    val bgColor by animateColorAsState(
+        targetValue = if (isSelected) {
+            MaterialTheme.colorScheme.primaryContainer.copy(alpha = if (extColors.isDark) 0.55f else 0.72f)
+        } else {
+            extColors.cardSurface
+        },
+        label = "proxyCardBg"
+    )
+    val borderColor by animateColorAsState(
+        targetValue = if (isSelected) MaterialTheme.colorScheme.primary else extColors.cardBorder,
+        label = "proxyCardBorderColor"
+    )
+    val borderWidth by animateDpAsState(
+        targetValue = if (isSelected) 1.6.dp else 0.8.dp,
+        animationSpec = spring(stiffness = Spring.StiffnessMedium),
+        label = "proxyCardBorderWidth"
+    )
+    val starScale by animateFloatAsState(
+        targetValue = if (isFavorite) 1.15f else 1f,
+        animationSpec = spring(
+            dampingRatio = Spring.DampingRatioLowBouncy,
+            stiffness = Spring.StiffnessMedium
+        ),
+        label = "starBounce"
+    )
 
     val validDelay = proxy.hasValidDelay()
     val delayText = when {
@@ -516,16 +546,18 @@ private fun ProxyNodeCard(
     Card(
         shape = RoundedCornerShape(16.dp),
         colors = CardDefaults.cardColors(containerColor = bgColor),
-        border = border,
+        border = BorderStroke(borderWidth, borderColor),
         elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
         modifier = Modifier
             .fillMaxWidth()
             .tvFocusHighlight(16)
             .clip(RoundedCornerShape(16.dp))
-            .clickable(enabled = selectable, onClick = onSelect)
+            .bouncyClickable(enabled = selectable, pressedScale = 0.96f, onClick = onSelect)
     ) {
         Column(
-            modifier = Modifier.padding(12.dp),
+            modifier = Modifier
+                .animateContentSize()
+                .padding(12.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Row(
@@ -550,7 +582,12 @@ private fun ProxyNodeCard(
                         imageVector = if (isFavorite) Icons.Rounded.Star else Icons.Rounded.StarBorder,
                         contentDescription = stringResource(DesignR.string.opt_proxy_favorite),
                         tint = if (isFavorite) Color(0xFFF59E0B) else MaterialTheme.colorScheme.outline,
-                        modifier = Modifier.size(18.dp)
+                        modifier = Modifier
+                            .size(18.dp)
+                            .graphicsLayer {
+                                scaleX = starScale
+                                scaleY = starScale
+                            }
                     )
                 }
             }

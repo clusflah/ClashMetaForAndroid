@@ -9,10 +9,19 @@ import android.view.KeyEvent
 import android.widget.Toast
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
@@ -52,8 +61,11 @@ import com.github.kr328.clash.design.R as DesignR
 import com.github.kr328.clash.service.store.ServiceStore
 import com.github.kr328.clash.ui.BaseComposeActivity
 import com.github.kr328.clash.ui.theme.CmfaTheme
+import com.github.kr328.clash.ui.theme.LivePulseDot
 import com.github.kr328.clash.ui.theme.LocalCmfaColors
+import com.github.kr328.clash.ui.theme.bouncyClickable
 import com.github.kr328.clash.ui.theme.cmfaCardBorder
+import com.github.kr328.clash.ui.theme.pressScale
 import com.github.kr328.clash.ui.theme.tvFocusHighlight
 import com.github.kr328.clash.util.*
 import kotlinx.coroutines.Dispatchers
@@ -721,7 +733,7 @@ private fun MainDashboardScreen(
                         .fillMaxWidth()
                         .tvFocusHighlight(20)
                         .clip(RoundedCornerShape(20.dp))
-                        .clickable(onClick = tile.onClick)
+                        .bouncyClickable(pressedScale = 0.96f, onClick = tile.onClick)
                 ) {
                     Column(
                         modifier = Modifier.padding(16.dp),
@@ -804,6 +816,7 @@ private fun HeroStatusCard(
         elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
         modifier = Modifier
             .fillMaxWidth()
+            .animateContentSize(spring(stiffness = Spring.StiffnessMediumLow))
             .tvFocusHighlight(24)
     ) {
         Column(
@@ -815,28 +828,39 @@ private fun HeroStatusCard(
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                 modifier = Modifier.fillMaxWidth()
             ) {
+                val badgeBg by animateColorAsState(
+                    targetValue = if (state.running) MaterialTheme.colorScheme.primary
+                    else MaterialTheme.colorScheme.surfaceVariant,
+                    label = "badgeBg"
+                )
                 Box(
                     modifier = Modifier
                         .size(46.dp)
                         .clip(CircleShape)
-                        .background(
-                            if (state.running) MaterialTheme.colorScheme.primary
-                            else MaterialTheme.colorScheme.surfaceVariant
-                        ),
+                        .background(badgeBg),
                     contentAlignment = Alignment.Center
                 ) {
-                    Icon(
-                        imageVector = if (state.running) Icons.Rounded.Shield else Icons.Rounded.PowerSettingsNew,
-                        contentDescription = null,
-                        tint = if (state.running) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(24.dp)
-                    )
+                    AnimatedContent(
+                        targetState = state.running,
+                        transitionSpec = {
+                            (fadeIn() + scaleIn(initialScale = 0.78f))
+                                .togetherWith(fadeOut() + scaleOut(targetScale = 0.78f))
+                        },
+                        label = "heroStatusIcon"
+                    ) { isRunning ->
+                        Icon(
+                            imageVector = if (isRunning) Icons.Rounded.Shield else Icons.Rounded.PowerSettingsNew,
+                            contentDescription = null,
+                            tint = if (isRunning) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(24.dp)
+                        )
+                    }
                 }
 
                 Column(modifier = Modifier.weight(1f)) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
                         Text(
                             text = if (state.running) {
@@ -851,12 +875,7 @@ private fun HeroStatusCard(
                             softWrap = false
                         )
                         if (state.running) {
-                            Box(
-                                modifier = Modifier
-                                    .size(8.dp)
-                                    .clip(CircleShape)
-                                    .background(extColors.success)
-                            )
+                            LivePulseDot(color = extColors.success, dotSize = 8.dp)
                         }
                     }
                     Text(
@@ -872,16 +891,20 @@ private fun HeroStatusCard(
                     )
                 }
 
+                val toggleInteraction = remember { MutableInteractionSource() }
                 if (state.running) {
                     FilledTonalButton(
                         onClick = onToggleClash,
+                        interactionSource = toggleInteraction,
                         shape = RoundedCornerShape(14.dp),
                         contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
                         colors = ButtonDefaults.filledTonalButtonColors(
                             containerColor = extColors.cardSurface.copy(alpha = 0.92f),
                             contentColor = MaterialTheme.colorScheme.error
                         ),
-                        modifier = Modifier.tvFocusHighlight(14)
+                        modifier = Modifier
+                            .pressScale(toggleInteraction, 0.94f)
+                            .tvFocusHighlight(14)
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.Stop,
@@ -899,9 +922,12 @@ private fun HeroStatusCard(
                 } else {
                     Button(
                         onClick = onToggleClash,
+                        interactionSource = toggleInteraction,
                         shape = RoundedCornerShape(14.dp),
                         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
-                        modifier = Modifier.tvFocusHighlight(14)
+                        modifier = Modifier
+                            .pressScale(toggleInteraction, 0.94f)
+                            .tvFocusHighlight(14)
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.PlayArrow,
@@ -977,7 +1003,7 @@ private fun HeroStatusCard(
                                 .clip(RoundedCornerShape(10.dp))
                                 .background(segBg)
                                 .tvFocusHighlight(10)
-                                .clickable { onSwitchMode(mode) }
+                                .bouncyClickable(pressedScale = 0.95f) { onSwitchMode(mode) }
                                 .padding(vertical = 8.dp)
                         ) {
                             Text(

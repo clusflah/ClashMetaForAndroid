@@ -5,6 +5,8 @@ import android.os.Bundle
 import android.widget.Toast
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.animateContentSize
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -26,6 +28,7 @@ import com.github.kr328.clash.ui.BaseComposeActivity
 import com.github.kr328.clash.ui.theme.CmfaTheme
 import com.github.kr328.clash.ui.theme.LocalCmfaColors
 import com.github.kr328.clash.ui.theme.cmfaCardBorder
+import com.github.kr328.clash.ui.theme.pressScale
 import com.github.kr328.clash.util.BackupManager
 import com.github.kr328.clash.util.WebDavClient
 import com.github.kr328.clash.util.WebDavConfig
@@ -257,6 +260,7 @@ private fun BackupSyncScreen(
                 .fillMaxSize()
                 .padding(padding)
                 .verticalScroll(rememberScrollState())
+                .animateContentSize()
                 .padding(horizontal = 16.dp, vertical = 10.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
@@ -304,12 +308,16 @@ private fun BackupSyncScreen(
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                         modifier = Modifier.fillMaxWidth()
                     ) {
+                        val expInt = remember { MutableInteractionSource() }
                         Button(
                             onClick = onExportLocal,
                             enabled = !busy,
+                            interactionSource = expInt,
                             shape = RoundedCornerShape(12.dp),
                             contentPadding = PaddingValues(horizontal = 12.dp, vertical = 12.dp),
-                            modifier = Modifier.weight(1f)
+                            modifier = Modifier
+                                .weight(1f)
+                                .pressScale(expInt, 0.95f)
                         ) {
                             Icon(Icons.Rounded.UploadFile, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(6.dp))
@@ -319,12 +327,16 @@ private fun BackupSyncScreen(
                                 softWrap = false
                             )
                         }
+                        val impInt = remember { MutableInteractionSource() }
                         FilledTonalButton(
                             onClick = onImportLocal,
                             enabled = !busy,
+                            interactionSource = impInt,
                             shape = RoundedCornerShape(12.dp),
                             contentPadding = PaddingValues(horizontal = 12.dp, vertical = 12.dp),
-                            modifier = Modifier.weight(1f)
+                            modifier = Modifier
+                                .weight(1f)
+                                .pressScale(impInt, 0.95f)
                         ) {
                             Icon(Icons.Rounded.Download, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(6.dp))
@@ -395,12 +407,16 @@ private fun BackupSyncScreen(
                             .fillMaxWidth()
                             .padding(top = 4.dp)
                     ) {
+                        val testInt = remember { MutableInteractionSource() }
                         OutlinedButton(
                             onClick = onTestWebDav,
                             enabled = !busy && webDavUrl.isNotBlank(),
+                            interactionSource = testInt,
                             shape = RoundedCornerShape(12.dp),
                             contentPadding = PaddingValues(horizontal = 8.dp, vertical = 11.dp),
-                            modifier = Modifier.weight(1f)
+                            modifier = Modifier
+                                .weight(1f)
+                                .pressScale(testInt, 0.95f)
                         ) {
                             Text(
                                 text = stringResource(DesignR.string.opt_webdav_test),
@@ -408,12 +424,16 @@ private fun BackupSyncScreen(
                                 softWrap = false
                             )
                         }
+                        val upInt = remember { MutableInteractionSource() }
                         Button(
                             onClick = onUploadWebDav,
                             enabled = !busy && webDavUrl.isNotBlank(),
+                            interactionSource = upInt,
                             shape = RoundedCornerShape(12.dp),
                             contentPadding = PaddingValues(horizontal = 8.dp, vertical = 11.dp),
-                            modifier = Modifier.weight(1f)
+                            modifier = Modifier
+                                .weight(1f)
+                                .pressScale(upInt, 0.95f)
                         ) {
                             Text(
                                 text = stringResource(DesignR.string.opt_webdav_upload),
@@ -421,12 +441,16 @@ private fun BackupSyncScreen(
                                 softWrap = false
                             )
                         }
+                        val listInt = remember { MutableInteractionSource() }
                         FilledTonalButton(
                             onClick = onListWebDav,
                             enabled = !busy && webDavUrl.isNotBlank(),
+                            interactionSource = listInt,
                             shape = RoundedCornerShape(12.dp),
                             contentPadding = PaddingValues(horizontal = 8.dp, vertical = 11.dp),
-                            modifier = Modifier.weight(1f)
+                            modifier = Modifier
+                                .weight(1f)
+                                .pressScale(listInt, 0.95f)
                         ) {
                             Text(
                                 text = stringResource(DesignR.string.opt_webdav_list),

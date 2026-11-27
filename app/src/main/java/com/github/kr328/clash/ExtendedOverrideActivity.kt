@@ -3,7 +3,9 @@ package com.github.kr328.clash
 import android.os.Bundle
 import android.widget.Toast
 import androidx.activity.compose.setContent
+import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -26,6 +28,7 @@ import com.github.kr328.clash.ui.BaseComposeActivity
 import com.github.kr328.clash.ui.theme.CmfaTheme
 import com.github.kr328.clash.ui.theme.LocalCmfaColors
 import com.github.kr328.clash.ui.theme.cmfaCardBorder
+import com.github.kr328.clash.ui.theme.pressScale
 import com.github.kr328.clash.util.withClash
 import kotlinx.coroutines.launch
 
@@ -238,6 +241,7 @@ private fun ExtendedOverrideScreen(
                 .fillMaxSize()
                 .padding(padding)
                 .verticalScroll(rememberScrollState())
+                .animateContentSize()
                 .padding(horizontal = 16.dp, vertical = 10.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
@@ -320,9 +324,12 @@ private fun ExtendedOverrideScreen(
                                 "china_doh" to stringResource(DesignR.string.opt_ext_dns_china),
                                 "privacy_dot" to stringResource(DesignR.string.opt_ext_dns_privacy),
                             ).forEach { (key, label) ->
+                                val chipInt = remember { MutableInteractionSource() }
                                 FilterChip(
                                     selected = dnsTemplate == key,
                                     onClick = { onDnsTemplateChange(key) },
+                                    interactionSource = chipInt,
+                                    modifier = Modifier.pressScale(chipInt, 0.94f),
                                     label = { Text(label, maxLines = 1, softWrap = false) }
                                 )
                             }
@@ -460,10 +467,13 @@ private fun ExtendedOverrideScreen(
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.weight(1f)
                         )
+                        val valInt = remember { MutableInteractionSource() }
                         FilledTonalButton(
                             onClick = onValidateMergeYaml,
+                            interactionSource = valInt,
                             shape = RoundedCornerShape(10.dp),
-                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                            modifier = Modifier.pressScale(valInt, 0.94f)
                         ) {
                             Icon(
                                 Icons.Rounded.CheckCircleOutline,
@@ -509,11 +519,15 @@ private fun ExtendedOverrideScreen(
                 }
             }
 
+            val saveInt = remember { MutableInteractionSource() }
             Button(
                 onClick = onSave,
+                interactionSource = saveInt,
                 shape = RoundedCornerShape(14.dp),
                 contentPadding = PaddingValues(vertical = 14.dp),
-                modifier = Modifier.fillMaxWidth()
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .pressScale(saveInt, 0.97f)
             ) {
                 Icon(Icons.Rounded.Save, contentDescription = null, modifier = Modifier.size(18.dp))
                 Spacer(Modifier.width(8.dp))

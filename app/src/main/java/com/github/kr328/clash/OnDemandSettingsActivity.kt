@@ -6,6 +6,8 @@ import android.os.Bundle
 import android.widget.Toast
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.animateContentSize
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -28,6 +30,7 @@ import com.github.kr328.clash.ui.BaseComposeActivity
 import com.github.kr328.clash.ui.theme.CmfaTheme
 import com.github.kr328.clash.ui.theme.LocalCmfaColors
 import com.github.kr328.clash.ui.theme.cmfaCardBorder
+import com.github.kr328.clash.ui.theme.pressScale
 import com.github.kr328.clash.util.OnDemandMonitor
 
 class OnDemandSettingsActivity : BaseComposeActivity() {
@@ -250,9 +253,11 @@ private fun OnDemandScreen(
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                         modifier = Modifier.fillMaxWidth()
                     ) {
+                        val dirInt = remember { MutableInteractionSource() }
                         FilterChip(
                             selected = action == "direct",
                             onClick = { onSelectAction("direct") },
+                            interactionSource = dirInt,
                             label = {
                                 Text(
                                     text = stringResource(DesignR.string.opt_od_action_direct),
@@ -260,11 +265,15 @@ private fun OnDemandScreen(
                                     softWrap = false
                                 )
                             },
-                            modifier = Modifier.weight(1f)
+                            modifier = Modifier
+                                .weight(1f)
+                                .pressScale(dirInt, 0.95f)
                         )
+                        val pauseInt = remember { MutableInteractionSource() }
                         FilterChip(
                             selected = action == "pause",
                             onClick = { onSelectAction("pause") },
+                            interactionSource = pauseInt,
                             label = {
                                 Text(
                                     text = stringResource(DesignR.string.opt_od_action_pause),
@@ -272,7 +281,9 @@ private fun OnDemandScreen(
                                     softWrap = false
                                 )
                             },
-                            modifier = Modifier.weight(1f)
+                            modifier = Modifier
+                                .weight(1f)
+                                .pressScale(pauseInt, 0.95f)
                         )
                     }
                 }
@@ -295,11 +306,15 @@ private fun OnDemandScreen(
                         fontWeight = FontWeight.SemiBold
                     )
 
+                    val detectInt = remember { MutableInteractionSource() }
                     FilledTonalButton(
                         onClick = onDetectWifi,
+                        interactionSource = detectInt,
                         shape = RoundedCornerShape(12.dp),
                         contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
-                        modifier = Modifier.fillMaxWidth()
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .pressScale(detectInt, 0.96f)
                     ) {
                         Icon(
                             Icons.Rounded.WifiFind,
@@ -330,11 +345,14 @@ private fun OnDemandScreen(
                             shape = RoundedCornerShape(12.dp),
                             modifier = Modifier.weight(1f)
                         )
+                        val addInt = remember { MutableInteractionSource() }
                         Button(
                             onClick = { onAddSsid(inputSsid) },
                             enabled = inputSsid.isNotBlank(),
+                            interactionSource = addInt,
                             shape = RoundedCornerShape(12.dp),
-                            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp)
+                            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
+                            modifier = Modifier.pressScale(addInt, 0.94f)
                         ) {
                             Text(
                                 text = stringResource(DesignR.string.opt_od_add_btn),
@@ -351,7 +369,10 @@ private fun OnDemandScreen(
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     } else {
-                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Column(
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier.animateContentSize()
+                        ) {
                             ssids.forEach { ssid ->
                                 Surface(
                                     shape = RoundedCornerShape(12.dp),

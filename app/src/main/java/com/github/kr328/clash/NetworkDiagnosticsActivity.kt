@@ -4,6 +4,10 @@ import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.os.Bundle
 import androidx.activity.compose.setContent
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -29,6 +33,7 @@ import com.github.kr328.clash.ui.BaseComposeActivity
 import com.github.kr328.clash.ui.theme.CmfaTheme
 import com.github.kr328.clash.ui.theme.LocalCmfaColors
 import com.github.kr328.clash.ui.theme.cmfaCardBorder
+import com.github.kr328.clash.ui.theme.pressScale
 import com.github.kr328.clash.ui.theme.tvFocusHighlight
 import com.github.kr328.clash.util.withClash
 import com.github.kr328.clash.util.withProfile
@@ -432,6 +437,7 @@ private fun DiagnosticsScreen(
                     elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
                     modifier = Modifier
                         .fillMaxWidth()
+                        .animateContentSize(spring(stiffness = Spring.StiffnessMediumLow))
                         .tvFocusHighlight(18)
                 ) {
                     Column(
@@ -511,9 +517,12 @@ private fun DiagnosticsScreen(
                                         color = MaterialTheme.colorScheme.onSecondaryContainer
                                     )
                                     if (item.actionLabel != null && item.onAction != null) {
+                                        val actInt = remember { MutableInteractionSource() }
                                         FilledTonalButton(
                                             onClick = item.onAction,
-                                            shape = RoundedCornerShape(10.dp)
+                                            interactionSource = actInt,
+                                            shape = RoundedCornerShape(10.dp),
+                                            modifier = Modifier.pressScale(actInt, 0.94f)
                                         ) {
                                             Text(item.actionLabel, maxLines = 1, softWrap = false)
                                         }
