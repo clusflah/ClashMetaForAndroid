@@ -11,8 +11,9 @@ import android.os.IBinder
 import android.widget.Toast
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -29,11 +30,15 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.core.content.getSystemService
 import com.github.kr328.clash.common.compat.startForegroundServiceCompat
 import com.github.kr328.clash.common.log.Log
@@ -45,14 +50,7 @@ import com.github.kr328.clash.design.model.LogFile
 import com.github.kr328.clash.log.LogcatFilter
 import com.github.kr328.clash.log.LogcatReader
 import com.github.kr328.clash.ui.BaseComposeActivity
-import com.github.kr328.clash.ui.theme.CmfaTheme
-import com.github.kr328.clash.ui.theme.LocalCmfaColors
-import com.github.kr328.clash.ui.theme.bouncyClickable
-import com.github.kr328.clash.ui.theme.cmfaCardBorder
-import com.github.kr328.clash.ui.theme.pressScale
-import com.github.kr328.clash.ui.theme.tvDpadEscapeField
-import com.github.kr328.clash.ui.theme.tvFocusHighlight
-import com.github.kr328.clash.ui.theme.tvTopBarDownTarget
+import com.github.kr328.clash.ui.theme.*
 import com.github.kr328.clash.util.logsDir
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -215,6 +213,67 @@ class LogcatActivity : BaseComposeActivity() {
     }
 }
 
+// Terminal syntax highlighting regexes
+private val REGEX_PROTO_TAG = Regex("\\[(TCP|UDP|DNS|APP|TUN|ICMP|DOH|DOT)\\]", RegexOption.IGNORE_CASE)
+private val REGEX_TARGET_ADDR = Regex("-->\\s*([^\\s]+)")
+private val REGEX_PROCESS = Regex("\\(([a-zA-Z0-9_.-]+\\.[a-zA-Z0-9_.-]+)\\)")
+private val REGEX_MATCH_RULE = Regex("match\\s+([A-Za-z0-9_-]+(?:\\([^)]*\\))?)")
+private val REGEX_USING_CHAIN = Regex("using\\s+(.+)$")
+
+private fun highlightLogSyntax(raw: String): AnnotatedString = buildAnnotatedString {
+    append(raw)
+    // Protocol tag: [TCP], [UDP], [DNS], [APP] -> Cyber Cyan
+    REGEX_PROTO_TAG.findAll(raw).forEach { m ->
+        addStyle(
+            SpanStyle(
+                color = Color(0xFF00E5FF),
+                background = Color(0xFF00E5FF).copy(alpha = 0.14f),
+                fontWeight = FontWeight.Bold
+            ),
+            m.range.first,
+            m.range.last + 1
+        )
+    }
+    // App package in parentheses -> Ice Blue
+    REGEX_PROCESS.findAll(raw).forEach { m ->
+        val g = m.groups[1] ?: return@forEach
+        addStyle(
+            SpanStyle(color = Color(0xFF7DD3FC)),
+            g.range.first,
+            g.range.last + 1
+        )
+    }
+    // Target host:port after --> -> Pure luminous white
+    REGEX_TARGET_ADDR.find(raw)?.groups?.get(1)?.let { g ->
+        addStyle(
+            SpanStyle(color = Color(0xFFFFFFFF), fontWeight = FontWeight.SemiBold),
+            g.range.first,
+            g.range.last + 1
+        )
+    }
+    // Matched rule: RuleSet(...), GeoSite(...), ProcessName(...), MATCH -> Electric Violet
+    REGEX_MATCH_RULE.find(raw)?.groups?.get(1)?.let { g ->
+        addStyle(
+            SpanStyle(color = Color(0xFFA78BFA), fontWeight = FontWeight.SemiBold),
+            g.range.first,
+            g.range.last + 1
+        )
+    }
+    // Outbound node chain: using Proxy[...] / DIRECT / REJECT -> Fluorescent Emerald (or Crimson for REJECT)
+    REGEX_USING_CHAIN.find(raw)?.groups?.get(1)?.let { g ->
+        val outboundColor = when {
+            g.value.contains("REJECT", ignoreCase = true) -> Color(0xFFFB7185)
+            g.value.equals("DIRECT", ignoreCase = true) -> Color(0xFF38BDF8)
+            else -> Color(0xFF34D399)
+        }
+        addStyle(
+            SpanStyle(color = outboundColor, fontWeight = FontWeight.Bold),
+            g.range.first,
+            g.range.last + 1
+        )
+    }
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun LogcatScreen(
@@ -232,7 +291,7 @@ private fun LogcatScreen(
     onExport: () -> Unit,
     onDelete: () -> Unit,
 ) {
-    val extColors = LocalCmfaColors.current
+    val ext = LocalCmfaColors.current
     val timeFmt = remember { SimpleDateFormat("HH:mm:ss", Locale.US) }
     val filtered = remember(messages, searchQuery, selectedLevel) {
         val q = searchQuery.trim()
@@ -252,184 +311,184 @@ private fun LogcatScreen(
 
     val firstContentFocus = remember { FocusRequester() }
 
-    Scaffold(
-        containerColor = MaterialTheme.colorScheme.background,
-        topBar = {
-            TopAppBar(
-                modifier = Modifier.tvTopBarDownTarget(target = firstContentFocus),
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.background
-                ),
-                navigationIcon = {
-                    IconButton(onClick = onBack, modifier = Modifier.tvFocusHighlight(24)) {
-                        Icon(
-                            Icons.AutoMirrored.Rounded.ArrowBack,
-                            contentDescription = stringResource(DesignR.string.opt_back)
-                        )
-                    }
-                },
-                title = {
-                    Column {
-                        Text(
-                            text = stringResource(if (streaming) DesignR.string.opt_log_live else DesignR.string.opt_log_viewer),
-                            fontWeight = FontWeight.Bold,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        Text(
-                            text = stringResource(DesignR.string.opt_log_entries, filtered.size, messages.size),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                },
-                actions = {
-                    if (streaming) {
-                        IconButton(onClick = onToggleAutoScroll, modifier = Modifier.tvFocusHighlight(24)) {
+    HudBackground(active = streaming) {
+        Scaffold(
+            containerColor = Color.Transparent,
+            topBar = {
+                TopAppBar(
+                    modifier = Modifier.tvTopBarDownTarget(target = firstContentFocus),
+                    colors = TopAppBarDefaults.topAppBarColors(
+                        containerColor = Color.Transparent
+                    ),
+                    navigationIcon = {
+                        IconButton(onClick = onBack, modifier = Modifier.tvFocusHighlight(24)) {
                             Icon(
-                                imageVector = if (autoScroll) Icons.Rounded.VerticalAlignTop else Icons.Rounded.Pause,
-                                contentDescription = null
+                                Icons.AutoMirrored.Rounded.ArrowBack,
+                                contentDescription = stringResource(DesignR.string.opt_back)
                             )
                         }
-                        IconButton(onClick = onStopStreaming, modifier = Modifier.tvFocusHighlight(24)) {
-                            Icon(
-                                Icons.Rounded.Stop,
-                                contentDescription = stringResource(DesignR.string.opt_btn_stop)
+                    },
+                    title = {
+                        Column {
+                            Text(
+                                text = stringResource(if (streaming) DesignR.string.opt_log_live else DesignR.string.opt_log_viewer),
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
-                        }
-                    } else {
-                        IconButton(onClick = onExport, modifier = Modifier.tvFocusHighlight(24)) {
-                            Icon(Icons.Rounded.SaveAlt, contentDescription = null)
-                        }
-                        IconButton(onClick = onDelete, modifier = Modifier.tvFocusHighlight(24)) {
-                            Icon(Icons.Rounded.Delete, contentDescription = null)
-                        }
-                    }
-                }
-            )
-        }
-    ) { padding ->
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(padding)
-        ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 8.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                OutlinedTextField(
-                    value = searchQuery,
-                    onValueChange = onSearchChange,
-                    placeholder = {
-                        Text(
-                            text = stringResource(DesignR.string.opt_log_search_hint),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    },
-                    leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
-                    trailingIcon = {
-                        if (searchQuery.isNotEmpty()) {
-                            IconButton(onClick = { onSearchChange("") }) {
-                                Icon(
-                                    Icons.Rounded.Close,
-                                    contentDescription = stringResource(DesignR.string.opt_clear)
-                                )
-                            }
-                        }
-                    },
-                    singleLine = true,
-                    shape = RoundedCornerShape(14.dp),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .tvDpadEscapeField()
-                )
-
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState())
-                ) {
-                    listOf(
-                        null to stringResource(DesignR.string.opt_log_level_all),
-                        LogMessage.Level.Debug to stringResource(DesignR.string.opt_log_level_debug),
-                        LogMessage.Level.Info to stringResource(DesignR.string.opt_log_level_info),
-                        LogMessage.Level.Warning to stringResource(DesignR.string.opt_log_level_warn),
-                        LogMessage.Level.Error to stringResource(DesignR.string.opt_log_level_error),
-                    ).forEachIndexed { idx, (level, label) ->
-                        val chipInt = remember { MutableInteractionSource() }
-                        FilterChip(
-                            selected = selectedLevel == level,
-                            onClick = { onSelectLevel(level) },
-                            interactionSource = chipInt,
-                            modifier = Modifier
-                                .then(if (idx == 0) Modifier.focusRequester(firstContentFocus) else Modifier)
-                                .pressScale(chipInt, 0.94f)
-                                .tvFocusHighlight(10),
-                            label = { Text(label, maxLines = 1, softWrap = false) }
-                        )
-                    }
-                }
-            }
-
-            LazyColumn(
-                state = listState,
-                contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = 4.dp, bottom = 24.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-                modifier = Modifier.fillMaxSize()
-            ) {
-                items(filtered) { msg ->
-                    val (levelColor, levelLabel) = when (msg.level) {
-                        LogMessage.Level.Error -> MaterialTheme.colorScheme.error to stringResource(DesignR.string.opt_log_level_error)
-                        LogMessage.Level.Warning -> extColors.warning to stringResource(DesignR.string.opt_log_level_warn)
-                        LogMessage.Level.Info -> MaterialTheme.colorScheme.primary to stringResource(DesignR.string.opt_log_level_info)
-                        LogMessage.Level.Debug -> MaterialTheme.colorScheme.secondary to stringResource(DesignR.string.opt_log_level_debug)
-                        else -> MaterialTheme.colorScheme.onSurfaceVariant to msg.level.name
-                    }
-                    Surface(
-                        shape = RoundedCornerShape(12.dp),
-                        color = extColors.cardSurface,
-                        border = cmfaCardBorder(),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(12.dp))
-                            .bouncyClickable(pressedScale = 0.98f) { onCopyMessage(msg) }
-                    ) {
-                        Column(modifier = Modifier.padding(12.dp)) {
                             Row(
-                                horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically,
-                                modifier = Modifier.fillMaxWidth()
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
                             ) {
-                                Surface(
-                                    shape = RoundedCornerShape(6.dp),
-                                    color = levelColor.copy(alpha = 0.14f)
-                                ) {
-                                    Text(
-                                        text = levelLabel,
-                                        style = MaterialTheme.typography.labelSmall,
-                                        fontWeight = FontWeight.Bold,
-                                        color = levelColor,
-                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                                    )
+                                if (streaming) {
+                                    LivePulseDot(color = ext.success, dotSize = 5.dp)
                                 }
                                 Text(
-                                    text = timeFmt.format(msg.time),
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    text = stringResource(DesignR.string.opt_log_entries, filtered.size, messages.size),
+                                    style = HudMonoTextStyle.copy(fontSize = 11.sp),
+                                    color = if (streaming) ext.accentCyan else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
                                 )
                             }
-                            Spacer(Modifier.height(6.dp))
-                            Text(
-                                text = msg.message,
-                                style = MaterialTheme.typography.bodySmall,
-                                fontFamily = FontFamily.Monospace
+                        }
+                    },
+                    actions = {
+                        if (streaming) {
+                            IconButton(onClick = onToggleAutoScroll, modifier = Modifier.tvFocusHighlight(24)) {
+                                Icon(
+                                    imageVector = if (autoScroll) Icons.Rounded.VerticalAlignTop else Icons.Rounded.Pause,
+                                    contentDescription = null
+                                )
+                            }
+                            IconButton(onClick = onStopStreaming, modifier = Modifier.tvFocusHighlight(24)) {
+                                Icon(
+                                    Icons.Rounded.Stop,
+                                    contentDescription = stringResource(DesignR.string.opt_btn_stop)
+                                )
+                            }
+                        } else {
+                            IconButton(onClick = onExport, modifier = Modifier.tvFocusHighlight(24)) {
+                                Icon(Icons.Rounded.SaveAlt, contentDescription = null)
+                            }
+                            IconButton(onClick = onDelete, modifier = Modifier.tvFocusHighlight(24)) {
+                                Icon(Icons.Rounded.Delete, contentDescription = null)
+                            }
+                        }
+                    }
+                )
+            }
+        ) { padding ->
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(padding)
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 14.dp, vertical = 8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    HudSearchBar(
+                        value = searchQuery,
+                        onValueChange = onSearchChange,
+                        placeholder = stringResource(DesignR.string.opt_log_search_hint),
+                        clearDescription = stringResource(DesignR.string.opt_clear)
+                    )
+
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState())
+                    ) {
+                        listOf(
+                            Triple(null, stringResource(DesignR.string.opt_log_level_all), ext.accentCyan),
+                            Triple(LogMessage.Level.Debug, stringResource(DesignR.string.opt_log_level_debug), Color(0xFF94A3B8)),
+                            Triple(LogMessage.Level.Info, stringResource(DesignR.string.opt_log_level_info), ext.accentCyan),
+                            Triple(LogMessage.Level.Warning, stringResource(DesignR.string.opt_log_level_warn), ext.warning),
+                            Triple(LogMessage.Level.Error, stringResource(DesignR.string.opt_log_level_error), ext.danger),
+                        ).forEachIndexed { idx, (level, label, accent) ->
+                            HudFilterPill(
+                                label = label,
+                                selected = selectedLevel == level,
+                                onClick = { onSelectLevel(level) },
+                                accentColor = accent,
+                                modifier = if (idx == 0) Modifier.focusRequester(firstContentFocus) else Modifier
+                            )
+                        }
+                    }
+                }
+
+                // High-density dark HUD terminal viewport
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(start = 10.dp, end = 10.dp, bottom = 10.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(ext.terminalBg)
+                        .border(cmfaCardBorder(highlighted = streaming), RoundedCornerShape(12.dp))
+                ) {
+                    LazyColumn(
+                        state = listState,
+                        contentPadding = PaddingValues(vertical = 4.dp),
+                        modifier = Modifier.fillMaxSize()
+                    ) {
+                        items(filtered) { msg ->
+                            val (levelColor, shortTag) = when (msg.level) {
+                                LogMessage.Level.Error -> Color(0xFFFB7185) to "ERR"
+                                LogMessage.Level.Warning -> Color(0xFFFBBF24) to "WRN"
+                                LogMessage.Level.Info -> Color(0xFF38BDF8) to "INF"
+                                LogMessage.Level.Debug -> Color(0xFF94A3B8) to "DBG"
+                                else -> Color(0xFF94A3B8) to "LOG"
+                            }
+                            val highlighted = remember(msg.message) { highlightLogSyntax(msg.message) }
+
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .bouncyClickable(pressedScale = 0.99f, haptic = false) {
+                                        onCopyMessage(msg)
+                                    }
+                                    .padding(horizontal = 10.dp, vertical = 6.dp)
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Text(
+                                        text = timeFmt.format(msg.time),
+                                        style = HudMonoTextStyle.copy(fontSize = 10.sp),
+                                        color = Color(0xFF64748B)
+                                    )
+                                    Text(
+                                        text = shortTag,
+                                        style = HudMonoTextStyle.copy(
+                                            fontSize = 10.sp,
+                                            fontWeight = FontWeight.Bold
+                                        ),
+                                        color = levelColor,
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(3.dp))
+                                            .background(levelColor.copy(alpha = 0.14f))
+                                            .padding(horizontal = 4.dp, vertical = 0.5.dp)
+                                    )
+                                }
+                                Spacer(Modifier.height(3.dp))
+                                Text(
+                                    text = highlighted,
+                                    style = HudMonoTextStyle.copy(
+                                        fontSize = 11.5.sp,
+                                        lineHeight = 16.sp
+                                    ),
+                                    color = Color(0xFFCBD5E1)
+                                )
+                            }
+                            HorizontalDivider(
+                                thickness = 0.5.dp,
+                                color = ext.terminalDivider
                             )
                         }
                     }

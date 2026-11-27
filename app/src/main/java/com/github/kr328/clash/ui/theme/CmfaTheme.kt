@@ -3,7 +3,10 @@ package com.github.kr328.clash.ui.theme
 import android.os.Build
 import android.view.HapticFeedbackConstants
 import android.view.KeyEvent as NativeKeyEvent
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloat
@@ -12,23 +15,45 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.InteractionSource
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
 import androidx.compose.material3.darkColorScheme
-import androidx.compose.material3.dynamicDarkColorScheme
-import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -42,104 +67,173 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.github.kr328.clash.design.model.DarkMode
 import com.github.kr328.clash.design.store.UiStore
 
-private val ClashLightColorScheme = lightColorScheme(
-    primary = Color(0xFF1A56DB),
-    onPrimary = Color.White,
-    primaryContainer = Color(0xFFDBEAFE),
-    onPrimaryContainer = Color(0xFF0A2463),
-    secondary = Color(0xFF475569),
-    onSecondary = Color.White,
-    secondaryContainer = Color(0xFFE2E8F0),
-    onSecondaryContainer = Color(0xFF0F172A),
-    tertiary = Color(0xFF0D9488),
-    onTertiary = Color.White,
-    tertiaryContainer = Color(0xFFCCFBF1),
-    onTertiaryContainer = Color(0xFF042F2E),
-    background = Color(0xFFF5F7FB),
-    onBackground = Color(0xFF111827),
-    surface = Color(0xFFF5F7FB),
-    onSurface = Color(0xFF111827),
-    surfaceVariant = Color(0xFFE8EEF7),
-    onSurfaceVariant = Color(0xFF4B5563),
-    outline = Color(0xFF94A3B8),
-    outlineVariant = Color(0xFFDCE3EE),
-    error = Color(0xFFDC2626),
-    onError = Color.White,
+/**
+ * Route A (Dark): Deep Space Glassmorphism HUD (Linear / Raycast inspired)
+ * Converged high-energy cold palette: Cyber Cyan (#00E5FF) & Electric Violet (#7C3AED).
+ */
+private val HudDarkColorScheme = darkColorScheme(
+    primary = Color(0xFF00E5FF),
+    onPrimary = Color(0xFF031720),
+    primaryContainer = Color(0xFF0B2738),
+    onPrimaryContainer = Color(0xFFCCF7FF),
+    secondary = Color(0xFF8B5CF6),
+    onSecondary = Color(0xFFFFFFFF),
+    secondaryContainer = Color(0xFF1F1B3A),
+    onSecondaryContainer = Color(0xFFDDD6FE),
+    tertiary = Color(0xFF10B981),
+    onTertiary = Color(0xFF022C22),
+    tertiaryContainer = Color(0xFF0A2E25),
+    onTertiaryContainer = Color(0xFFA7F3D0),
+    background = Color(0xFF080B12),
+    onBackground = Color(0xFFEFF4FB),
+    surface = Color(0xFF080B12),
+    onSurface = Color(0xFFEFF4FB),
+    surfaceVariant = Color(0xFF121927),
+    onSurfaceVariant = Color(0xFF8A99B3),
+    outline = Color(0xFF334155),
+    outlineVariant = Color(0xFF1E293B),
+    error = Color(0xFFF43F5E),
+    onError = Color(0xFFFFFFFF),
+    errorContainer = Color(0xFF3A101B),
+    onErrorContainer = Color(0xFFFFD6DE),
 )
 
-private val ClashDarkColorScheme = darkColorScheme(
-    primary = Color(0xFF93C5FD),
-    onPrimary = Color(0xFF082F49),
-    primaryContainer = Color(0xFF1E3A5F),
-    onPrimaryContainer = Color(0xFFDBEAFE),
-    secondary = Color(0xFFCBD5E1),
-    onSecondary = Color(0xFF1E293B),
-    secondaryContainer = Color(0xFF283548),
-    onSecondaryContainer = Color(0xFFE2E8F0),
-    tertiary = Color(0xFF5EEAD4),
-    onTertiary = Color(0xFF042F2E),
-    tertiaryContainer = Color(0xFF115E59),
-    onTertiaryContainer = Color(0xFFCCFBF1),
-    background = Color(0xFF0D1117),
-    onBackground = Color(0xFFE6EDF3),
-    surface = Color(0xFF0D1117),
-    onSurface = Color(0xFFE6EDF3),
-    surfaceVariant = Color(0xFF1C2330),
-    onSurfaceVariant = Color(0xFF9BA7B8),
-    outline = Color(0xFF4B5563),
-    outlineVariant = Color(0xFF2A3444),
-    error = Color(0xFFFCA5A5),
-    onError = Color(0xFF7F1D1D),
+/**
+ * Route B (Light): Technical Cold Silver Industrial HUD (Nothing OS / Precision Instrument inspired)
+ * Converged metallic silver-gray canvas + crisp monochrome + Electric Blue & Tech Cyan accents.
+ */
+private val HudLightColorScheme = lightColorScheme(
+    primary = Color(0xFF2563EB),
+    onPrimary = Color(0xFFFFFFFF),
+    primaryContainer = Color(0xFFDBEAFE),
+    onPrimaryContainer = Color(0xFF0F2557),
+    secondary = Color(0xFF6366F1),
+    onSecondary = Color(0xFFFFFFFF),
+    secondaryContainer = Color(0xFFE0E7FF),
+    onSecondaryContainer = Color(0xFF1E1B4B),
+    tertiary = Color(0xFF059669),
+    onTertiary = Color(0xFFFFFFFF),
+    tertiaryContainer = Color(0xFFD1FAE5),
+    onTertiaryContainer = Color(0xFF064E3B),
+    background = Color(0xFFEAEFF5),
+    onBackground = Color(0xFF0F172A),
+    surface = Color(0xFFEAEFF5),
+    onSurface = Color(0xFF0F172A),
+    surfaceVariant = Color(0xFFDFE6F0),
+    onSurfaceVariant = Color(0xFF526075),
+    outline = Color(0xFF94A3B8),
+    outlineVariant = Color(0xFFCBD5E1),
+    error = Color(0xFFE11D48),
+    onError = Color(0xFFFFFFFF),
+    errorContainer = Color(0xFFFFE4E6),
+    onErrorContainer = Color(0xFF881337),
 )
 
 @Immutable
 data class CmfaExtendedColors(
     val isDark: Boolean,
+    val canvasBg: Color,
     val cardSurface: Color,
+    val cardSurfaceElevated: Color,
+    val recessedSurface: Color,
     val cardBorder: Color,
+    val borderHighlightStart: Color,
+    val borderHighlightEnd: Color,
+    val accentCyan: Color,
+    val accentViolet: Color,
+    val techAccent: Color,
+    val reticleColor: Color,
+    val terminalBg: Color,
+    val terminalDivider: Color,
     val success: Color,
     val successContainer: Color,
     val warning: Color,
     val warningContainer: Color,
-)
-
-private val LightExtendedColors = CmfaExtendedColors(
-    isDark = false,
-    cardSurface = Color(0xFFFFFFFF),
-    cardBorder = Color(0xFFE2E8F0),
-    success = Color(0xFF15803D),
-    successContainer = Color(0xFFDCFCE7),
-    warning = Color(0xFFD97706),
-    warningContainer = Color(0xFFFEF3C7),
+    val danger: Color,
 )
 
 private val DarkExtendedColors = CmfaExtendedColors(
     isDark = true,
-    cardSurface = Color(0xFF161C26),
-    cardBorder = Color(0xFF263042),
-    success = Color(0xFF4ADE80),
-    successContainer = Color(0xFF143524),
-    warning = Color(0xFFFBBF24),
-    warningContainer = Color(0xFF3A2A10),
+    canvasBg = Color(0xFF080B12),
+    cardSurface = Color(0xFF111827).copy(alpha = 0.72f),
+    cardSurfaceElevated = Color(0xFF151F32).copy(alpha = 0.84f),
+    recessedSurface = Color(0xFF0A0F1A),
+    cardBorder = Color.White.copy(alpha = 0.08f),
+    borderHighlightStart = Color.White.copy(alpha = 0.19f),
+    borderHighlightEnd = Color.White.copy(alpha = 0.02f),
+    accentCyan = Color(0xFF00E5FF),
+    accentViolet = Color(0xFF7C3AED),
+    techAccent = Color(0xFF00E5FF),
+    reticleColor = Color(0xFF00E5FF).copy(alpha = 0.42f),
+    terminalBg = Color(0xFF060910),
+    terminalDivider = Color.White.copy(alpha = 0.06f),
+    success = Color(0xFF10B981),
+    successContainer = Color(0xFF0A2E25),
+    warning = Color(0xFFF59E0B),
+    warningContainer = Color(0xFF332309),
+    danger = Color(0xFFF43F5E),
 )
 
-val LocalCmfaColors = staticCompositionLocalOf { LightExtendedColors }
+private val LightExtendedColors = CmfaExtendedColors(
+    isDark = false,
+    canvasBg = Color(0xFFEAEFF5),
+    cardSurface = Color(0xFFFFFFFF).copy(alpha = 0.84f),
+    cardSurfaceElevated = Color(0xFFFFFFFF).copy(alpha = 0.94f),
+    recessedSurface = Color(0xFFDFE6F0),
+    cardBorder = Color(0xFF64748B).copy(alpha = 0.16f),
+    borderHighlightStart = Color(0xFFFFFFFF).copy(alpha = 0.95f),
+    borderHighlightEnd = Color(0xFF64748B).copy(alpha = 0.22f),
+    accentCyan = Color(0xFF0284C7),
+    accentViolet = Color(0xFF6366F1),
+    techAccent = Color(0xFF2563EB),
+    reticleColor = Color(0xFF2563EB).copy(alpha = 0.40f),
+    terminalBg = Color(0xFF0C1220),
+    terminalDivider = Color.White.copy(alpha = 0.08f),
+    success = Color(0xFF059669),
+    successContainer = Color(0xFFD1FAE5),
+    warning = Color(0xFFD97706),
+    warningContainer = Color(0xFFFEF3C7),
+    danger = Color(0xFFE11D48),
+)
+
+val LocalCmfaColors = staticCompositionLocalOf { DarkExtendedColors }
+
+/** Tabular monospace style so rapid speed/latency updates never jitter horizontally. */
+val HudMonoTextStyle = TextStyle(
+    fontFamily = FontFamily.Monospace,
+    fontFeatureSettings = "tnum",
+)
 
 @Composable
 fun CmfaTheme(
@@ -153,25 +247,7 @@ fun CmfaTheme(
         DarkMode.ForceDark -> true
     }
 
-    val colorScheme = when {
-        Build.VERSION.SDK_INT >= Build.VERSION_CODES.S -> {
-            val dynamic = if (useDark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
-            if (useDark) {
-                dynamic.copy(
-                    background = Color(0xFF0E1117),
-                    surface = Color(0xFF0E1117),
-                )
-            } else {
-                dynamic.copy(
-                    background = Color(0xFFF6F7FB),
-                    surface = Color(0xFFF6F7FB),
-                )
-            }
-        }
-        useDark -> ClashDarkColorScheme
-        else -> ClashLightColorScheme
-    }
-
+    val colorScheme = if (useDark) HudDarkColorScheme else HudLightColorScheme
     val extendedColors = remember(useDark) {
         if (useDark) DarkExtendedColors else LightExtendedColors
     }
@@ -185,8 +261,589 @@ fun CmfaTheme(
 }
 
 @Composable
-fun cmfaCardBorder(): BorderStroke =
-    BorderStroke(0.8.dp, LocalCmfaColors.current.cardBorder)
+fun cmfaCardBorder(highlighted: Boolean = false): BorderStroke {
+    val ext = LocalCmfaColors.current
+    val brush = if (highlighted) {
+        Brush.linearGradient(
+            colors = listOf(
+                ext.accentCyan.copy(alpha = if (ext.isDark) 0.58f else 0.55f),
+                ext.accentViolet.copy(alpha = if (ext.isDark) 0.34f else 0.28f),
+                ext.borderHighlightEnd,
+            )
+        )
+    } else {
+        Brush.linearGradient(
+            colors = listOf(ext.borderHighlightStart, ext.borderHighlightEnd)
+        )
+    }
+    return BorderStroke(1.dp, brush)
+}
+
+/**
+ * Full-screen futuristic canvas:
+ * - Dark mode: Deep space #080B12 + soft radial Cyber Cyan / Electric Violet ambient glow orbs + subtle micro-grid.
+ * - Light mode: Cool metallic silver #EAEFF5 + Nothing-OS style precision dot matrix + faint electric glow.
+ */
+@Composable
+fun HudBackground(
+    active: Boolean = false,
+    modifier: Modifier = Modifier,
+    content: @Composable BoxScope.() -> Unit,
+) {
+    val ext = LocalCmfaColors.current
+    val glowAlpha by animateFloatAsState(
+        targetValue = if (active) 1f else 0.35f,
+        animationSpec = tween(durationMillis = 650, easing = FastOutSlowInEasing),
+        label = "ambientGlow"
+    )
+
+    Box(
+        modifier = modifier
+            .fillMaxSize()
+            .background(ext.canvasBg)
+    ) {
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            val w = size.width
+            val h = size.height
+
+            if (ext.isDark) {
+                // Top-left cyan ambient orb
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        colors = listOf(
+                            ext.accentCyan.copy(alpha = 0.14f * glowAlpha),
+                            Color.Transparent
+                        ),
+                        center = Offset(w * 0.15f, h * 0.08f),
+                        radius = w * 0.95f
+                    ),
+                    radius = w * 0.95f,
+                    center = Offset(w * 0.15f, h * 0.08f)
+                )
+                // Mid-right electric violet ambient orb
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        colors = listOf(
+                            ext.accentViolet.copy(alpha = 0.13f * glowAlpha),
+                            Color.Transparent
+                        ),
+                        center = Offset(w * 0.92f, h * 0.32f),
+                        radius = w * 0.85f
+                    ),
+                    radius = w * 0.85f,
+                    center = Offset(w * 0.92f, h * 0.32f)
+                )
+                // Subtle HUD technical dot texture (2.5% alpha)
+                val step = 28.dp.toPx()
+                val dotColor = Color.White.copy(alpha = 0.03f)
+                var y = step
+                while (y < h) {
+                    var x = step
+                    while (x < w) {
+                        drawCircle(dotColor, radius = 0.8.dp.toPx(), center = Offset(x, y))
+                        x += step
+                    }
+                    y += step
+                }
+            } else {
+                // Light mode Route B: Cold metallic silver + precision dot matrix + faint electric glow
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        colors = listOf(
+                            ext.techAccent.copy(alpha = 0.11f * glowAlpha),
+                            Color.Transparent
+                        ),
+                        center = Offset(w * 0.18f, h * 0.06f),
+                        radius = w * 0.85f
+                    ),
+                    radius = w * 0.85f,
+                    center = Offset(w * 0.18f, h * 0.06f)
+                )
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        colors = listOf(
+                            ext.accentViolet.copy(alpha = 0.07f * glowAlpha),
+                            Color.Transparent
+                        ),
+                        center = Offset(w * 0.88f, h * 0.28f),
+                        radius = w * 0.75f
+                    ),
+                    radius = w * 0.75f,
+                    center = Offset(w * 0.88f, h * 0.28f)
+                )
+                val step = 20.dp.toPx()
+                val dotColor = Color(0xFF475569).copy(alpha = 0.10f)
+                var y = step * 0.5f
+                while (y < h) {
+                    var x = step * 0.5f
+                    while (x < w) {
+                        drawCircle(dotColor, radius = 0.85.dp.toPx(), center = Offset(x, y))
+                        x += step
+                    }
+                    y += step
+                }
+            }
+        }
+
+        content()
+    }
+}
+
+/**
+ * Precision L-shaped HUD corner reticles drawn on key telemetry panels.
+ */
+fun Modifier.hudCornerReticles(
+    color: Color,
+    armLength: Dp = 8.dp,
+    strokeWidth: Dp = 1.2.dp,
+    inset: Dp = 6.dp,
+): Modifier = this.drawWithContent {
+    drawContent()
+    val len = armLength.toPx()
+    val sw = strokeWidth.toPx()
+    val pad = inset.toPx()
+    val w = size.width
+    val h = size.height
+
+    // Top-left
+    drawLine(color, Offset(pad, pad), Offset(pad + len, pad), sw, StrokeCap.Square)
+    drawLine(color, Offset(pad, pad), Offset(pad, pad + len), sw, StrokeCap.Square)
+    // Top-right
+    drawLine(color, Offset(w - pad, pad), Offset(w - pad - len, pad), sw, StrokeCap.Square)
+    drawLine(color, Offset(w - pad, pad), Offset(w - pad, pad + len), sw, StrokeCap.Square)
+    // Bottom-left
+    drawLine(color, Offset(pad, h - pad), Offset(pad + len, h - pad), sw, StrokeCap.Square)
+    drawLine(color, Offset(pad, h - pad), Offset(pad, h - pad - len), sw, StrokeCap.Square)
+    // Bottom-right
+    drawLine(color, Offset(w - pad, h - pad), Offset(w - pad - len, h - pad), sw, StrokeCap.Square)
+    drawLine(color, Offset(w - pad, h - pad), Offset(w - pad, h - pad - len), sw, StrokeCap.Square)
+}
+
+/**
+ * Translucent HUD panel with 1px linear-gradient specular edge border (no chunky solid borders).
+ */
+@Composable
+fun HudGlassSurface(
+    modifier: Modifier = Modifier,
+    cornerRadius: Dp = 14.dp,
+    highlighted: Boolean = false,
+    elevated: Boolean = false,
+    showReticles: Boolean = false,
+    content: @Composable BoxScope.() -> Unit,
+) {
+    val ext = LocalCmfaColors.current
+    val shape = RoundedCornerShape(cornerRadius)
+    val bg = if (elevated) ext.cardSurfaceElevated else ext.cardSurface
+    val border = cmfaCardBorder(highlighted = highlighted)
+
+    Box(
+        modifier = modifier
+            .clip(shape)
+            .background(bg)
+            .border(border, shape)
+            .then(
+                if (showReticles) Modifier.hudCornerReticles(
+                    color = if (highlighted) ext.accentCyan.copy(alpha = 0.55f) else ext.reticleColor
+                ) else Modifier
+            ),
+        content = content
+    )
+}
+
+/**
+ * Borderless recessed HUD search bar (replaces heavy form-style OutlinedTextField).
+ */
+@Composable
+fun HudSearchBar(
+    value: String,
+    onValueChange: (String) -> Unit,
+    placeholder: String,
+    clearDescription: String,
+    modifier: Modifier = Modifier,
+) {
+    val ext = LocalCmfaColors.current
+    val interactionSource = remember { MutableInteractionSource() }
+    val focused by interactionSource.collectIsFocusedAsState()
+    val borderColor by animateColorAsState(
+        targetValue = if (focused) ext.accentCyan.copy(alpha = 0.65f) else ext.cardBorder,
+        label = "searchBorder"
+    )
+
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = modifier
+            .fillMaxWidth()
+            .height(44.dp)
+            .clip(RoundedCornerShape(12.dp))
+            .background(ext.recessedSurface)
+            .border(1.dp, borderColor, RoundedCornerShape(12.dp))
+            .padding(horizontal = 12.dp)
+    ) {
+        Icon(
+            imageVector = Icons.Rounded.Search,
+            contentDescription = null,
+            tint = if (focused) ext.accentCyan else MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.size(18.dp)
+        )
+        Spacer(Modifier.width(8.dp))
+        Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
+            if (value.isEmpty()) {
+                Text(
+                    text = placeholder,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            BasicTextField(
+                value = value,
+                onValueChange = onValueChange,
+                singleLine = true,
+                interactionSource = interactionSource,
+                textStyle = MaterialTheme.typography.bodyMedium.copy(
+                    color = MaterialTheme.colorScheme.onSurface
+                ),
+                cursorBrush = SolidColor(ext.accentCyan),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .tvDpadEscapeField()
+            )
+        }
+        if (value.isNotEmpty()) {
+            IconButton(
+                onClick = { onValueChange("") },
+                modifier = Modifier.size(28.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Close,
+                    contentDescription = clearDescription,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(16.dp)
+                )
+            }
+        }
+    }
+}
+
+/**
+ * Recessed HUD filter pill with glowing hairline active border (replaces heavy outline FilterChip).
+ */
+@Composable
+fun HudFilterPill(
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    leadingIcon: ImageVector? = null,
+    accentColor: Color = LocalCmfaColors.current.accentCyan,
+) {
+    val ext = LocalCmfaColors.current
+    val bg by animateColorAsState(
+        targetValue = if (selected) accentColor.copy(alpha = if (ext.isDark) 0.14f else 0.12f)
+        else ext.recessedSurface,
+        label = "pillBg"
+    )
+    val borderColor by animateColorAsState(
+        targetValue = if (selected) accentColor.copy(alpha = 0.65f) else ext.cardBorder,
+        label = "pillBorder"
+    )
+    val textColor by animateColorAsState(
+        targetValue = if (selected) {
+            if (ext.isDark) accentColor else MaterialTheme.colorScheme.primary
+        } else {
+            MaterialTheme.colorScheme.onSurfaceVariant
+        },
+        label = "pillText"
+    )
+
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(5.dp),
+        modifier = modifier
+            .clip(RoundedCornerShape(10.dp))
+            .background(bg)
+            .border(1.dp, borderColor, RoundedCornerShape(10.dp))
+            .tvFocusHighlight(10)
+            .bouncyClickable(pressedScale = 0.94f, onClick = onClick)
+            .padding(horizontal = 11.dp, vertical = 7.dp)
+    ) {
+        if (leadingIcon != null) {
+            Icon(
+                imageVector = leadingIcon,
+                contentDescription = null,
+                tint = textColor,
+                modifier = Modifier.size(14.dp)
+            )
+        }
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelMedium,
+            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+            color = textColor,
+            maxLines = 1,
+            softWrap = false
+        )
+    }
+}
+
+/**
+ * Compact monospace technical protocol badge (e.g. VLESS, TROJAN, FALLBACK).
+ */
+@Composable
+fun HudTechBadge(
+    text: String,
+    modifier: Modifier = Modifier,
+    accent: Color = MaterialTheme.colorScheme.onSurfaceVariant,
+) {
+    val ext = LocalCmfaColors.current
+    Surface(
+        shape = RoundedCornerShape(5.dp),
+        color = accent.copy(alpha = if (ext.isDark) 0.10f else 0.08f),
+        border = BorderStroke(0.7.dp, accent.copy(alpha = 0.28f)),
+        modifier = modifier
+    ) {
+        Text(
+            text = text.uppercase(),
+            style = HudMonoTextStyle.copy(
+                fontSize = 9.5.sp,
+                fontWeight = FontWeight.SemiBold,
+                letterSpacing = 0.5.sp,
+            ),
+            color = accent,
+            maxLines = 1,
+            softWrap = false,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp)
+        )
+    }
+}
+
+/**
+ * Real-time translucent gradient sparkline for live upload / download telemetry.
+ */
+@Composable
+fun HudSparkline(
+    samples: List<Float>,
+    lineColor: Color,
+    modifier: Modifier = Modifier,
+) {
+    Canvas(modifier = modifier) {
+        if (samples.size < 2) return@Canvas
+        val w = size.width
+        val h = size.height
+        val maxVal = (samples.maxOrNull() ?: 0f).coerceAtLeast(1024f)
+        val stepX = w / (samples.size - 1).coerceAtLeast(1)
+
+        val linePath = Path()
+        val fillPath = Path()
+        samples.forEachIndexed { idx, value ->
+            val ratio = (value / maxVal).coerceIn(0f, 1f)
+            val x = idx * stepX
+            val y = h - (ratio * h * 0.78f) - h * 0.08f
+            if (idx == 0) {
+                linePath.moveTo(x, y)
+                fillPath.moveTo(x, h)
+                fillPath.lineTo(x, y)
+            } else {
+                val prevX = (idx - 1) * stepX
+                val prevRatio = (samples[idx - 1] / maxVal).coerceIn(0f, 1f)
+                val prevY = h - (prevRatio * h * 0.78f) - h * 0.08f
+                val ctrlX = (prevX + x) * 0.5f
+                linePath.cubicTo(ctrlX, prevY, ctrlX, y, x, y)
+                fillPath.cubicTo(ctrlX, prevY, ctrlX, y, x, y)
+            }
+        }
+        fillPath.lineTo(w, h)
+        fillPath.close()
+
+        drawPath(
+            path = fillPath,
+            brush = Brush.verticalGradient(
+                colors = listOf(
+                    lineColor.copy(alpha = 0.24f),
+                    lineColor.copy(alpha = 0.01f),
+                )
+            )
+        )
+        drawPath(
+            path = linePath,
+            color = lineColor.copy(alpha = 0.80f),
+            style = Stroke(width = 1.5.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
+        )
+    }
+}
+
+/**
+ * Rolling animated tabular numeric readout for live speeds & traffic counters.
+ */
+@Composable
+fun AnimatedNumericText(
+    text: String,
+    style: TextStyle,
+    color: Color,
+    modifier: Modifier = Modifier,
+) {
+    AnimatedContent(
+        targetState = text,
+        transitionSpec = {
+            (slideInVertically(tween(180)) { it / 4 } + fadeIn(tween(160)))
+                .togetherWith(slideOutVertically(tween(140)) { -it / 4 } + fadeOut(tween(120)))
+        },
+        label = "rollingCounter",
+        modifier = modifier
+    ) { value ->
+        Text(
+            text = value,
+            style = style.merge(HudMonoTextStyle),
+            color = color,
+            maxLines = 1,
+            softWrap = false,
+            overflow = TextOverflow.Ellipsis
+        )
+    }
+}
+
+/**
+ * Energy core orbital badge: concentric breathing pulse rings + slow rotating sweep arc when active.
+ */
+@Composable
+fun HudEnergyOrb(
+    running: Boolean,
+    icon: ImageVector,
+    modifier: Modifier = Modifier,
+) {
+    val ext = LocalCmfaColors.current
+    val infinite = rememberInfiniteTransition(label = "energyOrb")
+    val sweepAngle by infinite.animateFloat(
+        initialValue = 0f,
+        targetValue = 360f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 3600, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart
+        ),
+        label = "orbSweep"
+    )
+    val rippleScale by infinite.animateFloat(
+        initialValue = 0.92f,
+        targetValue = 1.48f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 2000, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Restart
+        ),
+        label = "orbRippleScale"
+    )
+    val rippleAlpha by infinite.animateFloat(
+        initialValue = 0.45f,
+        targetValue = 0f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 2000, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Restart
+        ),
+        label = "orbRippleAlpha"
+    )
+
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = modifier.size(54.dp)
+    ) {
+        if (running) {
+            Canvas(modifier = Modifier.fillMaxSize()) {
+                val center = Offset(size.width / 2f, size.height / 2f)
+                val baseRadius = size.minDimension * 0.40f
+                // Concentric breathing pulse ring
+                drawCircle(
+                    color = ext.accentCyan.copy(alpha = rippleAlpha),
+                    radius = baseRadius * rippleScale,
+                    center = center,
+                    style = Stroke(width = 1.2.dp.toPx())
+                )
+                // Rotating sweep energy arc
+                val arcSize = Size(baseRadius * 2.15f, baseRadius * 2.15f)
+                val topLeft = Offset(center.x - arcSize.width / 2f, center.y - arcSize.height / 2f)
+                drawArc(
+                    brush = Brush.sweepGradient(
+                        0.0f to Color.Transparent,
+                        0.55f to ext.accentViolet.copy(alpha = 0.55f),
+                        0.95f to ext.accentCyan,
+                        1.0f to Color.Transparent,
+                        center = center
+                    ),
+                    startAngle = sweepAngle,
+                    sweepAngle = 210f,
+                    useCenter = false,
+                    topLeft = topLeft,
+                    size = arcSize,
+                    style = Stroke(width = 2.dp.toPx(), cap = StrokeCap.Round)
+                )
+            }
+        }
+
+        val coreBg by animateColorAsState(
+            targetValue = if (running) ext.accentCyan.copy(alpha = if (ext.isDark) 0.16f else 0.14f)
+            else ext.recessedSurface,
+            label = "orbCoreBg"
+        )
+        val coreBorder by animateColorAsState(
+            targetValue = if (running) ext.accentCyan.copy(alpha = 0.55f) else ext.cardBorder,
+            label = "orbCoreBorder"
+        )
+        val iconTint by animateColorAsState(
+            targetValue = if (running) ext.accentCyan else MaterialTheme.colorScheme.onSurfaceVariant,
+            label = "orbIconTint"
+        )
+
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier
+                .size(42.dp)
+                .clip(CircleShape)
+                .background(coreBg)
+                .border(1.dp, coreBorder, CircleShape)
+        ) {
+            AnimatedContent(
+                targetState = icon,
+                transitionSpec = { fadeIn(tween(200)) togetherWith fadeOut(tween(150)) },
+                label = "orbIcon"
+            ) { vec ->
+                Icon(
+                    imageVector = vec,
+                    contentDescription = null,
+                    tint = iconTint,
+                    modifier = Modifier.size(22.dp)
+                )
+            }
+        }
+    }
+}
+
+/**
+ * 3-bar micro signal strength meter for proxy latency spectrum visualization.
+ */
+@Composable
+fun HudSignalBars(
+    level: Int, // 0 = timeout/none, 1 = high latency, 2 = medium, 3 = fast
+    activeColor: Color,
+    modifier: Modifier = Modifier,
+) {
+    val inactiveColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.25f)
+    Canvas(modifier = modifier.size(width = 14.dp, height = 11.dp)) {
+        val barWidth = 2.6.dp.toPx()
+        val gap = 2.dp.toPx()
+        val heights = listOf(0.42f, 0.70f, 1.0f)
+        heights.forEachIndexed { idx, frac ->
+            val bh = size.height * frac
+            val x = idx * (barWidth + gap)
+            val y = size.height - bh
+            drawRoundRect(
+                color = if (idx < level) activeColor else inactiveColor,
+                topLeft = Offset(x, y),
+                size = Size(barWidth, bh),
+                cornerRadius = androidx.compose.ui.geometry.CornerRadius(1.2.dp.toPx())
+            )
+        }
+    }
+}
 
 /**
  * GPU-accelerated spring scale effect bound to any InteractionSource (buttons, chips, cards).
@@ -239,18 +896,18 @@ fun Modifier.bouncyClickable(
 }
 
 /**
- * Subtle breathing status dot used when the proxy core is actively running.
+ * Subtle breathing status dot used when the proxy core or live radar is active.
  */
 @Composable
 fun LivePulseDot(
     color: Color,
-    dotSize: Dp = 8.dp,
+    dotSize: Dp = 7.dp,
     modifier: Modifier = Modifier,
 ) {
     val infiniteTransition = rememberInfiniteTransition(label = "livePulse")
     val haloScale by infiniteTransition.animateFloat(
         initialValue = 1f,
-        targetValue = 2.1f,
+        targetValue = 2.2f,
         animationSpec = infiniteRepeatable(
             animation = tween(durationMillis = 1500, easing = FastOutSlowInEasing),
             repeatMode = RepeatMode.Restart
@@ -258,7 +915,7 @@ fun LivePulseDot(
         label = "haloScale"
     )
     val haloAlpha by infiniteTransition.animateFloat(
-        initialValue = 0.45f,
+        initialValue = 0.50f,
         targetValue = 0f,
         animationSpec = infiniteRepeatable(
             animation = tween(durationMillis = 1500, easing = FastOutSlowInEasing),
@@ -291,15 +948,15 @@ fun LivePulseDot(
     }
 }
 
-fun Modifier.tvFocusHighlight(cornerRadiusDp: Int = 16): Modifier = composed {
+fun Modifier.tvFocusHighlight(cornerRadiusDp: Int = 14): Modifier = composed {
     var focused by remember { mutableStateOf(false) }
-    val ringColor = MaterialTheme.colorScheme.primary
+    val ringColor = LocalCmfaColors.current.accentCyan
     this
         .onFocusChanged { focused = it.isFocused || it.hasFocus }
         .then(
             if (focused) {
                 Modifier.border(
-                    BorderStroke(2.5.dp, ringColor),
+                    BorderStroke(2.dp, ringColor),
                     RoundedCornerShape(cornerRadiusDp.dp)
                 )
             } else {
@@ -310,8 +967,6 @@ fun Modifier.tvFocusHighlight(cornerRadiusDp: Int = 16): Modifier = composed {
 
 /**
  * Ensures Android TV D-Pad Down from a TopAppBar never gets trapped at the top of the screen.
- * Intercepts DPAD_DOWN key events and routes focus explicitly to the primary content target
- * (or falls back to FocusManager.moveFocus(Down)).
  */
 fun Modifier.tvTopBarDownTarget(
     target: FocusRequester? = null,

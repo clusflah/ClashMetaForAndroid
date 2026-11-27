@@ -6,12 +6,11 @@ import androidx.activity.compose.setContent
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
-import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
@@ -22,12 +21,14 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
+import androidx.compose.material3.TabRowDefaults.tabIndicatorOffset
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalConfiguration
@@ -35,19 +36,13 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.github.kr328.clash.core.model.Proxy
 import com.github.kr328.clash.core.model.ProxyGroup
 import com.github.kr328.clash.core.model.ProxySort
 import com.github.kr328.clash.design.R as DesignR
 import com.github.kr328.clash.ui.BaseComposeActivity
-import com.github.kr328.clash.ui.theme.CmfaTheme
-import com.github.kr328.clash.ui.theme.LocalCmfaColors
-import com.github.kr328.clash.ui.theme.bouncyClickable
-import com.github.kr328.clash.ui.theme.cmfaCardBorder
-import com.github.kr328.clash.ui.theme.pressScale
-import com.github.kr328.clash.ui.theme.tvDpadEscapeField
-import com.github.kr328.clash.ui.theme.tvFocusHighlight
-import com.github.kr328.clash.ui.theme.tvTopBarDownTarget
+import com.github.kr328.clash.ui.theme.*
 import com.github.kr328.clash.util.RemoteInputController
 import com.github.kr328.clash.util.withClash
 import kotlinx.coroutines.launch
@@ -217,6 +212,7 @@ private fun ProxyManagerScreen(
     onRunUrlTest: (String) -> Unit,
     onOpenRemote: () -> Unit,
 ) {
+    val ext = LocalCmfaColors.current
     val activeGroupName = groupNames.getOrNull(selectedTabIndex)
     val activeGroup = activeGroupName?.let { groupsData[it] }
     val isWide = LocalConfiguration.current.screenWidthDp >= 640
@@ -248,256 +244,241 @@ private fun ProxyManagerScreen(
 
     val firstContentFocus = remember { FocusRequester() }
 
-    Scaffold(
-        containerColor = MaterialTheme.colorScheme.background,
-        topBar = {
-            TopAppBar(
-                modifier = Modifier.tvTopBarDownTarget(target = firstContentFocus),
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.background
-                ),
-                navigationIcon = {
-                    IconButton(onClick = onBack, modifier = Modifier.tvFocusHighlight(24)) {
-                        Icon(
-                            Icons.AutoMirrored.Rounded.ArrowBack,
-                            contentDescription = stringResource(DesignR.string.opt_back)
-                        )
-                    }
-                },
-                title = {
-                    Column {
-                        Text(
-                            text = stringResource(DesignR.string.opt_proxy_title),
-                            fontWeight = FontWeight.Bold,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        activeGroup?.let {
+    HudBackground(active = groupNames.isNotEmpty()) {
+        Scaffold(
+            containerColor = Color.Transparent,
+            topBar = {
+                TopAppBar(
+                    modifier = Modifier.tvTopBarDownTarget(target = firstContentFocus),
+                    colors = TopAppBarDefaults.topAppBarColors(
+                        containerColor = Color.Transparent
+                    ),
+                    navigationIcon = {
+                        IconButton(onClick = onBack, modifier = Modifier.tvFocusHighlight(24)) {
+                            Icon(
+                                Icons.AutoMirrored.Rounded.ArrowBack,
+                                contentDescription = stringResource(DesignR.string.opt_back)
+                            )
+                        }
+                    },
+                    title = {
+                        Column {
                             Text(
-                                text = "${it.type} · ${it.now}",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                text = stringResource(DesignR.string.opt_proxy_title),
+                                fontWeight = FontWeight.Bold,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
-                        }
-                    }
-                },
-                actions = {
-                    IconButton(onClick = onOpenRemote, modifier = Modifier.tvFocusHighlight(24)) {
-                        Icon(
-                            Icons.Rounded.QrCode2,
-                            contentDescription = stringResource(DesignR.string.opt_tile_remote)
-                        )
-                    }
-                    if (activeGroupName != null) {
-                        IconButton(
-                            onClick = { onRunUrlTest(activeGroupName) },
-                            enabled = testingGroup == null,
-                            modifier = Modifier.tvFocusHighlight(24)
-                        ) {
-                            if (testingGroup == activeGroupName) {
-                                CircularProgressIndicator(
-                                    modifier = Modifier.size(20.dp),
-                                    strokeWidth = 2.dp
-                                )
-                            } else {
-                                Icon(
-                                    Icons.Rounded.Speed,
-                                    contentDescription = stringResource(DesignR.string.opt_proxy_url_test)
-                                )
-                            }
-                        }
-                    }
-                }
-            )
-        }
-    ) { padding ->
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(padding)
-        ) {
-            if (groupNames.isEmpty()) {
-                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    Text(
-                        text = stringResource(DesignR.string.opt_proxy_empty),
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(24.dp)
-                    )
-                }
-                return@Scaffold
-            }
-
-            ScrollableTabRow(
-                selectedTabIndex = selectedTabIndex.coerceIn(0, (groupNames.size - 1).coerceAtLeast(0)),
-                edgePadding = 12.dp,
-                containerColor = MaterialTheme.colorScheme.background
-            ) {
-                groupNames.forEachIndexed { index, name ->
-                    Tab(
-                        selected = index == selectedTabIndex,
-                        onClick = { onSelectTab(index) },
-                        modifier = Modifier
-                            .then(if (index == selectedTabIndex) Modifier.focusRequester(firstContentFocus) else Modifier)
-                            .tvFocusHighlight(10),
-                        text = { Text(name, maxLines = 1, overflow = TextOverflow.Ellipsis) }
-                    )
-                }
-            }
-
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 10.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                OutlinedTextField(
-                    value = searchQuery,
-                    onValueChange = onSearchChange,
-                    placeholder = {
-                        Text(
-                            text = stringResource(DesignR.string.opt_proxy_search_hint),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    },
-                    leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
-                    trailingIcon = {
-                        if (searchQuery.isNotEmpty()) {
-                            IconButton(onClick = { onSearchChange("") }) {
-                                Icon(
-                                    Icons.Rounded.Close,
-                                    contentDescription = stringResource(DesignR.string.opt_clear)
+                            activeGroup?.let {
+                                Text(
+                                    text = "${it.type} · ${it.now}",
+                                    style = HudMonoTextStyle.copy(fontSize = 11.sp),
+                                    color = ext.accentCyan,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
                                 )
                             }
                         }
                     },
-                    singleLine = true,
-                    shape = RoundedCornerShape(14.dp),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .tvDpadEscapeField()
-                )
-
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState())
-                ) {
-                    listOf(
-                        ProxySort.Default to stringResource(DesignR.string.opt_proxy_sort_default),
-                        ProxySort.Delay to stringResource(DesignR.string.opt_proxy_sort_delay),
-                        ProxySort.Title to stringResource(DesignR.string.opt_proxy_sort_name),
-                    ).forEach { (mode, label) ->
-                        val chipInteraction = remember { MutableInteractionSource() }
-                        FilterChip(
-                            selected = sortMode == mode,
-                            onClick = { onChangeSort(mode) },
-                            interactionSource = chipInteraction,
-                            modifier = Modifier.pressScale(chipInteraction, 0.94f),
-                            label = {
-                                Text(label, maxLines = 1, softWrap = false)
-                            }
-                        )
-                    }
-                    val hideInteraction = remember { MutableInteractionSource() }
-                    FilterChip(
-                        selected = hideTimeout,
-                        onClick = onToggleHideTimeout,
-                        interactionSource = hideInteraction,
-                        modifier = Modifier.pressScale(hideInteraction, 0.94f),
-                        label = {
-                            Text(
-                                text = stringResource(DesignR.string.opt_proxy_hide_timeout),
-                                maxLines = 1,
-                                softWrap = false
+                    actions = {
+                        IconButton(onClick = onOpenRemote, modifier = Modifier.tvFocusHighlight(24)) {
+                            Icon(
+                                Icons.Rounded.QrCode2,
+                                contentDescription = stringResource(DesignR.string.opt_tile_remote)
                             )
-                        },
-                        leadingIcon = if (hideTimeout) {
-                            {
-                                Icon(
-                                    Icons.Rounded.VisibilityOff,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(16.dp)
-                                )
-                            }
-                        } else null
-                    )
-                }
-
-                // URLTest / Fallback manual pin indicator banner
-                val isAutoGroup = activeGroup?.type.equals("URLTest", ignoreCase = true) ||
-                    activeGroup?.type.equals("Fallback", ignoreCase = true)
-                if (activeGroupName != null && isAutoGroup) {
-                    val fixedNode = activeGroup?.fixed.orEmpty()
-                    Surface(
-                        shape = RoundedCornerShape(12.dp),
-                        color = if (fixedNode.isNotBlank()) {
-                            MaterialTheme.colorScheme.tertiaryContainer
-                        } else {
-                            LocalCmfaColors.current.cardSurface
-                        },
-                        border = cmfaCardBorder(),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Text(
-                                text = if (fixedNode.isNotBlank()) {
-                                    stringResource(DesignR.string.opt_proxy_pinned, fixedNode)
+                        }
+                        if (activeGroupName != null) {
+                            IconButton(
+                                onClick = { onRunUrlTest(activeGroupName) },
+                                enabled = testingGroup == null,
+                                modifier = Modifier.tvFocusHighlight(24)
+                            ) {
+                                if (testingGroup == activeGroupName) {
+                                    CircularProgressIndicator(
+                                        modifier = Modifier.size(18.dp),
+                                        strokeWidth = 2.dp,
+                                        color = ext.accentCyan
+                                    )
                                 } else {
-                                    stringResource(DesignR.string.opt_proxy_auto_hint, activeGroup?.type.orEmpty())
-                                },
-                                style = MaterialTheme.typography.bodySmall,
-                                modifier = Modifier.weight(1f)
-                            )
-                            if (fixedNode.isNotBlank()) {
-                                TextButton(onClick = { onClearFixedPin(activeGroupName) }) {
-                                    Text(
-                                        text = stringResource(DesignR.string.opt_proxy_restore_auto),
-                                        maxLines = 1,
-                                        softWrap = false
+                                    Icon(
+                                        Icons.Rounded.Speed,
+                                        contentDescription = stringResource(DesignR.string.opt_proxy_url_test),
+                                        tint = ext.accentCyan
                                     )
                                 }
                             }
                         }
                     }
-                }
+                )
             }
-
-            val selectable = activeGroup?.type in listOf("Selector", "URLTest", "Fallback")
-
-            LazyVerticalGrid(
-                columns = GridCells.Fixed(columns),
-                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 24.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                modifier = Modifier.fillMaxSize()
+        ) { padding ->
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(padding)
             ) {
-                items(filteredProxies, key = { it.name }) { proxy ->
-                    val isSelected = activeGroup?.now == proxy.name
-                    val isFixed = activeGroup?.fixed == proxy.name && proxy.name.isNotBlank()
-                    val isFav = proxy.name in favorites
+                if (groupNames.isEmpty()) {
+                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        Text(
+                            text = stringResource(DesignR.string.opt_proxy_empty),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(24.dp)
+                        )
+                    }
+                    return@Scaffold
+                }
 
-                    ProxyNodeCard(
-                        proxy = proxy,
-                        isSelected = isSelected,
-                        isFixed = isFixed,
-                        isFavorite = isFav,
-                        selectable = selectable,
-                        onSelect = {
-                            if (activeGroupName != null && selectable) {
-                                onSelectProxy(activeGroupName, proxy.name)
+                val safeIdx = selectedTabIndex.coerceIn(0, (groupNames.size - 1).coerceAtLeast(0))
+                ScrollableTabRow(
+                    selectedTabIndex = safeIdx,
+                    edgePadding = 12.dp,
+                    containerColor = Color.Transparent,
+                    divider = { HorizontalDivider(color = ext.cardBorder) },
+                    indicator = { tabPositions ->
+                        if (safeIdx in tabPositions.indices) {
+                            Box(
+                                modifier = Modifier
+                                    .tabIndicatorOffset(tabPositions[safeIdx])
+                                    .height(2.5.dp)
+                                    .padding(horizontal = 12.dp)
+                                    .clip(RoundedCornerShape(2.dp))
+                                    .background(Brush.horizontalGradient(listOf(ext.accentCyan, ext.accentViolet)))
+                            )
+                        }
+                    }
+                ) {
+                    groupNames.forEachIndexed { index, name ->
+                        val selected = index == safeIdx
+                        Tab(
+                            selected = selected,
+                            onClick = { onSelectTab(index) },
+                            modifier = Modifier
+                                .then(if (selected) Modifier.focusRequester(firstContentFocus) else Modifier)
+                                .tvFocusHighlight(10),
+                            text = {
+                                Text(
+                                    text = name,
+                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                    color = if (selected) {
+                                        if (ext.isDark) ext.accentCyan else MaterialTheme.colorScheme.primary
+                                    } else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
                             }
-                        },
-                        onToggleFavorite = { onToggleFavorite(proxy.name) }
+                        )
+                    }
+                }
+
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 10.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    HudSearchBar(
+                        value = searchQuery,
+                        onValueChange = onSearchChange,
+                        placeholder = stringResource(DesignR.string.opt_proxy_search_hint),
+                        clearDescription = stringResource(DesignR.string.opt_clear)
                     )
+
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState())
+                    ) {
+                        listOf(
+                            ProxySort.Default to stringResource(DesignR.string.opt_proxy_sort_default),
+                            ProxySort.Delay to stringResource(DesignR.string.opt_proxy_sort_delay),
+                            ProxySort.Title to stringResource(DesignR.string.opt_proxy_sort_name),
+                        ).forEach { (mode, label) ->
+                            HudFilterPill(
+                                label = label,
+                                selected = sortMode == mode,
+                                onClick = { onChangeSort(mode) },
+                                accentColor = ext.accentCyan
+                            )
+                        }
+                        HudFilterPill(
+                            label = stringResource(DesignR.string.opt_proxy_hide_timeout),
+                            selected = hideTimeout,
+                            onClick = onToggleHideTimeout,
+                            leadingIcon = if (hideTimeout) Icons.Rounded.VisibilityOff else null,
+                            accentColor = ext.accentViolet
+                        )
+                    }
+
+                    // URLTest / Fallback manual pin indicator banner
+                    val isAutoGroup = activeGroup?.type.equals("URLTest", ignoreCase = true) ||
+                        activeGroup?.type.equals("Fallback", ignoreCase = true)
+                    if (activeGroupName != null && isAutoGroup) {
+                        val fixedNode = activeGroup?.fixed.orEmpty()
+                        HudGlassSurface(
+                            cornerRadius = 11.dp,
+                            highlighted = fixedNode.isNotBlank(),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Text(
+                                    text = if (fixedNode.isNotBlank()) {
+                                        stringResource(DesignR.string.opt_proxy_pinned, fixedNode)
+                                    } else {
+                                        stringResource(DesignR.string.opt_proxy_auto_hint, activeGroup?.type.orEmpty())
+                                    },
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = if (fixedNode.isNotBlank()) ext.accentCyan else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                if (fixedNode.isNotBlank()) {
+                                    TextButton(onClick = { onClearFixedPin(activeGroupName) }) {
+                                        Text(
+                                            text = stringResource(DesignR.string.opt_proxy_restore_auto),
+                                            color = ext.accentCyan,
+                                            maxLines = 1,
+                                            softWrap = false
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                val selectable = activeGroup?.type in listOf("Selector", "URLTest", "Fallback")
+
+                LazyVerticalGrid(
+                    columns = GridCells.Fixed(columns),
+                    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 24.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    modifier = Modifier.fillMaxSize()
+                ) {
+                    items(filteredProxies, key = { it.name }) { proxy ->
+                        val isSelected = activeGroup?.now == proxy.name
+                        val isFixed = activeGroup?.fixed == proxy.name && proxy.name.isNotBlank()
+                        val isFav = proxy.name in favorites
+
+                        ProxyNodeHudCard(
+                            proxy = proxy,
+                            isSelected = isSelected,
+                            isFixed = isFixed,
+                            isFavorite = isFav,
+                            selectable = selectable,
+                            onSelect = {
+                                if (activeGroupName != null && selectable) {
+                                    onSelectProxy(activeGroupName, proxy.name)
+                                }
+                            },
+                            onToggleFavorite = { onToggleFavorite(proxy.name) }
+                        )
+                    }
                 }
             }
         }
@@ -505,7 +486,7 @@ private fun ProxyManagerScreen(
 }
 
 @Composable
-private fun ProxyNodeCard(
+private fun ProxyNodeHudCard(
     proxy: Proxy,
     isSelected: Boolean,
     isFixed: Boolean,
@@ -514,26 +495,18 @@ private fun ProxyNodeCard(
     onSelect: () -> Unit,
     onToggleFavorite: () -> Unit,
 ) {
-    val extColors = LocalCmfaColors.current
+    val ext = LocalCmfaColors.current
     val bgColor by animateColorAsState(
         targetValue = if (isSelected) {
-            MaterialTheme.colorScheme.primaryContainer.copy(alpha = if (extColors.isDark) 0.55f else 0.72f)
+            if (ext.isDark) Color(0xFF0E2336).copy(alpha = 0.88f)
+            else Color(0xFFEFF6FF).copy(alpha = 0.96f)
         } else {
-            extColors.cardSurface
+            ext.cardSurface
         },
-        label = "proxyCardBg"
-    )
-    val borderColor by animateColorAsState(
-        targetValue = if (isSelected) MaterialTheme.colorScheme.primary else extColors.cardBorder,
-        label = "proxyCardBorderColor"
-    )
-    val borderWidth by animateDpAsState(
-        targetValue = if (isSelected) 1.6.dp else 0.8.dp,
-        animationSpec = spring(stiffness = Spring.StiffnessMedium),
-        label = "proxyCardBorderWidth"
+        label = "proxyHudBg"
     )
     val starScale by animateFloatAsState(
-        targetValue = if (isFavorite) 1.15f else 1f,
+        targetValue = if (isFavorite) 1.18f else 1f,
         animationSpec = spring(
             dampingRatio = Spring.DampingRatioLowBouncy,
             stiffness = Spring.StiffnessMedium
@@ -549,28 +522,47 @@ private fun ProxyNodeCard(
         proxy.delay >= MAX_VALID_DELAY -> stringResource(DesignR.string.opt_proxy_timeout)
         else -> stringResource(DesignR.string.opt_proxy_untested)
     }
-    val delayColor = when {
-        !validDelay -> MaterialTheme.colorScheme.outline
-        proxy.delay < 150 -> extColors.success
-        proxy.delay < 400 -> extColors.warning
-        else -> MaterialTheme.colorScheme.error
+    val (delayColor, signalLevel) = when {
+        !validDelay -> MaterialTheme.colorScheme.outline to 0
+        proxy.delay < 150 -> ext.success to 3
+        proxy.delay < 400 -> ext.warning to 2
+        else -> ext.danger to 1
     }
 
-    Card(
-        shape = RoundedCornerShape(16.dp),
-        colors = CardDefaults.cardColors(containerColor = bgColor),
-        border = BorderStroke(borderWidth, borderColor),
-        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
+    val shape = RoundedCornerShape(12.dp)
+
+    Box(
         modifier = Modifier
             .fillMaxWidth()
-            .tvFocusHighlight(16)
-            .clip(RoundedCornerShape(16.dp))
+            .tvFocusHighlight(12)
+            .clip(shape)
+            .background(bgColor)
+            .border(cmfaCardBorder(highlighted = isSelected), shape)
+            .then(
+                if (isSelected) Modifier.hudCornerReticles(
+                    color = ext.accentCyan.copy(alpha = 0.55f),
+                    armLength = 6.dp,
+                    strokeWidth = 1.dp,
+                    inset = 4.dp
+                ) else Modifier
+            )
             .bouncyClickable(enabled = selectable, pressedScale = 0.96f, onClick = onSelect)
     ) {
+        // Top glowing link-locked light bar when selected
+        if (isSelected) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(2.dp)
+                    .align(Alignment.TopCenter)
+                    .background(Brush.horizontalGradient(listOf(ext.accentCyan, ext.accentViolet)))
+            )
+        }
+
         Column(
             modifier = Modifier
                 .animateContentSize()
-                .padding(12.dp),
+                .padding(horizontal = 11.dp, vertical = 10.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Row(
@@ -580,8 +572,9 @@ private fun ProxyNodeCard(
             ) {
                 Text(
                     text = proxy.title.ifBlank { proxy.name },
-                    style = MaterialTheme.typography.titleSmall,
+                    style = MaterialTheme.typography.titleSmall.copy(fontSize = 13.sp),
                     fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                    color = if (isSelected && ext.isDark) ext.accentCyan else MaterialTheme.colorScheme.onSurface,
                     maxLines = 2,
                     minLines = 2,
                     overflow = TextOverflow.Ellipsis,
@@ -589,14 +582,14 @@ private fun ProxyNodeCard(
                 )
                 IconButton(
                     onClick = onToggleFavorite,
-                    modifier = Modifier.size(26.dp)
+                    modifier = Modifier.size(24.dp)
                 ) {
                     Icon(
                         imageVector = if (isFavorite) Icons.Rounded.Star else Icons.Rounded.StarBorder,
                         contentDescription = stringResource(DesignR.string.opt_proxy_favorite),
-                        tint = if (isFavorite) Color(0xFFF59E0B) else MaterialTheme.colorScheme.outline,
+                        tint = if (isFavorite) ext.warning else MaterialTheme.colorScheme.outline.copy(alpha = 0.6f),
                         modifier = Modifier
-                            .size(18.dp)
+                            .size(16.dp)
                             .graphicsLayer {
                                 scaleX = starScale
                                 scaleY = starScale
@@ -615,35 +608,36 @@ private fun ProxyNodeCard(
                     verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier.weight(1f)
                 ) {
-                    Text(
+                    HudTechBadge(
                         text = proxy.subtitle.ifBlank { proxy.type },
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
+                        accent = if (isSelected) ext.accentCyan else MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     if (isFixed) {
                         Icon(
                             imageVector = Icons.Rounded.PushPin,
                             contentDescription = null,
-                            tint = MaterialTheme.colorScheme.tertiary,
-                            modifier = Modifier.size(14.dp)
+                            tint = ext.accentViolet,
+                            modifier = Modifier.size(13.dp)
                         )
                     }
                 }
-                Spacer(Modifier.width(6.dp))
-                Surface(
-                    shape = RoundedCornerShape(6.dp),
-                    color = delayColor.copy(alpha = 0.12f)
+                Spacer(Modifier.width(4.dp))
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
+                    if (validDelay) {
+                        HudSignalBars(level = signalLevel, activeColor = delayColor)
+                    }
                     Text(
                         text = delayText,
-                        style = MaterialTheme.typography.labelSmall,
-                        fontWeight = FontWeight.SemiBold,
+                        style = HudMonoTextStyle.copy(
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.SemiBold
+                        ),
                         color = delayColor,
                         maxLines = 1,
-                        softWrap = false,
-                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                        softWrap = false
                     )
                 }
             }

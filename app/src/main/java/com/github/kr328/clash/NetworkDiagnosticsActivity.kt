@@ -23,23 +23,20 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.core.content.getSystemService
 import com.github.kr328.clash.common.util.intent
 import com.github.kr328.clash.core.model.TunnelState
 import com.github.kr328.clash.design.R as DesignR
 import com.github.kr328.clash.service.store.ServiceStore
 import com.github.kr328.clash.ui.BaseComposeActivity
-import com.github.kr328.clash.ui.theme.CmfaTheme
-import com.github.kr328.clash.ui.theme.LocalCmfaColors
-import com.github.kr328.clash.ui.theme.cmfaCardBorder
-import com.github.kr328.clash.ui.theme.pressScale
-import com.github.kr328.clash.ui.theme.tvFocusHighlight
-import com.github.kr328.clash.ui.theme.tvTopBarDownTarget
+import com.github.kr328.clash.ui.theme.*
 import com.github.kr328.clash.util.withClash
 import com.github.kr328.clash.util.withProfile
 import kotlinx.coroutines.Dispatchers
@@ -367,197 +364,191 @@ private fun DiagnosticsScreen(
     val scope = rememberCoroutineScope()
     val firstItemFocus = remember { FocusRequester() }
 
-    Scaffold(
-        containerColor = MaterialTheme.colorScheme.background,
-        topBar = {
-            TopAppBar(
-                modifier = Modifier.tvTopBarDownTarget(
-                    target = firstItemFocus,
-                    onMoveDown = {
-                        if (listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 0) {
-                            scope.launch {
-                                listState.scrollToItem(0)
-                                delay(32)
-                                runCatching { firstItemFocus.requestFocus() }
-                            }
-                            true
-                        } else {
-                            runCatching { firstItemFocus.requestFocus(); true }.getOrDefault(false)
-                        }
-                    }
-                ),
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.background
-                ),
-                navigationIcon = {
-                    IconButton(onClick = onBack, modifier = Modifier.tvFocusHighlight(24)) {
-                        Icon(
-                            Icons.AutoMirrored.Rounded.ArrowBack,
-                            contentDescription = stringResource(DesignR.string.opt_back)
-                        )
-                    }
-                },
-                title = {
-                    Text(
-                        text = stringResource(DesignR.string.opt_diagnostics),
-                        fontWeight = FontWeight.Bold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                },
-                actions = {
-                    IconButton(
-                        onClick = onRunAgain,
-                        enabled = !running,
-                        modifier = Modifier.tvFocusHighlight(24)
-                    ) {
-                        if (running) {
-                            CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
-                        } else {
-                            Icon(
-                                Icons.Rounded.Refresh,
-                                contentDescription = stringResource(DesignR.string.opt_diag_rerun)
-                            )
-                        }
-                    }
-                }
-            )
-        }
-    ) { padding ->
-        LazyColumn(
-            state = listState,
-            contentPadding = PaddingValues(
-                start = 16.dp,
-                end = 16.dp,
-                top = 8.dp,
-                bottom = 24.dp
-            ),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(padding)
-        ) {
-            itemsIndexed(items) { index, item ->
-                val (icon, tint, badgeText) = when (item.status) {
-                    DiagStatus.PASS -> Triple(
-                        Icons.Rounded.CheckCircle,
-                        extColors.success,
-                        stringResource(DesignR.string.opt_diag_pass)
-                    )
-                    DiagStatus.WARN -> Triple(
-                        Icons.Rounded.Warning,
-                        extColors.warning,
-                        stringResource(DesignR.string.opt_diag_warn)
-                    )
-                    DiagStatus.FAIL -> Triple(
-                        Icons.Rounded.Error,
-                        MaterialTheme.colorScheme.error,
-                        stringResource(DesignR.string.opt_diag_fail)
-                    )
-                    DiagStatus.RUNNING -> Triple(
-                        Icons.Rounded.HourglassTop,
-                        MaterialTheme.colorScheme.primary,
-                        stringResource(DesignR.string.opt_diag_checking)
-                    )
-                }
-
-                Card(
-                    shape = RoundedCornerShape(18.dp),
-                    colors = CardDefaults.cardColors(containerColor = extColors.cardSurface),
-                    border = cmfaCardBorder(),
-                    elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .animateContentSize(spring(stiffness = Spring.StiffnessMediumLow))
-                        .then(if (index == 0) Modifier.focusRequester(firstItemFocus) else Modifier)
-                        .tvFocusHighlight(18)
-                        .focusable()
-                ) {
-                    Column(
-                        modifier = Modifier.padding(16.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            if (item.status == DiagStatus.RUNNING) {
-                                CircularProgressIndicator(modifier = Modifier.size(22.dp), strokeWidth = 2.dp)
+    HudBackground(active = true) {
+        Scaffold(
+            containerColor = Color.Transparent,
+            topBar = {
+                TopAppBar(
+                    modifier = Modifier.tvTopBarDownTarget(
+                        target = firstItemFocus,
+                        onMoveDown = {
+                            if (listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 0) {
+                                scope.launch {
+                                    listState.scrollToItem(0)
+                                    delay(32)
+                                    runCatching { firstItemFocus.requestFocus() }
+                                }
+                                true
                             } else {
-                                Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(22.dp))
+                                runCatching { firstItemFocus.requestFocus(); true }.getOrDefault(false)
                             }
-                            Text(
-                                text = item.title,
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.SemiBold,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.weight(1f)
+                        }
+                    ),
+                    colors = TopAppBarDefaults.topAppBarColors(
+                        containerColor = Color.Transparent
+                    ),
+                    navigationIcon = {
+                        IconButton(onClick = onBack, modifier = Modifier.tvFocusHighlight(24)) {
+                            Icon(
+                                Icons.AutoMirrored.Rounded.ArrowBack,
+                                contentDescription = stringResource(DesignR.string.opt_back)
                             )
-                            Surface(
-                                shape = RoundedCornerShape(8.dp),
-                                color = tint.copy(alpha = 0.14f)
-                            ) {
-                                Text(
-                                    text = badgeText,
-                                    style = MaterialTheme.typography.labelSmall,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = tint,
-                                    maxLines = 1,
-                                    softWrap = false,
-                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
-                                )
-                            }
                         }
-
+                    },
+                    title = {
                         Text(
-                            text = item.summary,
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = tint,
-                            fontWeight = FontWeight.Medium
+                            text = stringResource(DesignR.string.opt_diagnostics),
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
-
-                        if (item.detail.isNotBlank()) {
-                            Surface(
-                                shape = RoundedCornerShape(12.dp),
-                                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
-                                Text(
-                                    text = item.detail,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    fontFamily = FontFamily.Monospace,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.padding(10.dp)
+                    },
+                    actions = {
+                        IconButton(
+                            onClick = onRunAgain,
+                            enabled = !running,
+                            modifier = Modifier.tvFocusHighlight(24)
+                        ) {
+                            if (running) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(18.dp),
+                                    strokeWidth = 2.dp,
+                                    color = extColors.accentCyan
+                                )
+                            } else {
+                                Icon(
+                                    Icons.Rounded.Refresh,
+                                    contentDescription = stringResource(DesignR.string.opt_diag_rerun),
+                                    tint = extColors.accentCyan
                                 )
                             }
                         }
+                    }
+                )
+            }
+        ) { padding ->
+            LazyColumn(
+                state = listState,
+                contentPadding = PaddingValues(
+                    start = 16.dp,
+                    end = 16.dp,
+                    top = 8.dp,
+                    bottom = 24.dp
+                ),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(padding)
+            ) {
+                itemsIndexed(items) { index, item ->
+                    val (icon, tint, badgeText) = when (item.status) {
+                        DiagStatus.PASS -> Triple(
+                            Icons.Rounded.CheckCircle,
+                            extColors.success,
+                            stringResource(DesignR.string.opt_diag_pass)
+                        )
+                        DiagStatus.WARN -> Triple(
+                            Icons.Rounded.Warning,
+                            extColors.warning,
+                            stringResource(DesignR.string.opt_diag_warn)
+                        )
+                        DiagStatus.FAIL -> Triple(
+                            Icons.Rounded.Error,
+                            extColors.danger,
+                            stringResource(DesignR.string.opt_diag_fail)
+                        )
+                        DiagStatus.RUNNING -> Triple(
+                            Icons.Rounded.HourglassTop,
+                            extColors.accentCyan,
+                            stringResource(DesignR.string.opt_diag_checking)
+                        )
+                    }
 
-                        if (!item.suggestion.isNullOrBlank()) {
-                            Surface(
-                                shape = RoundedCornerShape(12.dp),
-                                color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.65f),
+                    HudGlassSurface(
+                        cornerRadius = 14.dp,
+                        highlighted = item.status == DiagStatus.PASS,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .animateContentSize(spring(stiffness = Spring.StiffnessMediumLow))
+                            .then(if (index == 0) Modifier.focusRequester(firstItemFocus) else Modifier)
+                            .tvFocusHighlight(14)
+                            .focusable()
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(14.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
                                 modifier = Modifier.fillMaxWidth()
                             ) {
-                                Column(
-                                    modifier = Modifier.padding(12.dp),
-                                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                                if (item.status == DiagStatus.RUNNING) {
+                                    CircularProgressIndicator(
+                                        modifier = Modifier.size(20.dp),
+                                        strokeWidth = 2.dp,
+                                        color = extColors.accentCyan
+                                    )
+                                } else {
+                                    Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(20.dp))
+                                }
+                                Text(
+                                    text = item.title,
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                HudTechBadge(text = badgeText, accent = tint)
+                            }
+
+                            Text(
+                                text = item.summary,
+                                style = HudMonoTextStyle.copy(fontSize = 12.5.sp, fontWeight = FontWeight.Medium),
+                                color = tint
+                            )
+
+                            if (item.detail.isNotBlank()) {
+                                Surface(
+                                    shape = RoundedCornerShape(10.dp),
+                                    color = extColors.recessedSurface,
+                                    modifier = Modifier.fillMaxWidth()
                                 ) {
                                     Text(
-                                        text = stringResource(DesignR.string.opt_diag_suggestion, item.suggestion),
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSecondaryContainer
+                                        text = item.detail,
+                                        style = HudMonoTextStyle.copy(fontSize = 11.5.sp, lineHeight = 17.sp),
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.padding(10.dp)
                                     )
-                                    if (item.actionLabel != null && item.onAction != null) {
-                                        val actInt = remember { MutableInteractionSource() }
-                                        FilledTonalButton(
-                                            onClick = item.onAction,
-                                            interactionSource = actInt,
-                                            shape = RoundedCornerShape(10.dp),
-                                            modifier = Modifier.pressScale(actInt, 0.94f)
-                                        ) {
-                                            Text(item.actionLabel, maxLines = 1, softWrap = false)
+                                }
+                            }
+
+                            if (!item.suggestion.isNullOrBlank()) {
+                                Surface(
+                                    shape = RoundedCornerShape(10.dp),
+                                    color = extColors.accentViolet.copy(alpha = if (extColors.isDark) 0.14f else 0.08f),
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Column(
+                                        modifier = Modifier.padding(12.dp),
+                                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        Text(
+                                            text = stringResource(DesignR.string.opt_diag_suggestion, item.suggestion),
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurface
+                                        )
+                                        if (item.actionLabel != null && item.onAction != null) {
+                                            val actInt = remember { MutableInteractionSource() }
+                                            FilledTonalButton(
+                                                onClick = item.onAction,
+                                                interactionSource = actInt,
+                                                shape = RoundedCornerShape(10.dp),
+                                                modifier = Modifier.pressScale(actInt, 0.94f)
+                                            ) {
+                                                Text(item.actionLabel, maxLines = 1, softWrap = false)
+                                            }
                                         }
                                     }
                                 }

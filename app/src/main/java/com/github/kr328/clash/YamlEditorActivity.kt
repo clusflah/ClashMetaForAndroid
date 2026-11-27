@@ -40,10 +40,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.github.kr328.clash.design.R as DesignR
 import com.github.kr328.clash.ui.BaseComposeActivity
-import com.github.kr328.clash.ui.theme.CmfaTheme
-import com.github.kr328.clash.ui.theme.LocalCmfaColors
-import com.github.kr328.clash.ui.theme.tvFocusHighlight
-import com.github.kr328.clash.ui.theme.tvTopBarDownTarget
+import com.github.kr328.clash.ui.theme.*
 import com.github.kr328.clash.util.withClash
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -311,14 +308,15 @@ private fun YamlEditorScreen(
         dashColor = MaterialTheme.colorScheme.secondary,
     )
 
-    Scaffold(
-        containerColor = MaterialTheme.colorScheme.background,
-        topBar = {
-            TopAppBar(
-                modifier = Modifier.tvTopBarDownTarget(),
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.background
-                ),
+    HudBackground(active = false) {
+        Scaffold(
+            containerColor = Color.Transparent,
+            topBar = {
+                TopAppBar(
+                    modifier = Modifier.tvTopBarDownTarget(),
+                    colors = TopAppBarDefaults.topAppBarColors(
+                        containerColor = Color.Transparent
+                    ),
                 navigationIcon = {
                     IconButton(onClick = onBack, modifier = Modifier.tvFocusHighlight(24)) {
                         Icon(
@@ -473,13 +471,12 @@ private fun YamlEditorScreen(
                         value = value,
                         onValueChange = onValueChange,
                         readOnly = readOnly,
-                        textStyle = TextStyle(
-                            fontFamily = FontFamily.Monospace,
+                        textStyle = HudMonoTextStyle.copy(
                             fontSize = 13.sp,
                             lineHeight = 20.sp,
                             color = MaterialTheme.colorScheme.onSurface,
                         ),
-                        cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                        cursorBrush = SolidColor(extColors.accentCyan),
                         visualTransformation = highlight,
                         modifier = Modifier
                             .weight(1f)
@@ -489,5 +486,6 @@ private fun YamlEditorScreen(
                 }
             }
         }
+    }
     }
 }

@@ -19,6 +19,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -27,13 +28,7 @@ import androidx.compose.ui.unit.dp
 import com.github.kr328.clash.core.model.ExtendedOverride
 import com.github.kr328.clash.design.R as DesignR
 import com.github.kr328.clash.ui.BaseComposeActivity
-import com.github.kr328.clash.ui.theme.CmfaTheme
-import com.github.kr328.clash.ui.theme.LocalCmfaColors
-import com.github.kr328.clash.ui.theme.cmfaCardBorder
-import com.github.kr328.clash.ui.theme.pressScale
-import com.github.kr328.clash.ui.theme.tvDpadEscapeField
-import com.github.kr328.clash.ui.theme.tvFocusHighlight
-import com.github.kr328.clash.ui.theme.tvTopBarDownTarget
+import com.github.kr328.clash.ui.theme.*
 import com.github.kr328.clash.util.withClash
 import kotlinx.coroutines.launch
 
@@ -202,14 +197,15 @@ private fun ExtendedOverrideScreen(
     val extColors = LocalCmfaColors.current
     val firstContentFocus = remember { FocusRequester() }
 
-    Scaffold(
-        containerColor = MaterialTheme.colorScheme.background,
-        topBar = {
-            TopAppBar(
-                modifier = Modifier.tvTopBarDownTarget(target = firstContentFocus),
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.background
-                ),
+    HudBackground(active = enabled) {
+        Scaffold(
+            containerColor = Color.Transparent,
+            topBar = {
+                TopAppBar(
+                    modifier = Modifier.tvTopBarDownTarget(target = firstContentFocus),
+                    colors = TopAppBarDefaults.topAppBarColors(
+                        containerColor = Color.Transparent
+                    ),
                 navigationIcon = {
                     IconButton(onClick = onBack, modifier = Modifier.tvFocusHighlight(24)) {
                         Icon(
@@ -253,12 +249,12 @@ private fun ExtendedOverrideScreen(
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             // Master switch card
-            Card(
-                shape = RoundedCornerShape(18.dp),
-                colors = CardDefaults.cardColors(
-                    containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = if (extColors.isDark) 0.55f else 0.78f)
-                ),
-                elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
+            HudGlassSurface(
+                cornerRadius = 14.dp,
+                highlighted = enabled,
+                elevated = true,
+                showReticles = true,
+                modifier = Modifier.fillMaxWidth()
             ) {
                 Row(
                     modifier = Modifier
@@ -275,12 +271,12 @@ private fun ExtendedOverrideScreen(
                             text = stringResource(DesignR.string.opt_ext_enable_title),
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onPrimaryContainer
+                            color = MaterialTheme.colorScheme.onSurface
                         )
                         Text(
                             text = stringResource(DesignR.string.opt_ext_enable_desc),
                             style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.82f)
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
                     Switch(
@@ -337,13 +333,11 @@ private fun ExtendedOverrideScreen(
                                 "china_doh" to stringResource(DesignR.string.opt_ext_dns_china),
                                 "privacy_dot" to stringResource(DesignR.string.opt_ext_dns_privacy),
                             ).forEach { (key, label) ->
-                                val chipInt = remember { MutableInteractionSource() }
-                                FilterChip(
+                                HudFilterPill(
+                                    label = label,
                                     selected = dnsTemplate == key,
                                     onClick = { onDnsTemplateChange(key) },
-                                    interactionSource = chipInt,
-                                    modifier = Modifier.pressScale(chipInt, 0.94f),
-                                    label = { Text(label, maxLines = 1, softWrap = false) }
+                                    accentColor = extColors.accentCyan
                                 )
                             }
                         }
@@ -554,5 +548,6 @@ private fun ExtendedOverrideScreen(
 
             Spacer(Modifier.height(12.dp))
         }
+    }
     }
 }

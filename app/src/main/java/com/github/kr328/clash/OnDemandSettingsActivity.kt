@@ -21,6 +21,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -29,12 +30,7 @@ import androidx.core.content.ContextCompat
 import com.github.kr328.clash.design.R as DesignR
 import com.github.kr328.clash.service.store.ServiceStore
 import com.github.kr328.clash.ui.BaseComposeActivity
-import com.github.kr328.clash.ui.theme.CmfaTheme
-import com.github.kr328.clash.ui.theme.LocalCmfaColors
-import com.github.kr328.clash.ui.theme.cmfaCardBorder
-import com.github.kr328.clash.ui.theme.pressScale
-import com.github.kr328.clash.ui.theme.tvFocusHighlight
-import com.github.kr328.clash.ui.theme.tvTopBarDownTarget
+import com.github.kr328.clash.ui.theme.*
 import com.github.kr328.clash.util.OnDemandMonitor
 
 class OnDemandSettingsActivity : BaseComposeActivity() {
@@ -169,14 +165,15 @@ private fun OnDemandScreen(
     val extColors = LocalCmfaColors.current
     val firstContentFocus = remember { FocusRequester() }
 
-    Scaffold(
-        containerColor = MaterialTheme.colorScheme.background,
-        topBar = {
-            TopAppBar(
-                modifier = Modifier.tvTopBarDownTarget(target = firstContentFocus),
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.background
-                ),
+    HudBackground(active = enabled) {
+        Scaffold(
+            containerColor = Color.Transparent,
+            topBar = {
+                TopAppBar(
+                    modifier = Modifier.tvTopBarDownTarget(target = firstContentFocus),
+                    colors = TopAppBarDefaults.topAppBarColors(
+                        containerColor = Color.Transparent
+                    ),
                 navigationIcon = {
                     IconButton(onClick = onBack, modifier = Modifier.tvFocusHighlight(24)) {
                         Icon(
@@ -205,12 +202,12 @@ private fun OnDemandScreen(
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             // Master toggle card
-            Card(
-                shape = RoundedCornerShape(18.dp),
-                colors = CardDefaults.cardColors(
-                    containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = if (extColors.isDark) 0.55f else 0.78f)
-                ),
-                elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
+            HudGlassSurface(
+                cornerRadius = 14.dp,
+                highlighted = enabled,
+                elevated = true,
+                showReticles = true,
+                modifier = Modifier.fillMaxWidth()
             ) {
                 Row(
                     modifier = Modifier
@@ -227,12 +224,12 @@ private fun OnDemandScreen(
                             text = stringResource(DesignR.string.opt_od_enable_title),
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onPrimaryContainer
+                            color = MaterialTheme.colorScheme.onSurface
                         )
                         Text(
                             text = stringResource(DesignR.string.opt_od_enable_desc),
                             style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.82f)
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
                     Switch(
@@ -246,11 +243,9 @@ private fun OnDemandScreen(
             }
 
             // Action selection card
-            Card(
-                shape = RoundedCornerShape(18.dp),
-                colors = CardDefaults.cardColors(containerColor = extColors.cardSurface),
-                border = cmfaCardBorder(),
-                elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
+            HudGlassSurface(
+                cornerRadius = 14.dp,
+                modifier = Modifier.fillMaxWidth()
             ) {
                 Column(
                     modifier = Modifier.padding(16.dp),
@@ -265,37 +260,19 @@ private fun OnDemandScreen(
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                         modifier = Modifier.fillMaxWidth()
                     ) {
-                        val dirInt = remember { MutableInteractionSource() }
-                        FilterChip(
+                        HudFilterPill(
+                            label = stringResource(DesignR.string.opt_od_action_direct),
                             selected = action == "direct",
                             onClick = { onSelectAction("direct") },
-                            interactionSource = dirInt,
-                            label = {
-                                Text(
-                                    text = stringResource(DesignR.string.opt_od_action_direct),
-                                    maxLines = 1,
-                                    softWrap = false
-                                )
-                            },
-                            modifier = Modifier
-                                .weight(1f)
-                                .pressScale(dirInt, 0.95f)
+                            accentColor = extColors.accentCyan,
+                            modifier = Modifier.weight(1f)
                         )
-                        val pauseInt = remember { MutableInteractionSource() }
-                        FilterChip(
+                        HudFilterPill(
+                            label = stringResource(DesignR.string.opt_od_action_pause),
                             selected = action == "pause",
                             onClick = { onSelectAction("pause") },
-                            interactionSource = pauseInt,
-                            label = {
-                                Text(
-                                    text = stringResource(DesignR.string.opt_od_action_pause),
-                                    maxLines = 1,
-                                    softWrap = false
-                                )
-                            },
-                            modifier = Modifier
-                                .weight(1f)
-                                .pressScale(pauseInt, 0.95f)
+                            accentColor = extColors.accentViolet,
+                            modifier = Modifier.weight(1f)
                         )
                     }
                 }
@@ -432,5 +409,6 @@ private fun OnDemandScreen(
                 }
             }
         }
+    }
     }
 }

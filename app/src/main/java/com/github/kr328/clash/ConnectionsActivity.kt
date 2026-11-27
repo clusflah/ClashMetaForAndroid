@@ -1,6 +1,9 @@
 package com.github.kr328.clash
 
 import android.content.pm.PackageManager
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.drawable.Drawable
 import android.os.Bundle
 import androidx.activity.compose.setContent
 import androidx.compose.animation.AnimatedVisibility
@@ -11,8 +14,10 @@ import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -29,22 +34,19 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.github.kr328.clash.core.model.ConnectionInfo
 import com.github.kr328.clash.design.R as DesignR
 import com.github.kr328.clash.ui.BaseComposeActivity
-import com.github.kr328.clash.ui.theme.CmfaTheme
-import com.github.kr328.clash.ui.theme.LocalCmfaColors
-import com.github.kr328.clash.ui.theme.bouncyClickable
-import com.github.kr328.clash.ui.theme.cmfaCardBorder
-import com.github.kr328.clash.ui.theme.pressScale
-import com.github.kr328.clash.ui.theme.tvDpadEscapeField
-import com.github.kr328.clash.ui.theme.tvFocusHighlight
-import com.github.kr328.clash.ui.theme.tvTopBarDownTarget
+import com.github.kr328.clash.ui.theme.*
 import com.github.kr328.clash.util.withClash
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -65,6 +67,7 @@ class ConnectionsActivity : BaseComposeActivity() {
     private var groupByApp by mutableStateOf(true)
     private var searchQuery by mutableStateOf("")
     private var appLabelCache = mutableStateMapOf<String, String>()
+    private var appIconCache = mutableStateMapOf<String, ImageBitmap?>()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -74,6 +77,7 @@ class ConnectionsActivity : BaseComposeActivity() {
                 ConnectionsScreen(
                     connections = connections,
                     appLabels = appLabelCache,
+                    appIcons = appIconCache,
                     paused = paused,
                     groupByApp = groupByApp,
                     searchQuery = searchQuery,
@@ -131,19 +135,34 @@ class ConnectionsActivity : BaseComposeActivity() {
                 val pm = packageManager
                 missingPkgs.associateWith { pkg ->
                     if (pkg == SYSTEM_UNKNOWN_KEY) {
-                        unknownLabel
+                        unknownLabel to null
                     } else {
                         runCatching {
                             val ai = pm.getApplicationInfo(pkg, PackageManager.MATCH_UNINSTALLED_PACKAGES)
-                            pm.getApplicationLabel(ai).toString()
-                        }.getOrDefault(pkg)
+                            val label = pm.getApplicationLabel(ai).toString()
+                            val iconBitmap = runCatching {
+                                pm.getApplicationIcon(ai).toImageBitmap(72)
+                            }.getOrNull()
+                            label to iconBitmap
+                        }.getOrDefault(pkg to null)
                     }
                 }
             }
-            appLabelCache.putAll(resolved)
+            resolved.forEach { (pkg, pair) ->
+                appLabelCache[pkg] = pair.first
+                appIconCache[pkg] = pair.second
+            }
         }
         connections = list.sortedByDescending { it.start }
     }
+}
+
+private fun Drawable.toImageBitmap(sizePx: Int): ImageBitmap {
+    val bmp = Bitmap.createBitmap(sizePx, sizePx, Bitmap.Config.ARGB_8888)
+    val canvas = Canvas(bmp)
+    setBounds(0, 0, sizePx, sizePx)
+    draw(canvas)
+    return bmp.asImageBitmap()
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -151,6 +170,7 @@ class ConnectionsActivity : BaseComposeActivity() {
 private fun ConnectionsScreen(
     connections: List<ConnectionInfo>,
     appLabels: Map<String, String>,
+    appIcons: Map<String, ImageBitmap?>,
     paused: Boolean,
     groupByApp: Boolean,
     searchQuery: String,
@@ -163,6 +183,7 @@ private fun ConnectionsScreen(
     onCloseAppConnections: (List<String>) -> Unit,
     onCloseAll: () -> Unit,
 ) {
+    val ext = LocalCmfaColors.current
     val unknownLabel = stringResource(DesignR.string.opt_conn_system_unknown)
     val filtered = remember(connections, searchQuery, appLabels) {
         val q = searchQuery.trim()
@@ -183,309 +204,398 @@ private fun ConnectionsScreen(
     var expandedApps by remember { mutableStateOf<Set<String>>(emptySet()) }
     val firstContentFocus = remember { FocusRequester() }
 
-    Scaffold(
-        containerColor = MaterialTheme.colorScheme.background,
-        topBar = {
-            TopAppBar(
-                modifier = Modifier.tvTopBarDownTarget(target = firstContentFocus),
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.background
-                ),
-                navigationIcon = {
-                    IconButton(onClick = onBack, modifier = Modifier.tvFocusHighlight(24)) {
-                        Icon(
-                            Icons.AutoMirrored.Rounded.ArrowBack,
-                            contentDescription = stringResource(DesignR.string.opt_back)
-                        )
-                    }
-                },
-                title = {
-                    Column {
-                        Text(
-                            text = stringResource(DesignR.string.opt_connections),
-                            fontWeight = FontWeight.Bold,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        Text(
-                            text = stringResource(
-                                DesignR.string.opt_conn_subtitle,
-                                filtered.size,
-                                formatCompactBytes(totalUp),
-                                formatCompactBytes(totalDown)
-                            ),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                },
-                actions = {
-                    IconButton(onClick = onTogglePause, modifier = Modifier.tvFocusHighlight(24)) {
-                        Icon(
-                            imageVector = if (paused) Icons.Rounded.PlayArrow else Icons.Rounded.Pause,
-                            contentDescription = stringResource(
-                                if (paused) DesignR.string.opt_conn_resume else DesignR.string.opt_conn_pause
+    HudBackground(active = clashRunning && !paused) {
+        Scaffold(
+            containerColor = Color.Transparent,
+            topBar = {
+                TopAppBar(
+                    modifier = Modifier.tvTopBarDownTarget(target = firstContentFocus),
+                    colors = TopAppBarDefaults.topAppBarColors(
+                        containerColor = Color.Transparent
+                    ),
+                    navigationIcon = {
+                        IconButton(onClick = onBack, modifier = Modifier.tvFocusHighlight(24)) {
+                            Icon(
+                                Icons.AutoMirrored.Rounded.ArrowBack,
+                                contentDescription = stringResource(DesignR.string.opt_back)
                             )
-                        )
-                    }
-                    IconButton(
-                        onClick = onCloseAll,
-                        enabled = connections.isNotEmpty(),
-                        modifier = Modifier.tvFocusHighlight(24)
-                    ) {
-                        Icon(
-                            Icons.Rounded.DeleteSweep,
-                            contentDescription = stringResource(DesignR.string.opt_conn_close_all)
-                        )
-                    }
-                }
-            )
-        }
-    ) { padding ->
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(padding)
-        ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 8.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                OutlinedTextField(
-                    value = searchQuery,
-                    onValueChange = onSearchChange,
-                    placeholder = {
-                        Text(
-                            text = stringResource(DesignR.string.opt_conn_search_hint),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
+                        }
                     },
-                    leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
-                    trailingIcon = {
-                        if (searchQuery.isNotEmpty()) {
-                            IconButton(onClick = { onSearchChange("") }) {
-                                Icon(
-                                    Icons.Rounded.Close,
-                                    contentDescription = stringResource(DesignR.string.opt_clear)
+                    title = {
+                        Column {
+                            Text(
+                                text = stringResource(DesignR.string.opt_connections),
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                if (clashRunning && !paused) {
+                                    LivePulseDot(color = ext.accentCyan, dotSize = 5.dp)
+                                }
+                                Text(
+                                    text = stringResource(
+                                        DesignR.string.opt_conn_subtitle,
+                                        filtered.size,
+                                        formatCompactBytes(totalUp),
+                                        formatCompactBytes(totalDown)
+                                    ),
+                                    style = HudMonoTextStyle.copy(fontSize = 11.sp),
+                                    color = if (clashRunning) ext.accentCyan else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
                                 )
                             }
                         }
                     },
-                    singleLine = true,
-                    shape = RoundedCornerShape(14.dp),
+                    actions = {
+                        IconButton(onClick = onTogglePause, modifier = Modifier.tvFocusHighlight(24)) {
+                            Icon(
+                                imageVector = if (paused) Icons.Rounded.PlayArrow else Icons.Rounded.Pause,
+                                contentDescription = stringResource(
+                                    if (paused) DesignR.string.opt_conn_resume else DesignR.string.opt_conn_pause
+                                )
+                            )
+                        }
+                        IconButton(
+                            onClick = onCloseAll,
+                            enabled = connections.isNotEmpty(),
+                            modifier = Modifier.tvFocusHighlight(24)
+                        ) {
+                            Icon(
+                                Icons.Rounded.DeleteSweep,
+                                contentDescription = stringResource(DesignR.string.opt_conn_close_all)
+                            )
+                        }
+                    }
+                )
+            }
+        ) { padding ->
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(padding)
+            ) {
+                Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .tvDpadEscapeField()
-                )
-
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.horizontalScroll(rememberScrollState())
+                        .padding(horizontal = 16.dp, vertical = 8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    val byAppInt = remember { MutableInteractionSource() }
-                    FilterChip(
-                        selected = groupByApp,
-                        onClick = { if (!groupByApp) onToggleGroupByApp() },
-                        interactionSource = byAppInt,
-                        modifier = Modifier
-                            .focusRequester(firstContentFocus)
-                            .pressScale(byAppInt, 0.94f)
-                            .tvFocusHighlight(10),
-                        label = {
-                            Text(
-                                text = stringResource(DesignR.string.opt_conn_by_app),
-                                maxLines = 1,
-                                softWrap = false
-                            )
-                        },
-                        leadingIcon = {
-                            Icon(Icons.Rounded.Apps, contentDescription = null, modifier = Modifier.size(16.dp))
-                        }
+                    HudSearchBar(
+                        value = searchQuery,
+                        onValueChange = onSearchChange,
+                        placeholder = stringResource(DesignR.string.opt_conn_search_hint),
+                        clearDescription = stringResource(DesignR.string.opt_clear)
                     )
-                    val allInt = remember { MutableInteractionSource() }
-                    FilterChip(
-                        selected = !groupByApp,
-                        onClick = { if (groupByApp) onToggleGroupByApp() },
-                        interactionSource = allInt,
-                        modifier = Modifier.pressScale(allInt, 0.94f),
-                        label = {
-                            Text(
-                                text = stringResource(DesignR.string.opt_conn_all),
-                                maxLines = 1,
-                                softWrap = false
-                            )
-                        },
-                        leadingIcon = {
-                            Icon(
-                                Icons.AutoMirrored.Rounded.ViewList,
-                                contentDescription = null,
-                                modifier = Modifier.size(16.dp)
-                            )
-                        }
-                    )
-                }
-            }
 
-            if (!clashRunning) {
-                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    Text(
-                        text = stringResource(DesignR.string.opt_conn_not_running),
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-            } else if (filtered.isEmpty()) {
-                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    Text(
-                        text = stringResource(DesignR.string.opt_conn_empty),
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-            } else if (groupByApp) {
-                val grouped = remember(filtered) {
-                    filtered.groupBy { it.packageKey }
-                        .entries
-                        .sortedByDescending { entry -> entry.value.sumOf { it.upload + it.download } }
-                }
-                LazyColumn(
-                    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 24.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
-                    modifier = Modifier.fillMaxSize()
-                ) {
-                    items(grouped, key = { it.key }) { (pkg, itemsForApp) ->
-                        val isExpanded = pkg in expandedApps
-                        val appLabel = appLabels[pkg] ?: if (pkg == SYSTEM_UNKNOWN_KEY) unknownLabel else pkg
-                        val displayPkg = if (pkg == SYSTEM_UNKNOWN_KEY) null else pkg
-                        val appUp = itemsForApp.sumOf { it.upload }
-                        val appDown = itemsForApp.sumOf { it.download }
-
-                        val chevronRotation by animateFloatAsState(
-                            targetValue = if (isExpanded) 180f else 0f,
-                            animationSpec = spring(stiffness = Spring.StiffnessMedium),
-                            label = "connChevron"
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.horizontalScroll(rememberScrollState())
+                    ) {
+                        HudFilterPill(
+                            label = stringResource(DesignR.string.opt_conn_by_app),
+                            selected = groupByApp,
+                            onClick = { if (!groupByApp) onToggleGroupByApp() },
+                            leadingIcon = Icons.Rounded.Apps,
+                            accentColor = ext.accentCyan,
+                            modifier = Modifier.focusRequester(firstContentFocus)
                         )
+                        HudFilterPill(
+                            label = stringResource(DesignR.string.opt_conn_all),
+                            selected = !groupByApp,
+                            onClick = { if (groupByApp) onToggleGroupByApp() },
+                            leadingIcon = Icons.AutoMirrored.Rounded.ViewList,
+                            accentColor = ext.accentViolet
+                        )
+                    }
+                }
 
-                        Card(
-                            shape = RoundedCornerShape(18.dp),
-                            colors = CardDefaults.cardColors(
-                                containerColor = LocalCmfaColors.current.cardSurface
-                            ),
-                            border = cmfaCardBorder(),
-                            elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .tvFocusHighlight(18)
-                        ) {
-                            Column(modifier = Modifier.padding(14.dp)) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .clip(RoundedCornerShape(12.dp))
-                                        .bouncyClickable(pressedScale = 0.98f) {
-                                            expandedApps = if (isExpanded) expandedApps - pkg else expandedApps + pkg
-                                        }
-                                ) {
-                                    Column(
-                                        modifier = Modifier.weight(1f),
-                                        verticalArrangement = Arrangement.spacedBy(2.dp)
-                                    ) {
-                                        Text(
-                                            text = appLabel,
-                                            style = MaterialTheme.typography.titleMedium,
-                                            fontWeight = FontWeight.SemiBold,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-                                        if (displayPkg != null && displayPkg != appLabel) {
-                                            Text(
-                                                text = displayPkg,
-                                                style = MaterialTheme.typography.labelSmall,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis
+                if (!clashRunning) {
+                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        Text(
+                            text = stringResource(DesignR.string.opt_conn_not_running),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                } else if (filtered.isEmpty()) {
+                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        Text(
+                            text = stringResource(DesignR.string.opt_conn_empty),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                } else if (groupByApp) {
+                    val grouped = remember(filtered) {
+                        filtered.groupBy { it.packageKey }
+                            .entries
+                            .sortedByDescending { entry -> entry.value.sumOf { it.upload + it.download } }
+                    }
+                    val maxAppTraffic = remember(grouped) {
+                        grouped.maxOfOrNull { entry -> entry.value.sumOf { it.upload + it.download } }
+                            ?.coerceAtLeast(1L) ?: 1L
+                    }
+
+                    LazyColumn(
+                        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 24.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                        modifier = Modifier.fillMaxSize()
+                    ) {
+                        items(grouped, key = { it.key }) { (pkg, itemsForApp) ->
+                            val isExpanded = pkg in expandedApps
+                            val appLabel = appLabels[pkg] ?: if (pkg == SYSTEM_UNKNOWN_KEY) unknownLabel else pkg
+                            val appIcon = appIcons[pkg]
+                            val displayPkg = if (pkg == SYSTEM_UNKNOWN_KEY) null else pkg
+                            val appUp = itemsForApp.sumOf { it.upload }
+                            val appDown = itemsForApp.sumOf { it.download }
+                            val appTotal = appUp + appDown
+
+                            val chevronRotation by animateFloatAsState(
+                                targetValue = if (isExpanded) 180f else 0f,
+                                animationSpec = spring(stiffness = Spring.StiffnessMedium),
+                                label = "connChevron"
+                            )
+
+                            HudGlassSurface(
+                                cornerRadius = 14.dp,
+                                highlighted = isExpanded,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .tvFocusHighlight(14)
+                            ) {
+                                Column {
+                                    Column(modifier = Modifier.padding(12.dp)) {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .clip(RoundedCornerShape(10.dp))
+                                                .bouncyClickable(pressedScale = 0.98f) {
+                                                    expandedApps = if (isExpanded) expandedApps - pkg else expandedApps + pkg
+                                                }
+                                        ) {
+                                            AppIdentityIcon(icon = appIcon)
+
+                                            Column(
+                                                modifier = Modifier.weight(1f),
+                                                verticalArrangement = Arrangement.spacedBy(2.dp)
+                                            ) {
+                                                Text(
+                                                    text = appLabel,
+                                                    style = MaterialTheme.typography.titleSmall,
+                                                    fontWeight = FontWeight.SemiBold,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                                if (displayPkg != null && displayPkg != appLabel) {
+                                                    Text(
+                                                        text = displayPkg,
+                                                        style = HudMonoTextStyle.copy(fontSize = 10.sp),
+                                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis
+                                                    )
+                                                }
+                                                Row(
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                                ) {
+                                                    Text(
+                                                        text = stringResource(DesignR.string.opt_conn_count, itemsForApp.size),
+                                                        style = HudMonoTextStyle.copy(fontSize = 10.5.sp),
+                                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                    )
+                                                    Text(
+                                                        text = "↑${formatCompactBytes(appUp)}",
+                                                        style = HudMonoTextStyle.copy(fontSize = 10.5.sp, fontWeight = FontWeight.Medium),
+                                                        color = ext.accentCyan
+                                                    )
+                                                    Text(
+                                                        text = "↓${formatCompactBytes(appDown)}",
+                                                        style = HudMonoTextStyle.copy(fontSize = 10.5.sp, fontWeight = FontWeight.Medium),
+                                                        color = ext.accentViolet
+                                                    )
+                                                }
+                                            }
+                                            IconButton(
+                                                onClick = { onCloseAppConnections(itemsForApp.map { it.id }) },
+                                                modifier = Modifier.size(32.dp)
+                                            ) {
+                                                Icon(
+                                                    Icons.Rounded.Close,
+                                                    contentDescription = stringResource(DesignR.string.opt_conn_close_all),
+                                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                    modifier = Modifier.size(18.dp)
+                                                )
+                                            }
+                                            Icon(
+                                                imageVector = Icons.Rounded.ExpandMore,
+                                                contentDescription = null,
+                                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                modifier = Modifier
+                                                    .size(20.dp)
+                                                    .graphicsLayer { rotationZ = chevronRotation }
                                             )
                                         }
-                                        Text(
-                                            text = "${stringResource(DesignR.string.opt_conn_count, itemsForApp.size)} · ↑ ${formatCompactBytes(appUp)}  ↓ ${formatCompactBytes(appDown)}",
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = MaterialTheme.colorScheme.primary,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
+
+                                        AnimatedVisibility(
+                                            visible = isExpanded,
+                                            enter = expandVertically(spring(stiffness = Spring.StiffnessMediumLow)) + fadeIn(),
+                                            exit = shrinkVertically(spring(stiffness = Spring.StiffnessMedium)) + fadeOut()
+                                        ) {
+                                            Column {
+                                                HorizontalDivider(
+                                                    modifier = Modifier.padding(vertical = 8.dp),
+                                                    color = ext.cardBorder
+                                                )
+                                                itemsForApp.forEach { conn ->
+                                                    ConnectionRowItem(
+                                                        conn = conn,
+                                                        appLabel = null,
+                                                        onClose = { onCloseConnection(conn.id) }
+                                                    )
+                                                }
+                                            }
+                                        }
                                     }
-                                    IconButton(onClick = { onCloseAppConnections(itemsForApp.map { it.id }) }) {
-                                        Icon(
-                                            Icons.Rounded.Close,
-                                            contentDescription = stringResource(DesignR.string.opt_conn_close_all),
-                                            modifier = Modifier.size(20.dp)
-                                        )
-                                    }
-                                    Icon(
-                                        imageVector = Icons.Rounded.ExpandMore,
-                                        contentDescription = null,
-                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        modifier = Modifier.graphicsLayer { rotationZ = chevronRotation }
+
+                                    // Dual-color proportional bandwidth micro-bar at bottom edge
+                                    DualTrafficMicroBar(
+                                        upload = appUp,
+                                        download = appDown,
+                                        maxReference = maxAppTraffic,
+                                        visible = appTotal > 0L
                                     )
                                 }
-
-                                AnimatedVisibility(
-                                    visible = isExpanded,
-                                    enter = expandVertically(spring(stiffness = Spring.StiffnessMediumLow)) + fadeIn(),
-                                    exit = shrinkVertically(spring(stiffness = Spring.StiffnessMedium)) + fadeOut()
-                                ) {
-                                    Column {
-                                        HorizontalDivider(
-                                            modifier = Modifier.padding(vertical = 8.dp),
-                                            color = LocalCmfaColors.current.cardBorder
-                                        )
-                                        itemsForApp.forEach { conn ->
+                            }
+                        }
+                    }
+                } else {
+                    val maxConnTraffic = remember(filtered) {
+                        filtered.maxOfOrNull { it.upload + it.download }?.coerceAtLeast(1L) ?: 1L
+                    }
+                    LazyColumn(
+                        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 24.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.fillMaxSize()
+                    ) {
+                        items(filtered, key = { it.id }) { conn ->
+                            val label = appLabels[conn.packageKey]
+                                ?: if (conn.packageKey == SYSTEM_UNKNOWN_KEY) unknownLabel else conn.packageKey
+                            val icon = appIcons[conn.packageKey]
+                            HudGlassSurface(
+                                cornerRadius = 12.dp,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .tvFocusHighlight(12)
+                            ) {
+                                Column {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                        modifier = Modifier.padding(10.dp)
+                                    ) {
+                                        AppIdentityIcon(icon = icon, size = 30.dp)
+                                        Box(modifier = Modifier.weight(1f)) {
                                             ConnectionRowItem(
                                                 conn = conn,
-                                                appLabel = null,
+                                                appLabel = label,
                                                 onClose = { onCloseConnection(conn.id) }
                                             )
                                         }
                                     }
+                                    DualTrafficMicroBar(
+                                        upload = conn.upload,
+                                        download = conn.download,
+                                        maxReference = maxConnTraffic,
+                                        visible = (conn.upload + conn.download) > 0L
+                                    )
                                 }
                             }
                         }
                     }
                 }
-            } else {
-                LazyColumn(
-                    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 24.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                    modifier = Modifier.fillMaxSize()
-                ) {
-                    items(filtered, key = { it.id }) { conn ->
-                        val label = appLabels[conn.packageKey]
-                            ?: if (conn.packageKey == SYSTEM_UNKNOWN_KEY) unknownLabel else conn.packageKey
-                        Card(
-                            shape = RoundedCornerShape(16.dp),
-                            colors = CardDefaults.cardColors(
-                                containerColor = LocalCmfaColors.current.cardSurface
-                            ),
-                            border = cmfaCardBorder(),
-                            elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .tvFocusHighlight(16)
-                        ) {
-                            Box(modifier = Modifier.padding(12.dp)) {
-                                ConnectionRowItem(
-                                    conn = conn,
-                                    appLabel = label,
-                                    onClose = { onCloseConnection(conn.id) }
-                                )
-                            }
-                        }
-                    }
+            }
+        }
+    }
+}
+
+@Composable
+private fun AppIdentityIcon(
+    icon: ImageBitmap?,
+    size: androidx.compose.ui.unit.Dp = 36.dp,
+) {
+    val ext = LocalCmfaColors.current
+    if (icon != null) {
+        Image(
+            bitmap = icon,
+            contentDescription = null,
+            modifier = Modifier
+                .size(size)
+                .clip(RoundedCornerShape(9.dp))
+                .border(0.6.dp, ext.cardBorder, RoundedCornerShape(9.dp))
+        )
+    } else {
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier
+                .size(size)
+                .clip(RoundedCornerShape(9.dp))
+                .background(ext.accentCyan.copy(alpha = if (ext.isDark) 0.14f else 0.10f))
+                .border(0.8.dp, ext.accentCyan.copy(alpha = 0.35f), RoundedCornerShape(9.dp))
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.Memory,
+                contentDescription = null,
+                tint = ext.accentCyan,
+                modifier = Modifier.size(size * 0.56f)
+            )
+        }
+    }
+}
+
+@Composable
+private fun DualTrafficMicroBar(
+    upload: Long,
+    download: Long,
+    maxReference: Long,
+    visible: Boolean,
+) {
+    val ext = LocalCmfaColors.current
+    val total = upload + download
+    val totalFraction = (total.toFloat() / maxReference.coerceAtLeast(1L).toFloat()).coerceIn(0.03f, 1f)
+    val upPart = if (total > 0L) (upload.toFloat() / total.toFloat()) * totalFraction else 0f
+    val downPart = if (total > 0L) (download.toFloat() / total.toFloat()) * totalFraction else 0f
+
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(2.5.dp)
+            .background(ext.recessedSurface.copy(alpha = 0.65f))
+    ) {
+        if (visible && total > 0L) {
+            Row(modifier = Modifier.fillMaxSize()) {
+                if (upPart > 0.005f) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxHeight()
+                            .fillMaxWidth(upPart)
+                            .background(ext.accentCyan)
+                    )
+                }
+                if (downPart > 0.005f) {
+                    val remainingWidthFraction = (downPart / (1f - upPart).coerceAtLeast(0.01f)).coerceIn(0f, 1f)
+                    Box(
+                        modifier = Modifier
+                            .fillMaxHeight()
+                            .fillMaxWidth(remainingWidthFraction)
+                            .background(ext.accentViolet)
+                    )
                 }
             }
         }
@@ -498,46 +608,56 @@ private fun ConnectionRowItem(
     appLabel: String?,
     onClose: () -> Unit,
 ) {
+    val ext = LocalCmfaColors.current
     val rulePrefix = stringResource(DesignR.string.opt_conn_rule_prefix)
     Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier
             .fillMaxWidth()
-            .padding(vertical = 4.dp)
+            .padding(vertical = 3.dp)
     ) {
         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-            Text(
-                text = conn.displayTarget,
-                style = MaterialTheme.typography.bodyMedium,
-                fontWeight = FontWeight.Medium,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                HudTechBadge(
+                    text = conn.network.ifBlank { "TCP" },
+                    accent = ext.accentCyan
+                )
+                Text(
+                    text = conn.displayTarget,
+                    style = HudMonoTextStyle.copy(fontSize = 12.sp, fontWeight = FontWeight.SemiBold),
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
+                )
+            }
             Text(
                 text = buildString {
-                    append(conn.network.uppercase(Locale.US))
-                    if (!appLabel.isNullOrBlank()) append(" · $appLabel")
-                    append(" · ↑ ${formatCompactBytes(conn.upload)}  ↓ ${formatCompactBytes(conn.download)}")
+                    if (!appLabel.isNullOrBlank()) append("$appLabel · ")
+                    append("↑${formatCompactBytes(conn.upload)}  ↓${formatCompactBytes(conn.download)}")
                 },
-                style = MaterialTheme.typography.labelSmall,
+                style = HudMonoTextStyle.copy(fontSize = 10.5.sp),
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
             Text(
                 text = "$rulePrefix: ${conn.displayRule} → ${conn.chains.reversed().joinToString(" → ").ifBlank { conn.outboundNode }}",
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.primary,
+                style = HudMonoTextStyle.copy(fontSize = 10.5.sp),
+                color = ext.accentViolet,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis
             )
         }
-        IconButton(onClick = onClose, modifier = Modifier.size(32.dp)) {
+        IconButton(onClick = onClose, modifier = Modifier.size(30.dp)) {
             Icon(
                 imageVector = Icons.Rounded.Cancel,
                 contentDescription = stringResource(DesignR.string.opt_conn_close_all),
-                tint = MaterialTheme.colorScheme.error,
-                modifier = Modifier.size(18.dp)
+                tint = ext.danger.copy(alpha = 0.85f),
+                modifier = Modifier.size(17.dp)
             )
         }
     }
