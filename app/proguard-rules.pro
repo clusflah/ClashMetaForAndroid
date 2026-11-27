@@ -57,3 +57,9 @@
     boolean getDEBUG() return false;
     boolean getRECOVER_STACK_TRACES() return false;
 }
+
+# Keep kotlinx.serialization models & AppWidget provider
+-keep class com.github.kr328.clash.util.BackupManifest** { *; }
+-keep class com.github.kr328.clash.util.BackupProfileEntry** { *; }
+-keep class com.github.kr328.clash.core.model.** { *; }
+-keep class com.github.kr328.clash.ClashAppWidgetProvider { *; }
