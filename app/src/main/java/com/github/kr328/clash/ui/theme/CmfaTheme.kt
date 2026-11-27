@@ -55,6 +55,7 @@ import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -127,8 +128,8 @@ private val HudDarkColorScheme = darkColorScheme(
     surface = Color(0xFF080B12),
     onSurface = Color(0xFFEFF4FB),
     surfaceVariant = Color(0xFF121927),
-    onSurfaceVariant = Color(0xFF8A99B3),
-    outline = Color(0xFF334155),
+    onSurfaceVariant = Color(0xFF9FB0CB),
+    outline = Color(0xFF3F516B),
     outlineVariant = Color(0xFF1E293B),
     error = Color(0xFFF43F5E),
     onError = Color(0xFFFFFFFF),
@@ -260,10 +261,14 @@ fun CmfaTheme(
     }
 
     CompositionLocalProvider(LocalCmfaColors provides extendedColors) {
-        MaterialTheme(
-            colorScheme = colorScheme,
-            content = content
-        )
+        MaterialTheme(colorScheme = colorScheme) {
+            // Ensure Text/Icon inside transparent Scaffolds & custom HUD Boxes inherit onSurface
+            // instead of Material3's default Color.Black in dark mode.
+            CompositionLocalProvider(
+                LocalContentColor provides colorScheme.onSurface,
+                content = content
+            )
+        }
     }
 }
 
@@ -392,7 +397,9 @@ fun HudBackground(
             }
         }
 
-        content()
+        CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.onSurface) {
+            content()
+        }
     }
 }
 

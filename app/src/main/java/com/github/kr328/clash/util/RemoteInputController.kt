@@ -15,7 +15,7 @@ import com.github.kr328.clash.core.model.TunnelState
 import com.github.kr328.clash.core.util.trafficTotal
 import com.github.kr328.clash.design.PropertiesDesign
 import com.github.kr328.clash.design.R
-import com.github.kr328.clash.design.dialog.RemoteInputDialog
+import com.github.kr328.clash.ui.HudRemoteInputDialog as RemoteInputDialog
 import com.github.kr328.clash.design.model.File
 import com.github.kr328.clash.design.store.UiStore
 import com.github.kr328.clash.remote.FilesClient

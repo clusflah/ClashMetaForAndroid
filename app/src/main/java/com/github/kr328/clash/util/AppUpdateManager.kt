@@ -5,19 +5,15 @@ import android.content.Intent
 import android.net.Uri
 import android.os.Build
 import android.provider.Settings
-import android.util.TypedValue
-import android.view.ViewGroup
-import android.widget.LinearLayout
-import android.widget.ProgressBar
-import android.widget.TextView
 import android.widget.Toast
-import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.ErrorOutline
+import androidx.compose.material.icons.rounded.Security
 import androidx.core.content.FileProvider
 import com.github.kr328.clash.BuildConfig
 import com.github.kr328.clash.design.R
-import com.github.kr328.clash.design.util.TvFocusController
-import com.google.android.material.dialog.MaterialAlertDialogBuilder
+import com.github.kr328.clash.ui.HudDialogs
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -134,13 +130,11 @@ object AppUpdateManager {
     fun checkAndPromptUpdate(activity: AppCompatActivity, scope: CoroutineScope) {
         scope.launch {
             val checkingDialog = withContext(Dispatchers.Main) {
-                val d = MaterialAlertDialogBuilder(activity)
-                    .setTitle(R.string.tv_check_update)
-                    .setMessage(R.string.tv_update_checking)
-                    .setCancelable(true)
-                    .show()
-                TvFocusController.enhanceShownDialog(d)
-                d
+                HudDialogs.showCheckingUpdateDialog(
+                    context = activity,
+                    title = activity.getString(R.string.tv_check_update),
+                    message = activity.getString(R.string.tv_update_checking),
+                )
             }
 
             val result = fetchLatestRelease(activity)
@@ -151,24 +145,24 @@ object AppUpdateManager {
 
             result.onFailure { err ->
                 withContext(Dispatchers.Main) {
-                    val d = MaterialAlertDialogBuilder(activity)
-                        .setTitle(R.string.tv_update_check_failed)
-                        .setMessage(
-                            activity.getString(
-                                R.string.tv_update_check_failed_msg,
-                                err.message ?: err.toString()
-                            )
-                        )
-                        .setPositiveButton(R.string.tv_open_github_releases) { _, _ ->
+                    HudDialogs.showInfoActionDialog(
+                        context = activity,
+                        title = activity.getString(R.string.tv_update_check_failed),
+                        message = activity.getString(
+                            R.string.tv_update_check_failed_msg,
+                            err.message ?: err.toString()
+                        ),
+                        icon = Icons.Rounded.ErrorOutline,
+                        isError = true,
+                        positiveLabel = activity.getString(R.string.tv_open_github_releases),
+                        onPositive = {
                             LinkOpener.openUrl(
                                 activity,
                                 GITHUB_RELEASES_URL,
                                 activity.getString(R.string.github_releases)
                             )
-                        }
-                        .setNegativeButton(R.string.close, null)
-                        .show()
-                    TvFocusController.enhanceShownDialog(d)
+                        },
+                    )
                 }
             }.onSuccess { info ->
                 withContext(Dispatchers.Main) {
@@ -183,61 +177,43 @@ object AppUpdateManager {
         scope: CoroutineScope,
         info: ReleaseInfo,
     ) {
-        val assetText = info.matchedAsset?.let {
+        val assetSummary = info.matchedAsset?.let {
             val mb = String.format(Locale.US, "%.1f MB", it.sizeBytes / (1024.0 * 1024.0))
-            "\nAPK: ${it.name} ($mb)"
-        } ?: ""
-
+            "${it.name} ($mb)"
+        }
         val notes = info.body.takeIf { it.isNotBlank() }?.let {
-            val trimmed = if (it.length > 900) it.take(900) + "\n…" else it
-            "\n\n$trimmed"
-        } ?: ""
-
-        val msg = if (info.hasUpdate) {
+            if (it.length > 900) it.take(900) + "\n…" else it
+        }
+        val asset = info.matchedAsset
+        val positiveLabel = asset?.let {
             activity.getString(
-                R.string.tv_update_available_msg,
-                info.currentTag,
-                info.tagName
-            ) + assetText + notes
-        } else {
-            activity.getString(
-                R.string.tv_update_latest_msg,
-                info.currentTag,
-                info.tagName
-            ) + assetText + notes
+                if (info.hasUpdate) R.string.tv_update_download_now else R.string.tv_update_redownload
+            )
         }
 
-        val builder = MaterialAlertDialogBuilder(activity)
-            .setTitle(
-                if (info.hasUpdate)
-                    activity.getString(R.string.tv_update_available_title, info.tagName)
-                else
-                    activity.getString(R.string.tv_update_latest_title)
-            )
-            .setMessage(msg)
-            .setNeutralButton(R.string.tv_open_github_releases) { _, _ ->
+        HudDialogs.showReleaseInfoDialog(
+            context = activity,
+            title = if (info.hasUpdate)
+                activity.getString(R.string.tv_update_available_title, info.tagName)
+            else
+                activity.getString(R.string.tv_update_latest_title),
+            hasUpdate = info.hasUpdate,
+            currentTag = info.currentTag,
+            latestTag = info.tagName,
+            assetSummary = assetSummary,
+            releaseNotes = notes,
+            positiveLabel = positiveLabel,
+            onPositive = asset?.let {
+                { downloadAndInstallApk(activity, scope, it, info.htmlUrl) }
+            },
+            onOpenReleases = {
                 LinkOpener.openUrl(
                     activity,
                     info.htmlUrl,
                     activity.getString(R.string.github_releases)
                 )
             }
-            .setNegativeButton(R.string.close, null)
-
-        val asset = info.matchedAsset
-        if (asset != null) {
-            val positiveLabel = if (info.hasUpdate) {
-                R.string.tv_update_download_now
-            } else {
-                R.string.tv_update_redownload
-            }
-            builder.setPositiveButton(positiveLabel) { _, _ ->
-                downloadAndInstallApk(activity, scope, asset, info.htmlUrl)
-            }
-        }
-
-        val dialog = builder.show()
-        TvFocusController.enhanceShownDialog(dialog)
+        )
     }
 
     private fun downloadAndInstallApk(
@@ -246,42 +222,13 @@ object AppUpdateManager {
         asset: ReleaseAsset,
         releaseHtmlUrl: String,
     ) {
-        val pad = dpInt(activity, 20f)
-        val container = LinearLayout(activity).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(pad, dpInt(activity, 14f), pad, dpInt(activity, 8f))
-        }
-        val statusView = TextView(activity).apply {
-            text = activity.getString(R.string.tv_update_downloading_init, asset.name)
-            textSize = 14f
-        }
-        val progressBar = ProgressBar(
-            activity,
-            null,
-            android.R.attr.progressBarStyleHorizontal
-        ).apply {
-            layoutParams = LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT
-            ).apply {
-                topMargin = dpInt(activity, 12f)
-            }
-            max = 100
-            isIndeterminate = true
-        }
-        container.addView(statusView)
-        container.addView(progressBar)
-
         var downloadJob: Job? = null
-        val dialog: AlertDialog = MaterialAlertDialogBuilder(activity)
-            .setTitle(R.string.tv_update_downloading_title)
-            .setView(container)
-            .setCancelable(false)
-            .setNegativeButton(R.string.cancel) { _, _ ->
-                downloadJob?.cancel()
-            }
-            .show()
-        TvFocusController.enhanceShownDialog(dialog)
+        val progressCtrl = HudDialogs.showDownloadProgressDialog(
+            context = activity,
+            title = activity.getString(R.string.tv_update_downloading_title),
+            initialStatus = activity.getString(R.string.tv_update_downloading_init, asset.name),
+            onCancel = { downloadJob?.cancel() },
+        )
 
         downloadJob = scope.launch {
             val outDir = File(activity.cacheDir, "updates").apply { mkdirs() }
@@ -292,45 +239,45 @@ object AppUpdateManager {
             val downloadResult = withContext(Dispatchers.IO) {
                 runCatching {
                     downloadFile(asset.downloadUrl, targetApk, asset.sizeBytes) { downloaded, total ->
-                        val pct = if (total > 0) ((downloaded * 100L) / total).toInt().coerceIn(0, 100) else -1
-                        statusView.post {
-                            if (pct >= 0) {
-                                progressBar.isIndeterminate = false
-                                progressBar.progress = pct
-                                val dlMb = String.format(Locale.US, "%.1f", downloaded / (1024.0 * 1024.0))
-                                val totMb = String.format(Locale.US, "%.1f", total / (1024.0 * 1024.0))
-                                statusView.text = "${asset.name}\n$dlMb MB / $totMb MB ($pct%)"
-                            } else {
-                                val dlMb = String.format(Locale.US, "%.1f", downloaded / (1024.0 * 1024.0))
-                                statusView.text = "${asset.name}\n$dlMb MB"
-                            }
+                        val frac = if (total > 0) (downloaded.toFloat() / total.toFloat()).coerceIn(0f, 1f) else null
+                        val statusText = if (frac != null) {
+                            val pct = (frac * 100f).toInt().coerceIn(0, 100)
+                            val dlMb = String.format(Locale.US, "%.1f", downloaded / (1024.0 * 1024.0))
+                            val totMb = String.format(Locale.US, "%.1f", total / (1024.0 * 1024.0))
+                            "${asset.name}\n$dlMb MB / $totMb MB ($pct%)"
+                        } else {
+                            val dlMb = String.format(Locale.US, "%.1f", downloaded / (1024.0 * 1024.0))
+                            "${asset.name}\n$dlMb MB"
                         }
+                        progressCtrl.update(statusText, frac)
                     }
                     targetApk
                 }
             }
 
             withContext(Dispatchers.Main) {
-                runCatching { dialog.dismiss() }
+                progressCtrl.dismiss()
             }
 
             downloadResult.onFailure { err ->
                 if (err is CancellationException) return@onFailure
                 runCatching { targetApk.delete() }
                 withContext(Dispatchers.Main) {
-                    val errDialog = MaterialAlertDialogBuilder(activity)
-                        .setTitle(R.string.tv_update_download_failed)
-                        .setMessage(err.message ?: err.toString())
-                        .setPositiveButton(R.string.tv_open_github_releases) { _, _ ->
+                    HudDialogs.showInfoActionDialog(
+                        context = activity,
+                        title = activity.getString(R.string.tv_update_download_failed),
+                        message = err.message ?: err.toString(),
+                        icon = Icons.Rounded.ErrorOutline,
+                        isError = true,
+                        positiveLabel = activity.getString(R.string.tv_open_github_releases),
+                        onPositive = {
                             LinkOpener.openUrl(
                                 activity,
                                 releaseHtmlUrl,
                                 activity.getString(R.string.github_releases)
                             )
-                        }
-                        .setNegativeButton(R.string.close, null)
-                        .show()
-                    TvFocusController.enhanceShownDialog(errDialog)
+                        },
+                    )
                 }
             }.onSuccess { apkFile ->
                 withContext(Dispatchers.Main) {
@@ -344,10 +291,13 @@ object AppUpdateManager {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
             !activity.packageManager.canRequestPackageInstalls()
         ) {
-            val d = MaterialAlertDialogBuilder(activity)
-                .setTitle(R.string.tv_update_permission_title)
-                .setMessage(R.string.tv_update_permission_msg)
-                .setPositiveButton(R.string.tv_open_install_permission) { _, _ ->
+            HudDialogs.showInfoActionDialog(
+                context = activity,
+                title = activity.getString(R.string.tv_update_permission_title),
+                message = activity.getString(R.string.tv_update_permission_msg),
+                icon = Icons.Rounded.Security,
+                positiveLabel = activity.getString(R.string.tv_open_install_permission),
+                onPositive = {
                     val permIntent = Intent(
                         Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
                         Uri.parse("package:${activity.packageName}")
@@ -361,13 +311,13 @@ object AppUpdateManager {
                             Toast.LENGTH_LONG
                         ).show()
                     }
-                }
-                .setNeutralButton(R.string.tv_update_try_install) { _, _ ->
+                },
+                neutralLabel = activity.getString(R.string.tv_update_try_install),
+                onNeutral = {
                     launchInstallerIntent(activity, apkFile, releaseHtmlUrl)
-                }
-                .setNegativeButton(R.string.cancel, null)
-                .show()
-            TvFocusController.enhanceShownDialog(d)
+                },
+                negativeLabel = activity.getString(R.string.cancel),
+            )
             return
         }
 
@@ -392,19 +342,21 @@ object AppUpdateManager {
             }
             activity.startActivity(intent)
         } catch (e: Exception) {
-            val d = MaterialAlertDialogBuilder(activity)
-                .setTitle(R.string.tv_update_install_failed)
-                .setMessage(e.message ?: e.toString())
-                .setPositiveButton(R.string.tv_open_github_releases) { _, _ ->
+            HudDialogs.showInfoActionDialog(
+                context = activity,
+                title = activity.getString(R.string.tv_update_install_failed),
+                message = e.message ?: e.toString(),
+                icon = Icons.Rounded.ErrorOutline,
+                isError = true,
+                positiveLabel = activity.getString(R.string.tv_open_github_releases),
+                onPositive = {
                     LinkOpener.openUrl(
                         activity,
                         releaseHtmlUrl,
                         activity.getString(R.string.github_releases)
                     )
-                }
-                .setNegativeButton(R.string.close, null)
-                .show()
-            TvFocusController.enhanceShownDialog(d)
+                },
+            )
         }
     }
 
@@ -538,13 +490,5 @@ object AppUpdateManager {
     private fun sanitizeApkFileName(name: String): String {
         val cleaned = name.replace(Regex("[^A-Za-z0-9._-]"), "_")
         return if (cleaned.endsWith(".apk", ignoreCase = true)) cleaned else "$cleaned.apk"
-    }
-
-    private fun dpInt(context: Context, dp: Float): Int {
-        return (TypedValue.applyDimension(
-            TypedValue.COMPLEX_UNIT_DIP,
-            dp,
-            context.resources.displayMetrics
-        ) + 0.5f).toInt()
     }
 }

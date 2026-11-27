@@ -29,6 +29,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Article
+import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -66,6 +67,9 @@ import com.github.kr328.clash.design.R as DesignR
 import com.github.kr328.clash.design.util.TvCompat
 import com.github.kr328.clash.service.store.ServiceStore
 import com.github.kr328.clash.ui.BaseComposeActivity
+import com.github.kr328.clash.ui.HudComposeDialog
+import com.github.kr328.clash.ui.HudModalPrimaryButton
+import com.github.kr328.clash.ui.HudModalSecondaryButton
 import com.github.kr328.clash.ui.theme.*
 import com.github.kr328.clash.util.*
 import kotlinx.coroutines.Dispatchers
@@ -189,178 +193,220 @@ class MainActivity : BaseComposeActivity() {
 
                 if (showAboutDialog) {
                     val extColors = LocalCmfaColors.current
-                    AlertDialog(
+                    val accent = if (extColors.isDark) extColors.accentCyan else extColors.techAccent
+                    HudComposeDialog(
                         onDismissRequest = { showAboutDialog = false },
-                        icon = {
-                            Icon(
-                                Icons.Rounded.Info,
-                                contentDescription = null,
-                                tint = extColors.accentCyan
-                            )
-                        },
-                        title = { Text(getString(R.string.launch_name), fontWeight = FontWeight.Bold) },
-                        text = {
-                            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                                Surface(
-                                    shape = RoundedCornerShape(10.dp),
-                                    color = extColors.recessedSurface,
-                                    modifier = Modifier.fillMaxWidth()
-                                ) {
-                                    Text(
-                                        text = "$aboutVersion\n${getString(DesignR.string.opt_about_abi, AppUpdateManager.primaryAbi())}",
-                                        style = HudMonoTextStyle.copy(fontSize = 11.5.sp, lineHeight = 17.sp),
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        modifier = Modifier.padding(10.dp)
-                                    )
-                                }
-
-                                // Direct clickable GitHub repository link
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .clip(RoundedCornerShape(10.dp))
-                                        .background(extColors.recessedSurface)
-                                        .border(0.8.dp, extColors.cardBorder, RoundedCornerShape(10.dp))
-                                        .bouncyClickable(pressedScale = 0.97f) {
-                                            showAboutDialog = false
-                                            LinkOpener.openUrl(
-                                                this@MainActivity,
-                                                AppUpdateManager.GITHUB_REPO_URL,
-                                                getString(DesignR.string.tv_github_repo)
-                                            )
-                                        }
-                                        .padding(horizontal = 10.dp, vertical = 9.dp)
-                                ) {
-                                    Icon(
-                                        Icons.Rounded.Code,
-                                        contentDescription = null,
-                                        tint = extColors.accentCyan,
-                                        modifier = Modifier.size(18.dp)
-                                    )
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Text(
-                                            text = getString(DesignR.string.tv_github_repo),
-                                            style = MaterialTheme.typography.labelMedium,
-                                            fontWeight = FontWeight.SemiBold
-                                        )
-                                        Text(
-                                            text = AppUpdateManager.GITHUB_REPO_URL,
-                                            style = HudMonoTextStyle.copy(fontSize = 10.sp),
-                                            color = extColors.accentCyan,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-                                    }
-                                    Icon(
-                                        Icons.Rounded.OpenInNew,
-                                        contentDescription = null,
-                                        tint = MaterialTheme.colorScheme.outline,
-                                        modifier = Modifier.size(15.dp)
-                                    )
-                                }
-
-                                // Direct clickable GitHub Releases link
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .clip(RoundedCornerShape(10.dp))
-                                        .background(extColors.recessedSurface)
-                                        .border(0.8.dp, extColors.cardBorder, RoundedCornerShape(10.dp))
-                                        .bouncyClickable(pressedScale = 0.97f) {
-                                            showAboutDialog = false
-                                            LinkOpener.openUrl(
-                                                this@MainActivity,
-                                                AppUpdateManager.GITHUB_RELEASES_URL,
-                                                getString(DesignR.string.opt_github_releases_title)
-                                            )
-                                        }
-                                        .padding(horizontal = 10.dp, vertical = 9.dp)
-                                ) {
-                                    Icon(
-                                        Icons.Rounded.NewReleases,
-                                        contentDescription = null,
-                                        tint = extColors.accentViolet,
-                                        modifier = Modifier.size(18.dp)
-                                    )
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Text(
-                                            text = getString(DesignR.string.opt_github_releases_title),
-                                            style = MaterialTheme.typography.labelMedium,
-                                            fontWeight = FontWeight.SemiBold
-                                        )
-                                        Text(
-                                            text = AppUpdateManager.GITHUB_RELEASES_URL,
-                                            style = HudMonoTextStyle.copy(fontSize = 10.sp),
-                                            color = extColors.accentViolet,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-                                    }
-                                    Icon(
-                                        Icons.Rounded.OpenInNew,
-                                        contentDescription = null,
-                                        tint = MaterialTheme.colorScheme.outline,
-                                        modifier = Modifier.size(15.dp)
-                                    )
-                                }
-                            }
-                        },
-                        confirmButton = {
-                            Button(
-                                onClick = {
-                                    showAboutDialog = false
-                                    AppUpdateManager.checkAndPromptUpdate(this@MainActivity, this@MainActivity)
-                                },
-                                shape = RoundedCornerShape(10.dp)
+                        accentColor = accent,
+                    ) {
+                        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                modifier = Modifier.fillMaxWidth()
                             ) {
-                                Text(getString(DesignR.string.tv_check_update))
+                                HudIconBadge(icon = Icons.Rounded.Info, tint = accent)
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = getString(R.string.launch_name),
+                                        style = MaterialTheme.typography.titleMedium,
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.onSurface
+                                    )
+                                }
+                                HudTechBadge(text = AppUpdateManager.primaryAbi().uppercase(), accent = accent)
                             }
-                        },
-                        dismissButton = {
-                            TextButton(onClick = { showAboutDialog = false }) {
-                                Text(getString(DesignR.string.close))
+
+                            Surface(
+                                shape = RoundedCornerShape(10.dp),
+                                color = extColors.recessedSurface.copy(alpha = if (extColors.isDark) 0.95f else 0.78f),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .border(0.8.dp, extColors.cardBorder, RoundedCornerShape(10.dp))
+                            ) {
+                                Text(
+                                    text = "$aboutVersion\n${getString(DesignR.string.opt_about_abi, AppUpdateManager.primaryAbi())}",
+                                    style = HudMonoTextStyle.copy(fontSize = 11.5.sp, lineHeight = 17.sp),
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.padding(10.dp)
+                                )
+                            }
+
+                            // Direct clickable GitHub repository link
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(extColors.recessedSurface.copy(alpha = if (extColors.isDark) 0.95f else 0.78f))
+                                    .border(0.8.dp, extColors.cardBorder, RoundedCornerShape(10.dp))
+                                    .tvFocusHighlight(10)
+                                    .bouncyClickable(pressedScale = 0.97f) {
+                                        showAboutDialog = false
+                                        LinkOpener.openUrl(
+                                            this@MainActivity,
+                                            AppUpdateManager.GITHUB_REPO_URL,
+                                            getString(DesignR.string.tv_github_repo)
+                                        )
+                                    }
+                                    .padding(horizontal = 10.dp, vertical = 9.dp)
+                            ) {
+                                Icon(
+                                    Icons.Rounded.Code,
+                                    contentDescription = null,
+                                    tint = extColors.accentCyan,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = getString(DesignR.string.tv_github_repo),
+                                        style = MaterialTheme.typography.labelMedium,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = MaterialTheme.colorScheme.onSurface
+                                    )
+                                    Text(
+                                        text = AppUpdateManager.GITHUB_REPO_URL,
+                                        style = HudMonoTextStyle.copy(fontSize = 10.sp),
+                                        color = extColors.accentCyan,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                                Icon(
+                                    Icons.AutoMirrored.Rounded.OpenInNew,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.outline,
+                                    modifier = Modifier.size(15.dp)
+                                )
+                            }
+
+                            // Direct clickable GitHub Releases link
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(extColors.recessedSurface.copy(alpha = if (extColors.isDark) 0.95f else 0.78f))
+                                    .border(0.8.dp, extColors.cardBorder, RoundedCornerShape(10.dp))
+                                    .tvFocusHighlight(10)
+                                    .bouncyClickable(pressedScale = 0.97f) {
+                                        showAboutDialog = false
+                                        LinkOpener.openUrl(
+                                            this@MainActivity,
+                                            AppUpdateManager.GITHUB_RELEASES_URL,
+                                            getString(DesignR.string.opt_github_releases_title)
+                                        )
+                                    }
+                                    .padding(horizontal = 10.dp, vertical = 9.dp)
+                            ) {
+                                Icon(
+                                    Icons.Rounded.NewReleases,
+                                    contentDescription = null,
+                                    tint = extColors.accentViolet,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = getString(DesignR.string.opt_github_releases_title),
+                                        style = MaterialTheme.typography.labelMedium,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = MaterialTheme.colorScheme.onSurface
+                                    )
+                                    Text(
+                                        text = AppUpdateManager.GITHUB_RELEASES_URL,
+                                        style = HudMonoTextStyle.copy(fontSize = 10.sp),
+                                        color = extColors.accentViolet,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                                Icon(
+                                    Icons.AutoMirrored.Rounded.OpenInNew,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.outline,
+                                    modifier = Modifier.size(15.dp)
+                                )
+                            }
+
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                HudModalSecondaryButton(
+                                    text = getString(DesignR.string.close),
+                                    onClick = { showAboutDialog = false }
+                                )
+                                HudModalPrimaryButton(
+                                    text = getString(DesignR.string.tv_check_update),
+                                    icon = Icons.Rounded.SystemUpdate,
+                                    onClick = {
+                                        showAboutDialog = false
+                                        AppUpdateManager.checkAndPromptUpdate(this@MainActivity, this@MainActivity)
+                                    }
+                                )
                             }
                         }
-                    )
+                    }
                 }
 
                 showPureProxyDialogPort?.let { port ->
-                    AlertDialog(
+                    val extColors = LocalCmfaColors.current
+                    HudComposeDialog(
                         onDismissRequest = { showPureProxyDialogPort = null },
-                        title = { Text(getString(DesignR.string.tv_vpn_unsupported_title)) },
-                        text = { Text(getString(DesignR.string.tv_vpn_unsupported_message, port)) },
-                        confirmButton = {
-                            Button(onClick = {
-                                showPureProxyDialogPort = null
-                                launch {
-                                    val effectivePort = enablePureProxyModeAndStart(
-                                        mixedPort = port.takeIf { it in 1..65535 } ?: DEFAULT_PURE_PROXY_PORT,
-                                        allowLan = true
-                                    )
-                                    val ip = withContext(Dispatchers.IO) {
-                                        NetworkIpUtils.listLanIpv4Addresses().firstOrNull() ?: "127.0.0.1"
-                                    }
-                                    refreshDashboard()
-                                    Toast.makeText(
-                                        this@MainActivity,
-                                        getString(DesignR.string.tv_pure_proxy_started_toast, ip, effectivePort),
-                                        Toast.LENGTH_LONG
-                                    ).show()
-                                }
-                            }) {
-                                Text(getString(DesignR.string.tv_switch_pure_proxy, port))
+                        accentColor = extColors.warning,
+                    ) {
+                        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                HudIconBadge(icon = Icons.Rounded.WarningAmber, tint = extColors.warning)
+                                Text(
+                                    text = getString(DesignR.string.tv_vpn_unsupported_title),
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
                             }
-                        },
-                        dismissButton = {
-                            TextButton(onClick = { showPureProxyDialogPort = null }) {
-                                Text(getString(DesignR.string.cancel))
+                            Text(
+                                text = getString(DesignR.string.tv_vpn_unsupported_message, port),
+                                style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.5.sp, lineHeight = 19.sp),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                HudModalSecondaryButton(
+                                    text = getString(DesignR.string.cancel),
+                                    onClick = { showPureProxyDialogPort = null }
+                                )
+                                HudModalPrimaryButton(
+                                    text = getString(DesignR.string.tv_switch_pure_proxy, port),
+                                    onClick = {
+                                        showPureProxyDialogPort = null
+                                        launch {
+                                            val effectivePort = enablePureProxyModeAndStart(
+                                                mixedPort = port.takeIf { it in 1..65535 } ?: DEFAULT_PURE_PROXY_PORT,
+                                                allowLan = true
+                                            )
+                                            val ip = withContext(Dispatchers.IO) {
+                                                NetworkIpUtils.listLanIpv4Addresses().firstOrNull() ?: "127.0.0.1"
+                                            }
+                                            refreshDashboard()
+                                            Toast.makeText(
+                                                this@MainActivity,
+                                                getString(DesignR.string.tv_pure_proxy_started_toast, ip, effectivePort),
+                                                Toast.LENGTH_LONG
+                                            ).show()
+                                        }
+                                    }
+                                )
                             }
                         }
-                    )
+                    }
                 }
             }
         }
