@@ -12,6 +12,8 @@
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
+    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
+    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission
@@ -195,6 +197,50 @@
             android:configChanges="uiMode|keyboard|keyboardHidden|navigation"
             android:exported="false"
             android:label="@string/files" />
+        <activity
+            android:name=".ConnectionsActivity"
+            android:configChanges="uiMode|keyboard|keyboardHidden|navigation"
+            android:exported="false"
+            android:label="@string/opt_connections" />
+        <activity
+            android:name=".NetworkDiagnosticsActivity"
+            android:configChanges="uiMode|keyboard|keyboardHidden|navigation"
+            android:exported="false"
+            android:label="@string/opt_diagnostics" />
+        <activity
+            android:name=".ExtendedOverrideActivity"
+            android:configChanges="uiMode|keyboard|keyboardHidden|navigation"
+            android:exported="false"
+            android:label="@string/opt_extended_override" />
+        <activity
+            android:name=".YamlEditorActivity"
+            android:configChanges="uiMode|keyboard|keyboardHidden|navigation"
+            android:exported="false"
+            android:label="@string/opt_yaml_editor" />
+        <activity
+            android:name=".BackupSyncActivity"
+            android:configChanges="uiMode|keyboard|keyboardHidden|navigation"
+            android:exported="false"
+            android:label="@string/opt_backup_sync" />
+        <activity
+            android:name=".OnDemandSettingsActivity"
+            android:configChanges="uiMode|keyboard|keyboardHidden|navigation"
+            android:exported="false"
+            android:label="@string/opt_on_demand" />
+
+        <receiver
+            android:name=".ClashAppWidgetProvider"
+            android:exported="true"
+            android:label="@string/opt_widget_title">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+                <action android:name="com.github.kr328.clash.widget.CYCLE_MODE" />
+                <action android:name="com.github.kr328.clash.widget.REFRESH" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_clash_info" />
+        </receiver>
 
         <service
             android:name=".LogcatService"

@@ -24,6 +24,12 @@ class SettingsActivity : BaseActivity<SettingsDesign>() {
                             startActivity(NetworkSettingsActivity::class.intent)
                         SettingsDesign.Request.StartOverride ->
                             startActivity(OverrideSettingsActivity::class.intent)
+                        SettingsDesign.Request.StartExtendedOverride ->
+                            startActivity(ExtendedOverrideActivity::class.intent)
+                        SettingsDesign.Request.StartOnDemand ->
+                            startActivity(OnDemandSettingsActivity::class.intent)
+                        SettingsDesign.Request.StartBackupSync ->
+                            startActivity(BackupSyncActivity::class.intent)
                         SettingsDesign.Request.StartMetaFeature ->
                             startActivity(MetaFeatureSettingsActivity::class.intent)
                     }

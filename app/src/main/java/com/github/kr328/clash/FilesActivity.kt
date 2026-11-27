@@ -71,13 +71,28 @@ class FilesActivity : BaseActivity<FilesDesign>() {
                                 stack.push(it.file.id)
                             }
                             is FilesDesign.Request.OpenFile -> {
-                                startActivityForResult(
-                                    ActivityResultContracts.StartActivityForResult(),
-                                    Intent(Intent.ACTION_VIEW).setDataAndType(
-                                        client.buildDocumentUri(it.file.id),
-                                        "text/plain"
-                                    ).grantPermissions()
-                                )
+                                val docUri = client.buildDocumentUri(it.file.id)
+                                val lower = it.file.name.lowercase(Locale.US)
+                                if (lower.endsWith(".yaml") || lower.endsWith(".yml") || lower.endsWith(".txt") || lower.endsWith(".conf")) {
+                                    val isConfigReadOnly = it.file.id.endsWith("config.yaml") && !design.configurationEditable
+                                    startActivityForResult(
+                                        ActivityResultContracts.StartActivityForResult(),
+                                        YamlEditorActivity.createIntent(
+                                            context = this@FilesActivity,
+                                            uri = docUri,
+                                            title = it.file.name,
+                                            readOnly = isConfigReadOnly
+                                        )
+                                    )
+                                } else {
+                                    startActivityForResult(
+                                        ActivityResultContracts.StartActivityForResult(),
+                                        Intent(Intent.ACTION_VIEW).setDataAndType(
+                                            docUri,
+                                            "text/plain"
+                                        ).grantPermissions()
+                                    )
+                                }
                             }
                             is FilesDesign.Request.DeleteFile -> {
                                 client.deleteDocument(it.file.id)

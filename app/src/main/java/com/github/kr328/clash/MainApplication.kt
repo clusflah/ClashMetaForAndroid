@@ -30,6 +30,7 @@ class MainApplication : Application() {
 
         if (processName == packageName) {
             Remote.launch()
+            com.github.kr328.clash.util.OnDemandMonitor.start(this)
         } else {
             sendServiceRecreated()
         }

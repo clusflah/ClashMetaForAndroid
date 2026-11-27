@@ -44,6 +44,7 @@ class Broadcasts(private val context: Application) {
                     receivers.forEach {
                         it.onStarted()
                     }
+                    com.github.kr328.clash.ClashAppWidgetProvider.requestUpdate(this@Broadcasts.context)
                 }
                 Intents.ACTION_CLASH_STOPPED -> {
                     clashRunning = false
@@ -51,6 +52,7 @@ class Broadcasts(private val context: Application) {
                     receivers.forEach {
                         it.onStopped(intent.getStringExtra(Intents.EXTRA_STOP_REASON))
                     }
+                    com.github.kr328.clash.ClashAppWidgetProvider.requestUpdate(this@Broadcasts.context)
                 }
                 Intents.ACTION_PROFILE_CHANGED ->
                     receivers.forEach {
