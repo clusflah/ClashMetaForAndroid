@@ -5,6 +5,7 @@ import androidx.recyclerview.widget.RecyclerView
 import com.github.kr328.clash.design.component.ProxyView
 import com.github.kr328.clash.design.component.ProxyViewConfig
 import com.github.kr328.clash.design.component.ProxyViewState
+import com.github.kr328.clash.design.util.TvCompat
 
 class ProxyAdapter(
     private val config: ProxyViewConfig,
@@ -31,7 +32,7 @@ class ProxyAdapter(
 
             val isSelector = selectable
 
-            isFocusable = isSelector
+            isFocusable = isSelector || TvCompat.isTelevision(context)
             isClickable = isSelector
 
             current.update(true)

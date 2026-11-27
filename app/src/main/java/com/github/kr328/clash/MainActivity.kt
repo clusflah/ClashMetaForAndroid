@@ -4,10 +4,9 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
-import android.os.PersistableBundle
+import android.view.KeyEvent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.result.contract.ActivityResultContracts.RequestPermission
-import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
 import androidx.core.content.pm.ShortcutInfoCompat
 import androidx.core.content.pm.ShortcutManagerCompat
@@ -15,21 +14,38 @@ import androidx.core.graphics.drawable.IconCompat
 import com.github.kr328.clash.common.constants.Intents
 import com.github.kr328.clash.common.util.intent
 import com.github.kr328.clash.common.util.ticker
+import com.github.kr328.clash.core.bridge.Bridge
 import com.github.kr328.clash.design.MainDesign
 import com.github.kr328.clash.design.ui.ToastDuration
-import com.github.kr328.clash.util.startClashService
+import com.github.kr328.clash.util.AppUpdateManager
+import com.github.kr328.clash.util.DEFAULT_PURE_PROXY_PORT
+import com.github.kr328.clash.util.LinkOpener
+import com.github.kr328.clash.util.NetworkIpUtils
+import com.github.kr328.clash.util.RemoteInputController
+import com.github.kr328.clash.util.StartClashResult
+import com.github.kr328.clash.util.enablePureProxyModeAndStart
+import com.github.kr328.clash.util.queryPureProxyPort
+import com.github.kr328.clash.util.startClashServiceChecked
 import com.github.kr328.clash.util.stopClashService
 import com.github.kr328.clash.util.withClash
 import com.github.kr328.clash.util.withProfile
-import com.github.kr328.clash.core.bridge.*
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.selects.select
 import kotlinx.coroutines.withContext
 import java.util.concurrent.TimeUnit
 import com.github.kr328.clash.design.R as DesignR
 
 class MainActivity : BaseActivity<MainDesign>() {
+    override fun onTvKeyShortcut(event: KeyEvent): Boolean {
+        if (event.action == KeyEvent.ACTION_DOWN && event.keyCode == KeyEvent.KEYCODE_MENU) {
+            design?.request(MainDesign.Request.OpenRemoteControl)
+            return true
+        }
+        return super.onTvKeyShortcut(event)
+    }
+
     override suspend fun main() {
         val design = MainDesign(this)
 
@@ -76,7 +92,26 @@ class MainActivity : BaseActivity<MainDesign>() {
                         MainDesign.Request.OpenHelp ->
                             startActivity(HelpActivity::class.intent)
                         MainDesign.Request.OpenAbout ->
-                            design.showAbout(queryAppVersionName())
+                            design.showAbout(
+                                versionName = queryAppVersionName(),
+                                onCheckUpdate = {
+                                    AppUpdateManager.checkAndPromptUpdate(this@MainActivity, this@MainActivity)
+                                },
+                                onOpenGithub = {
+                                    LinkOpener.openUrl(
+                                        this@MainActivity,
+                                        AppUpdateManager.GITHUB_REPO_URL,
+                                        getString(DesignR.string.tv_github_repo)
+                                    )
+                                }
+                            )
+                        MainDesign.Request.OpenRemoteControl -> {
+                            RemoteInputController.showRemoteConsole(
+                                activity = this@MainActivity,
+                                initialTab = "control",
+                                onStateChanged = { design.fetch() }
+                            )
+                        }
                     }
                 }
                 if (clashRunning) {
@@ -89,7 +124,18 @@ class MainActivity : BaseActivity<MainDesign>() {
     }
 
     private suspend fun MainDesign.fetch() {
-        setClashRunning(clashRunning)
+        val running = clashRunning
+        setClashRunning(running)
+
+        if (running && !uiStore.enableVpn) {
+            val port = queryPureProxyPort()
+            val ip = withContext(Dispatchers.IO) {
+                NetworkIpUtils.listLanIpv4Addresses().firstOrNull() ?: "127.0.0.1"
+            }
+            setPureProxyEndpoint("$ip:$port")
+        } else {
+            setPureProxyEndpoint(null)
+        }
 
         val state = withClash {
             queryTunnelState()
@@ -125,26 +171,58 @@ class MainActivity : BaseActivity<MainDesign>() {
             return
         }
 
-        val vpnRequest = startClashService()
-
-        try {
-            if (vpnRequest != null) {
-                val result = startActivityForResult(
-                    ActivityResultContracts.StartActivityForResult(),
-                    vpnRequest
-                )
-
-                if (result.resultCode == RESULT_OK)
-                    startClashService()
+        when (val startResult = startClashServiceChecked()) {
+            StartClashResult.Started -> Unit
+            is StartClashResult.NeedsVpnConsent -> {
+                try {
+                    val result = startActivityForResult(
+                        ActivityResultContracts.StartActivityForResult(),
+                        startResult.intent
+                    )
+                    if (result.resultCode == RESULT_OK) {
+                        when (startClashServiceChecked()) {
+                            StartClashResult.Started -> Unit
+                            else -> promptPureProxyFallback()
+                        }
+                    } else {
+                        // Some domestic TV ROMs silently cancel VPN dialog without showing it
+                        promptPureProxyFallback()
+                    }
+                } catch (_: Exception) {
+                    promptPureProxyFallback()
+                }
             }
-        } catch (e: Exception) {
-            design?.showToast(DesignR.string.unable_to_start_vpn, ToastDuration.Long)
+            is StartClashResult.VpnUnsupported -> {
+                promptPureProxyFallback()
+            }
+        }
+    }
+
+    private suspend fun MainDesign.promptPureProxyFallback() {
+        val port = queryPureProxyPort()
+        showPureProxyFallbackDialog(port) {
+            launch {
+                val effectivePort = enablePureProxyModeAndStart(
+                    mixedPort = port.takeIf { it in 1..65535 } ?: DEFAULT_PURE_PROXY_PORT,
+                    allowLan = true
+                )
+                val ip = withContext(Dispatchers.IO) {
+                    NetworkIpUtils.listLanIpv4Addresses().firstOrNull() ?: "127.0.0.1"
+                }
+                fetch()
+                showToast(
+                    getString(DesignR.string.tv_pure_proxy_started_toast, ip, effectivePort),
+                    ToastDuration.Long
+                )
+            }
         }
     }
 
     private suspend fun queryAppVersionName(): String {
         return withContext(Dispatchers.IO) {
-            packageManager.getPackageInfo(packageName, 0).versionName + "\n" + Bridge.nativeCoreVersion().replace("_", "-")
+            val pkgVer = packageManager.getPackageInfo(packageName, 0).versionName ?: BuildConfig.VERSION_NAME
+            val tvTag = AppUpdateManager.currentReleaseTag()
+            "$pkgVer ($tvTag)\n" + Bridge.nativeCoreVersion().replace("_", "-")
         }
     }
 
@@ -152,13 +230,14 @@ class MainActivity : BaseActivity<MainDesign>() {
         super.onCreate(savedInstanceState)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             val requestPermissionLauncher =
-                registerForActivityResult(RequestPermission()
-                ) { isGranted: Boolean ->
-                }
+                registerForActivityResult(
+                    RequestPermission()
+                ) { _: Boolean -> }
             if (ContextCompat.checkSelfPermission(
                     this,
                     android.Manifest.permission.POST_NOTIFICATIONS
-                ) != PackageManager.PERMISSION_GRANTED) {
+                ) != PackageManager.PERMISSION_GRANTED
+            ) {
                 requestPermissionLauncher.launch(android.Manifest.permission.POST_NOTIFICATIONS)
             }
         }

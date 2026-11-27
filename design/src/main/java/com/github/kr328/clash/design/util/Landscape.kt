@@ -5,6 +5,16 @@ import com.github.kr328.clash.design.R
 import com.github.kr328.clash.design.ui.Insets
 
 fun Insets.landscape(context: Context): Insets {
+    if (TvCompat.isTelevision(context)) {
+        val overscan = context.getPixels(R.dimen.tv_overscan_padding)
+        return copy(
+            start = start.coerceAtLeast(overscan),
+            top = top.coerceAtLeast(overscan),
+            end = end.coerceAtLeast(overscan),
+            bottom = bottom.coerceAtLeast(overscan),
+        )
+    }
+
     val displayMetrics = context.resources.displayMetrics
     val minWidth = context.getPixels(R.dimen.surface_landscape_min_width)
 

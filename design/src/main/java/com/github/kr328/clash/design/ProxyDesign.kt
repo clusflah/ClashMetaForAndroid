@@ -31,6 +31,7 @@ class ProxyDesign(
     sealed class Request {
         object ReloadAll : Request()
         object ReLaunch : Request()
+        object OpenRemoteControl : Request()
 
         data class PatchMode(val mode: TunnelState.Mode?) : Request()
         data class Reload(val index: Int) : Request()
@@ -152,11 +153,18 @@ class ProxyDesign(
     }
 
     fun requestUrlTesting() {
+        if (binding.pagesView.visibility != View.VISIBLE) return
+        val current = binding.pagesView.currentItem
+        if (current !in adapter.states.indices) return
         urlTesting = true
 
-        requests.trySend(Request.UrlTest(binding.pagesView.currentItem))
+        requests.trySend(Request.UrlTest(current))
 
         updateUrlTestButtonStatus()
+    }
+
+    fun requestRemoteControl() {
+        requests.trySend(Request.OpenRemoteControl)
     }
 
     private fun updateUrlTestButtonStatus() {

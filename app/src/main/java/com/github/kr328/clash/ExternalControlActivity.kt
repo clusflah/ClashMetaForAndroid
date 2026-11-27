@@ -12,7 +12,8 @@ import com.github.kr328.clash.design.MainDesign
 import com.github.kr328.clash.design.ui.ToastDuration
 import com.github.kr328.clash.remote.StatusClient
 import com.github.kr328.clash.service.model.Profile
-import com.github.kr328.clash.util.startClashService
+import com.github.kr328.clash.util.StartClashResult
+import com.github.kr328.clash.util.startClashServiceChecked
 import com.github.kr328.clash.util.stopClashService
 import com.github.kr328.clash.util.withProfile
 import kotlinx.coroutines.CoroutineScope
@@ -83,16 +84,15 @@ class ExternalControlActivity : Activity(), CoroutineScope by MainScope() {
     }
 
     private fun startClash() {
-//        if (currentProfile == null) {
-//            Toast.makeText(this, R.string.no_profile_selected, Toast.LENGTH_LONG).show()
-//            return
-//        }
-        val vpnRequest = startClashService()
-        if (vpnRequest != null) {
-            Toast.makeText(this, R.string.unable_to_start_vpn, Toast.LENGTH_LONG).show()
-            return
+        when (startClashServiceChecked()) {
+            StartClashResult.Started -> {
+                Toast.makeText(this, R.string.external_control_started, Toast.LENGTH_LONG).show()
+            }
+            is StartClashResult.NeedsVpnConsent,
+            is StartClashResult.VpnUnsupported -> {
+                Toast.makeText(this, R.string.unable_to_start_vpn, Toast.LENGTH_LONG).show()
+            }
         }
-        Toast.makeText(this, R.string.external_control_started, Toast.LENGTH_LONG).show()
     }
 
     private fun stopClash() {

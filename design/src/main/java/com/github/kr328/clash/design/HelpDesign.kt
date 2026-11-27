@@ -56,6 +56,24 @@ class HelpDesign(
             category(R.string.sources)
 
             clickable(
+                title = R.string.tv_github_repo,
+                summary = R.string.tv_github_repo_url
+            ) {
+                clicked {
+                    openLink(Uri.parse(context.getString(R.string.tv_github_repo_url)))
+                }
+            }
+
+            clickable(
+                title = R.string.tv_open_github_releases,
+                summary = R.string.tv_github_releases_url
+            ) {
+                clicked {
+                    openLink(Uri.parse(context.getString(R.string.tv_github_releases_url)))
+                }
+            }
+
+            clickable(
                 title = R.string.clash_meta_core,
                 summary = R.string.clash_meta_core_url
             ) {

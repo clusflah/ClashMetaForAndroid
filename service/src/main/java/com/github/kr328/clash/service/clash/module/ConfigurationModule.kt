@@ -3,7 +3,9 @@ package com.github.kr328.clash.service.clash.module
 import android.app.Service
 import com.github.kr328.clash.common.constants.Intents
 import com.github.kr328.clash.common.log.Log
+import com.github.kr328.clash.common.util.TvDeviceInfo
 import com.github.kr328.clash.core.Clash
+import com.github.kr328.clash.core.model.ConfigurationOverride
 import com.github.kr328.clash.service.StatusProvider
 import com.github.kr328.clash.service.data.ImportedDao
 import com.github.kr328.clash.service.data.SelectionDao
@@ -57,6 +59,8 @@ class ConfigurationModule(service: Service) : Module<ConfigurationModule.LoadExc
 
                 Clash.setAgeSecretKey(active.ageSecretKey?.takeIf { it.isNotBlank() })
 
+                applyTvLowMemoryPreset()
+
                 Clash.load(service.importedDir.resolve(active.uuid.toString())).await()
 
                 val remove = SelectionDao().querySelections(active.uuid)
@@ -74,5 +78,21 @@ class ConfigurationModule(service: Service) : Module<ConfigurationModule.LoadExc
                 return enqueueEvent(LoadException(e.message ?: "Unknown"))
             }
         }
+    }
+
+    private fun applyTvLowMemoryPreset() {
+        val lowMemEnabled = store.tvLowMemoryMode
+        val limitBytes = TvDeviceInfo.recommendedGoMemoryLimitBytes(service, lowMemEnabled)
+        Clash.setMemoryLimit(limitBytes)
+
+        val session = Clash.queryOverride(Clash.OverrideSlot.Session)
+        if (lowMemEnabled) {
+            session.geodataLoader = "memconservative"
+            session.findProcessMode = ConfigurationOverride.FindProcessMode.Off
+        } else {
+            session.geodataLoader = null
+            session.findProcessMode = null
+        }
+        Clash.patchOverride(Clash.OverrideSlot.Session, session)
     }
 }

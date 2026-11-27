@@ -1,10 +1,12 @@
 package com.github.kr328.clash
 
+import android.view.KeyEvent
 import com.github.kr328.clash.common.util.intent
 import com.github.kr328.clash.core.Clash
 import com.github.kr328.clash.core.model.Proxy
 import com.github.kr328.clash.design.ProxyDesign
 import com.github.kr328.clash.design.model.ProxyState
+import com.github.kr328.clash.util.RemoteInputController
 import com.github.kr328.clash.util.withClash
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -13,6 +15,14 @@ import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 
 class ProxyActivity : BaseActivity<ProxyDesign>() {
+    override fun onTvKeyShortcut(event: KeyEvent): Boolean {
+        if (event.action == KeyEvent.ACTION_DOWN && event.keyCode == KeyEvent.KEYCODE_MENU) {
+            design?.requestUrlTesting()
+            return true
+        }
+        return super.onTvKeyShortcut(event)
+    }
+
     override suspend fun main() {
         val mode = withClash { queryOverride(Clash.OverrideSlot.Session).mode }
         val names = withClash { queryProxyGroupNames(uiStore.proxyExcludeNotSelectable) }
@@ -55,6 +65,15 @@ class ProxyActivity : BaseActivity<ProxyDesign>() {
                             startActivity(ProxyActivity::class.intent)
 
                             finish()
+                        }
+                        ProxyDesign.Request.OpenRemoteControl -> {
+                            RemoteInputController.showRemoteConsole(
+                                activity = this@ProxyActivity,
+                                initialTab = "proxies",
+                                onStateChanged = {
+                                    design.requests.trySend(ProxyDesign.Request.ReloadAll)
+                                }
+                            )
                         }
                         ProxyDesign.Request.ReloadAll -> {
                             names.indices.forEach { idx ->

@@ -78,11 +78,16 @@ jobs:
       - name: Build APK
         env:
           FLAVOR: ${{ inputs.flavor || 'meta' }}
+          REL_TAG: ${{ inputs.release_tag || (startsWith(github.ref, 'refs/tags/') && github.ref_name) || '' }}
         run: |
+          TAG_ARG=""
+          if [ -n "$REL_TAG" ]; then
+            TAG_ARG="-PtvReleaseTag=$REL_TAG"
+          fi
           if [ "$FLAVOR" = "alpha" ]; then
-            ./gradlew --no-daemon app:assembleAlphaRelease
+            ./gradlew --no-daemon app:assembleAlphaRelease $TAG_ARG
           else
-            ./gradlew --no-daemon app:assembleMetaRelease
+            ./gradlew --no-daemon app:assembleMetaRelease $TAG_ARG
           fi
 
       - name: Upload APK Artifacts

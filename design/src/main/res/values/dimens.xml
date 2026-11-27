@@ -84,4 +84,13 @@
     <!-- Logcat Design -->
     <dimen name="logcat_padding_vertical">12dp</dimen>
     <dimen name="logcat_padding_horizontal">12dp</dimen>
+
+    <!-- TV / 10-foot UI & Overscan -->
+    <dimen name="tv_overscan_padding">28dp</dimen>
+    <dimen name="main_land_padding_horizontal">28dp</dimen>
+    <dimen name="main_land_padding_vertical">24dp</dimen>
+    <dimen name="large_item_text_size">16sp</dimen>
+    <dimen name="large_item_subtext_size">14sp</dimen>
+    <dimen name="main_hero_title_size">20sp</dimen>
+    <dimen name="main_hero_subtext_size">14sp</dimen>
 </resources>

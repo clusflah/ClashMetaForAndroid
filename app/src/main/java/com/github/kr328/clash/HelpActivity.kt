@@ -1,13 +1,13 @@
 package com.github.kr328.clash
 
-import android.content.Intent
 import com.github.kr328.clash.design.HelpDesign
+import com.github.kr328.clash.util.LinkOpener
 import kotlinx.coroutines.isActive
 
 class HelpActivity : BaseActivity<HelpDesign>() {
     override suspend fun main() {
         val design = HelpDesign(this) {
-            startActivity(Intent(Intent.ACTION_VIEW).setData(it))
+            LinkOpener.openUrl(this, it.toString())
         }
 
         setContentDesign(design)

@@ -8,6 +8,7 @@ import com.github.kr328.clash.common.store.asStoreProvider
 import com.github.kr328.clash.core.model.ProxySort
 import com.github.kr328.clash.design.model.AppInfoSort
 import com.github.kr328.clash.design.model.DarkMode
+import com.github.kr328.clash.design.util.TvCompat
 
 class UiStore(context: Context) {
     private val store = Store(
@@ -23,7 +24,7 @@ class UiStore(context: Context) {
 
     var darkMode: DarkMode by store.enum(
         key = "dark_mode",
-        defaultValue = DarkMode.Auto,
+        defaultValue = if (TvCompat.isTelevision(context)) DarkMode.ForceDark else DarkMode.Auto,
         values = DarkMode.values()
     )
 

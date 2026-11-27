@@ -3,6 +3,7 @@ package com.github.kr328.clash
 import android.Manifest.permission.INTERNET
 import android.content.ClipData
 import android.content.ClipboardManager
+import android.content.Intent
 import android.content.pm.ApplicationInfo
 import android.content.pm.PackageInfo
 import android.content.pm.PackageManager
@@ -11,6 +12,7 @@ import com.github.kr328.clash.design.AccessControlDesign
 import com.github.kr328.clash.design.model.AppInfo
 import com.github.kr328.clash.design.util.toAppInfo
 import com.github.kr328.clash.service.store.ServiceStore
+import com.github.kr328.clash.util.RemoteInputController
 import com.github.kr328.clash.util.startClashService
 import com.github.kr328.clash.util.stopClashService
 import kotlinx.coroutines.Dispatchers
@@ -111,6 +113,25 @@ class AccessControlActivity : BaseActivity<AccessControlDesign>() {
 
                             clipboard?.setPrimaryClip(data)
                         }
+
+                        AccessControlDesign.Request.OpenRemoteControl -> {
+                            // Persist current unsaved selections first so phone sees exact state
+                            withContext(Dispatchers.IO) {
+                                service.accessControlPackages = selected.toSet()
+                            }
+                            RemoteInputController.showRemoteConsole(
+                                activity = this@AccessControlActivity,
+                                initialTab = "apps",
+                                onStateChanged = {
+                                    val updated = withContext(Dispatchers.IO) {
+                                        service.accessControlPackages
+                                    }
+                                    selected.clear()
+                                    selected.addAll(updated)
+                                    design.patchApps(loadApps(selected))
+                                }
+                            )
+                        }
                     }
                 }
             }
@@ -128,6 +149,12 @@ class AccessControlActivity : BaseActivity<AccessControlDesign>() {
 
             val pm = packageManager
             val packages = pm.getInstalledPackages(PackageManager.GET_PERMISSIONS)
+            val leanbackPackages = runCatching {
+                val tvIntent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LEANBACK_LAUNCHER)
+                pm.queryIntentActivities(tvIntent, 0)
+                    .mapNotNull { it.activityInfo?.packageName }
+                    .toSet()
+            }.getOrDefault(emptySet())
 
             packages.asSequence()
                 .filter {
@@ -137,10 +164,13 @@ class AccessControlActivity : BaseActivity<AccessControlDesign>() {
                     it.applicationInfo != null
                 }
                 .filter {
-                    it.requestedPermissions?.contains(INTERNET) == true || it.applicationInfo!!.uid < android.os.Process.FIRST_APPLICATION_UID
+                    systemApp ||
+                        it.requestedPermissions?.contains(INTERNET) == true ||
+                        it.applicationInfo!!.uid < android.os.Process.FIRST_APPLICATION_UID ||
+                        it.packageName in leanbackPackages
                 }
                 .filter {
-                    systemApp || !it.isSystemApp
+                    systemApp || !it.isSystemApp || it.packageName in leanbackPackages
                 }
                 .map {
                     it.toAppInfo(pm)

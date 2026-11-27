@@ -32,6 +32,10 @@ object Clash {
         Bridge.nativeForceGc()
     }
 
+    fun setMemoryLimit(limitBytes: Long) {
+        Bridge.nativeSetMemoryLimit(limitBytes)
+    }
+
     fun suspendCore(suspended: Boolean) {
         Bridge.nativeSuspend(suspended)
     }

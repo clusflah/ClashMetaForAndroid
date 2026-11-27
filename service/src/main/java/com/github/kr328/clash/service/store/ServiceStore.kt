@@ -3,6 +3,7 @@ package com.github.kr328.clash.service.store
 import android.content.Context
 import com.github.kr328.clash.common.store.Store
 import com.github.kr328.clash.common.store.asStoreProvider
+import com.github.kr328.clash.common.util.TvDeviceInfo
 import com.github.kr328.clash.service.PreferenceProvider
 import com.github.kr328.clash.service.model.AccessControlMode
 import java.util.*
@@ -64,5 +65,15 @@ class ServiceStore(context: Context) {
     var dynamicNotification by store.boolean(
         key = "dynamic_notification",
         defaultValue = true
+    )
+
+    var tvLowMemoryMode by store.boolean(
+        key = "tv_low_memory_mode",
+        defaultValue = TvDeviceInfo.shouldDefaultLowMemoryMode(context)
+    )
+
+    var startOnBoot by store.boolean(
+        key = "start_on_boot",
+        defaultValue = false
     )
 }

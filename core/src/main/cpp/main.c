@@ -39,6 +39,14 @@ Java_com_github_kr328_clash_core_bridge_Bridge_nativeForceGc(JNIEnv *env, jobjec
 }
 
 JNIEXPORT void JNICALL
+Java_com_github_kr328_clash_core_bridge_Bridge_nativeSetMemoryLimit(JNIEnv *env, jobject thiz,
+                                                                    jlong limit_bytes) {
+    TRACE_METHOD();
+
+    setMemoryLimit((int64_t) limit_bytes);
+}
+
+JNIEXPORT void JNICALL
 Java_com_github_kr328_clash_core_bridge_Bridge_nativeSuspend(JNIEnv *env, jobject thiz,
                                                              jboolean suspended) {
     TRACE_METHOD();

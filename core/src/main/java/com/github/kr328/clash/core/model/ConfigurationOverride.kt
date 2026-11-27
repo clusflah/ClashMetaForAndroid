@@ -62,6 +62,9 @@ data class ConfigurationOverride(
     @SerialName("geodata-mode")
     var geodataMode: Boolean? = null,
 
+    @SerialName("geodata-loader")
+    var geodataLoader: String? = null,
+
     @SerialName("tcp-concurrent")
     var tcpConcurrent: Boolean? = null,
 

@@ -22,7 +22,9 @@ class AppSettingsDesign(
     onHideIconChange: (hide: Boolean) -> Unit,
 ) : Design<AppSettingsDesign.Request>(context) {
     enum class Request {
-        ReCreateAllActivities
+        ReCreateAllActivities,
+        CheckUpdate,
+        OpenGithub,
     }
 
     private val binding = DesignSettingsCommonBinding
@@ -97,6 +99,37 @@ class AppSettingsDesign(
                 summary = R.string.show_traffic_summary
             ) {
                 enabled = !running
+            }
+
+            switch(
+                value = srvStore::tvLowMemoryMode,
+                icon = R.drawable.ic_baseline_flash_on,
+                title = R.string.tv_low_memory_mode,
+                summary = R.string.tv_low_memory_mode_summary
+            ) {
+                enabled = !running
+            }
+
+            category(R.string.about)
+
+            clickable(
+                icon = R.drawable.ic_baseline_update,
+                title = R.string.tv_check_update,
+                summary = R.string.tv_check_update_summary,
+            ) {
+                clicked {
+                    requests.trySend(Request.CheckUpdate)
+                }
+            }
+
+            clickable(
+                icon = R.drawable.ic_baseline_info,
+                title = R.string.tv_github_repo,
+                summary = R.string.tv_github_repo_url,
+            ) {
+                clicked {
+                    requests.trySend(Request.OpenGithub)
+                }
             }
         }
 

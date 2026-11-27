@@ -26,6 +26,7 @@ class AccessControlDesign(
         SelectInvert,
         Import,
         Export,
+        OpenRemoteControl,
     }
 
     private val binding = DesignAccessControlBinding
@@ -51,6 +52,10 @@ class AccessControlDesign(
         withContext(Dispatchers.Main) {
             adapter.rebindAll()
         }
+    }
+
+    fun requestRemoteControl() {
+        requests.trySend(Request.OpenRemoteControl)
     }
 
     init {

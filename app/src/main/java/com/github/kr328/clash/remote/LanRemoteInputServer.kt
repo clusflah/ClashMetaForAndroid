@@ -23,9 +23,11 @@ import java.util.Locale
 
 class LanRemoteInputServer(
     private val mode: Mode,
+    private val initialTab: String = "url",
     private val handler: RequestHandler,
 ) {
     enum class Mode(val wireName: String) {
+        REMOTE_CONSOLE("console"),
         PROFILE_MANAGER("profile"),
         PROPERTIES_FILL("properties"),
         DOCUMENT_UPLOAD("document"),
@@ -39,6 +41,43 @@ class LanRemoteInputServer(
         val active: Boolean,
         val intervalMinutes: Long,
         val ageSecretKey: String?,
+    )
+
+    data class ProxyItemSummary(
+        val name: String,
+        val title: String,
+        val subtitle: String,
+        val type: String,
+        val delay: Int,
+        val isGroup: Boolean,
+    )
+
+    data class ProxyGroupSummary(
+        val name: String,
+        val type: String,
+        val now: String,
+        val selectable: Boolean,
+        val proxies: List<ProxyItemSummary>,
+    )
+
+    data class ProxyGroupsPayload(
+        val running: Boolean,
+        val groups: List<ProxyGroupSummary>,
+    )
+
+    data class InstalledAppSummary(
+        val packageName: String,
+        val label: String,
+        val isSystem: Boolean,
+        val isTvApp: Boolean,
+        val hasInternet: Boolean,
+        val selected: Boolean,
+    )
+
+    data class AppsPayload(
+        val mode: String,
+        val vpnEnabled: Boolean,
+        val apps: List<InstalledAppSummary>,
     )
 
     data class UrlSubmission(
@@ -61,12 +100,62 @@ class LanRemoteInputServer(
         val replaceUuid: String?,
     )
 
+    data class TvSettingsPatch(
+        val lowMemoryMode: Boolean? = null,
+        val autoRestart: Boolean? = null,
+        val enableVpn: Boolean? = null,
+    )
+
+    data class UpdateCheckPayload(
+        val ok: Boolean,
+        val error: String = "",
+        val hasUpdate: Boolean = false,
+        val currentTag: String = "",
+        val latestTag: String = "",
+        val htmlUrl: String = "",
+        val assetName: String = "",
+        val downloadUrl: String = "",
+    )
+
     interface RequestHandler {
         fun onClientConnected()
         suspend fun queryState(): ServerState
         suspend fun onImportUrl(submission: UrlSubmission): ActionResult
         suspend fun onImportFile(submission: FileSubmission): ActionResult
         suspend fun onActivateProfile(uuid: String): ActionResult
+
+        suspend fun onToggleService(action: String, forcePureProxy: Boolean): ActionResult =
+            ActionResult(false, "当前模式不支持启停服务")
+
+        suspend fun onSetTunnelMode(mode: String): ActionResult =
+            ActionResult(false, "当前模式不支持切换代理模式")
+
+        suspend fun queryProxies(): ProxyGroupsPayload =
+            ProxyGroupsPayload(running = false, groups = emptyList())
+
+        suspend fun onSelectProxy(group: String, name: String): ActionResult =
+            ActionResult(false, "当前模式不支持切换节点")
+
+        suspend fun onTestProxyGroup(group: String): ActionResult =
+            ActionResult(false, "当前模式不支持节点测速")
+
+        suspend fun onToggleExternalController(enable: Boolean, port: Int, secret: String): ActionResult =
+            ActionResult(false, "当前模式不支持外部控制开关")
+
+        suspend fun onPatchTvSettings(patch: TvSettingsPatch): ActionResult =
+            ActionResult(false, "当前模式不支持修改电视设置")
+
+        suspend fun queryApps(): AppsPayload =
+            AppsPayload(mode = "AcceptAll", vpnEnabled = true, apps = emptyList())
+
+        suspend fun onSaveApps(mode: String, packages: Set<String>): ActionResult =
+            ActionResult(false, "当前模式不支持保存分应用代理")
+
+        suspend fun onCheckUpdate(): UpdateCheckPayload =
+            UpdateCheckPayload(ok = false, error = "当前模式不支持检查更新")
+
+        suspend fun onTriggerTvUpdate(): ActionResult =
+            ActionResult(false, "当前模式不支持触发电视更新")
     }
 
     data class ServerState(
@@ -74,6 +163,21 @@ class LanRemoteInputServer(
         val targetHint: String = "",
         val currentProfile: ProfileSummary? = null,
         val profiles: List<ProfileSummary> = emptyList(),
+        val lanIp: String = "",
+        val running: Boolean = false,
+        val vpnEnabled: Boolean = true,
+        val pureProxyPort: Int = 7890,
+        val allowLan: Boolean = true,
+        val tunnelMode: String = "Rule",
+        val trafficTotal: String = "",
+        val activeProfileName: String = "",
+        val externalController: String = "",
+        val externalSecret: String = "",
+        val autoRestart: Boolean = false,
+        val lowMemoryMode: Boolean = false,
+        val totalRamMb: Long = 0L,
+        val currentTag: String = "",
+        val githubUrl: String = "",
     )
 
     data class ActionResult(
@@ -119,7 +223,7 @@ class LanRemoteInputServer(
                 }
                 launch {
                     client.use { socket ->
-                        socket.soTimeout = 30_000
+                        socket.soTimeout = 60_000
                         runCatching {
                             handleClient(
                                 BufferedInputStream(socket.getInputStream()),
@@ -170,30 +274,112 @@ class LanRemoteInputServer(
             return
         }
 
-        if (method == "GET" && (path == "/" || path == "/index.html")) {
-            handler.onClientConnected()
-            val htmlBytes = MOBILE_WEB_APP_HTML.toByteArray(Charsets.UTF_8)
-            writeResponse(output, 200, "text/html; charset=utf-8", htmlBytes)
-            return
-        }
-
-        if (method == "GET" && path == "/api/info") {
-            handler.onClientConnected()
-            val state = handler.queryState()
-            val root = JSONObject().apply {
-                put("ok", true)
-                put("mode", mode.wireName)
-                put("device", state.deviceName)
-                put("targetHint", state.targetHint)
-                if (state.currentProfile != null) {
-                    put("currentProfile", state.currentProfile.toJson())
+        if (method == "GET") {
+            when (path) {
+                "/", "/index.html" -> {
+                    handler.onClientConnected()
+                    val htmlBytes = LanRemoteConsoleHtml.HTML.toByteArray(Charsets.UTF_8)
+                    writeResponse(output, 200, "text/html; charset=utf-8", htmlBytes)
+                    return
                 }
-                val arr = JSONArray()
-                state.profiles.forEach { arr.put(it.toJson()) }
-                put("profiles", arr)
+
+                "/api/info" -> {
+                    handler.onClientConnected()
+                    val state = handler.queryState()
+                    val root = JSONObject().apply {
+                        put("ok", true)
+                        put("mode", mode.wireName)
+                        put("initialTab", initialTab)
+                        put("device", state.deviceName)
+                        put("targetHint", state.targetHint)
+                        put("lanIp", state.lanIp)
+                        put("running", state.running)
+                        put("vpnEnabled", state.vpnEnabled)
+                        put("pureProxyPort", state.pureProxyPort)
+                        put("allowLan", state.allowLan)
+                        put("tunnelMode", state.tunnelMode)
+                        put("trafficTotal", state.trafficTotal)
+                        put("activeProfileName", state.activeProfileName)
+                        put("externalController", state.externalController)
+                        put("externalSecret", state.externalSecret)
+                        put("autoRestart", state.autoRestart)
+                        put("lowMemoryMode", state.lowMemoryMode)
+                        put("totalRamMb", state.totalRamMb)
+                        put("currentTag", state.currentTag)
+                        put("githubUrl", state.githubUrl)
+                        if (state.currentProfile != null) {
+                            put("currentProfile", state.currentProfile.toJson())
+                        }
+                        val arr = JSONArray()
+                        state.profiles.forEach { arr.put(it.toJson()) }
+                        put("profiles", arr)
+                    }
+                    writeJson(output, 200, root)
+                    return
+                }
+
+                "/api/proxies" -> {
+                    val payload = handler.queryProxies()
+                    val groupsArr = JSONArray()
+                    payload.groups.forEach { g ->
+                        val pArr = JSONArray()
+                        g.proxies.forEach { p ->
+                            pArr.put(
+                                JSONObject()
+                                    .put("name", p.name)
+                                    .put("title", p.title)
+                                    .put("subtitle", p.subtitle)
+                                    .put("type", p.type)
+                                    .put("delay", p.delay)
+                                    .put("isGroup", p.isGroup)
+                            )
+                        }
+                        groupsArr.put(
+                            JSONObject()
+                                .put("name", g.name)
+                                .put("type", g.type)
+                                .put("now", g.now)
+                                .put("selectable", g.selectable)
+                                .put("proxies", pArr)
+                        )
+                    }
+                    writeJson(
+                        output,
+                        200,
+                        JSONObject()
+                            .put("ok", true)
+                            .put("running", payload.running)
+                            .put("groups", groupsArr)
+                    )
+                    return
+                }
+
+                "/api/apps" -> {
+                    val payload = handler.queryApps()
+                    val appsArr = JSONArray()
+                    payload.apps.forEach { a ->
+                        appsArr.put(
+                            JSONObject()
+                                .put("packageName", a.packageName)
+                                .put("label", a.label)
+                                .put("isSystem", a.isSystem)
+                                .put("isTvApp", a.isTvApp)
+                                .put("hasInternet", a.hasInternet)
+                                .put("selected", a.selected)
+                        )
+                    }
+                    writeJson(
+                        output,
+                        200,
+                        JSONObject()
+                            .put("ok", true)
+                            .put("mode", payload.mode)
+                            .put("vpnEnabled", payload.vpnEnabled)
+                            .put("apps", appsArr)
+                    )
+                    return
+                }
             }
-            writeJson(output, 200, root)
-            return
         }
 
         if (method == "POST") {
@@ -205,13 +391,94 @@ class LanRemoteInputServer(
             }
 
             val json = try {
-                JSONObject(String(bodyBytes, Charsets.UTF_8))
+                val raw = String(bodyBytes, Charsets.UTF_8).trim()
+                if (raw.isEmpty()) JSONObject() else JSONObject(raw)
             } catch (e: Exception) {
                 writeJson(output, 400, JSONObject().put("ok", false).put("error", "JSON 解析失败: ${e.message}"))
                 return
             }
 
             when (path) {
+                "/api/service/toggle" -> {
+                    val action = json.optString("action", "toggle").trim().lowercase(Locale.US)
+                    val pureProxy = json.optBoolean("pureProxy", false)
+                    writeActionResult(output, handler.onToggleService(action, pureProxy))
+                }
+
+                "/api/mode" -> {
+                    val targetMode = json.optString("mode", "").trim()
+                    if (targetMode.isEmpty()) {
+                        writeJson(output, 400, JSONObject().put("ok", false).put("error", "缺少代理模式参数"))
+                        return
+                    }
+                    writeActionResult(output, handler.onSetTunnelMode(targetMode))
+                }
+
+                "/api/proxies/select" -> {
+                    val group = json.optString("group", "").trim()
+                    val name = json.optString("name", "").trim()
+                    if (group.isEmpty() || name.isEmpty()) {
+                        writeJson(output, 400, JSONObject().put("ok", false).put("error", "缺少策略组或节点名称"))
+                        return
+                    }
+                    writeActionResult(output, handler.onSelectProxy(group, name))
+                }
+
+                "/api/proxies/test" -> {
+                    val group = json.optString("group", "").trim()
+                    writeActionResult(output, handler.onTestProxyGroup(group))
+                }
+
+                "/api/external-controller" -> {
+                    val enable = json.optBoolean("enable", true)
+                    val port = json.optInt("port", 9090).coerceIn(1024, 65535)
+                    val secret = json.optString("secret", "").trim()
+                    writeActionResult(output, handler.onToggleExternalController(enable, port, secret))
+                }
+
+                "/api/tv-settings" -> {
+                    val patch = TvSettingsPatch(
+                        lowMemoryMode = if (json.has("lowMemoryMode")) json.optBoolean("lowMemoryMode") else null,
+                        autoRestart = if (json.has("autoRestart")) json.optBoolean("autoRestart") else null,
+                        enableVpn = if (json.has("enableVpn")) json.optBoolean("enableVpn") else null,
+                    )
+                    writeActionResult(output, handler.onPatchTvSettings(patch))
+                }
+
+                "/api/apps" -> {
+                    val acMode = json.optString("mode", "AcceptAll").trim()
+                    val pkgs = mutableSetOf<String>()
+                    val arr = json.optJSONArray("packages")
+                    if (arr != null) {
+                        for (i in 0 until arr.length()) {
+                            val pkg = arr.optString(i, "").trim()
+                            if (pkg.isNotEmpty()) pkgs.add(pkg)
+                        }
+                    }
+                    writeActionResult(output, handler.onSaveApps(acMode, pkgs))
+                }
+
+                "/api/check-update" -> {
+                    val payload = handler.onCheckUpdate()
+                    writeJson(
+                        output,
+                        if (payload.ok) 200 else 400,
+                        JSONObject()
+                            .put("ok", payload.ok)
+                            .put("error", payload.error)
+                            .put("hasUpdate", payload.hasUpdate)
+                            .put("currentTag", payload.currentTag)
+                            .put("latestTag", payload.latestTag)
+                            .put("htmlUrl", payload.htmlUrl)
+                            .put("assetName", payload.assetName)
+                            .put("downloadUrl", payload.downloadUrl)
+                    )
+                }
+
+                "/api/trigger-tv-update" -> {
+                    writeActionResult(output, handler.onTriggerTvUpdate())
+                }
+
                 "/api/import-url" -> {
                     val rawInputUrl = json.optString("url", "").trim()
                     val (resolvedUrl, extractedName) = unwrapClashUri(rawInputUrl)
@@ -250,15 +517,7 @@ class LanRemoteInputServer(
                             replaceUuid = replaceUuid,
                         )
                     )
-                    writeJson(
-                        output,
-                        if (result.ok) 200 else 400,
-                        JSONObject()
-                            .put("ok", result.ok)
-                            .put("message", result.message)
-                            .put("error", if (result.ok) "" else result.message)
-                            .put("profileName", result.profileName)
-                    )
+                    writeActionResult(output, result)
                 }
 
                 "/api/import-file" -> {
@@ -269,7 +528,7 @@ class LanRemoteInputServer(
                     }
                     val decoded = try {
                         Base64.decode(base64, Base64.DEFAULT)
-                    } catch (e: Exception) {
+                    } catch (_: Exception) {
                         writeJson(output, 400, JSONObject().put("ok", false).put("error", "文件 Base64 解码失败"))
                         return
                     }
@@ -300,15 +559,7 @@ class LanRemoteInputServer(
                             replaceUuid = replaceUuid,
                         )
                     )
-                    writeJson(
-                        output,
-                        if (result.ok) 200 else 400,
-                        JSONObject()
-                            .put("ok", result.ok)
-                            .put("message", result.message)
-                            .put("error", if (result.ok) "" else result.message)
-                            .put("profileName", result.profileName)
-                    )
+                    writeActionResult(output, result)
                 }
 
                 "/api/activate" -> {
@@ -317,15 +568,7 @@ class LanRemoteInputServer(
                         writeJson(output, 400, JSONObject().put("ok", false).put("error", "缺少配置 UUID"))
                         return
                     }
-                    val result = handler.onActivateProfile(uuid)
-                    writeJson(
-                        output,
-                        if (result.ok) 200 else 400,
-                        JSONObject()
-                            .put("ok", result.ok)
-                            .put("message", result.message)
-                            .put("error", if (result.ok) "" else result.message)
-                    )
+                    writeActionResult(output, handler.onActivateProfile(uuid))
                 }
 
                 else -> {
@@ -336,6 +579,18 @@ class LanRemoteInputServer(
         }
 
         writeJson(output, 404, JSONObject().put("ok", false).put("error", "Not found"))
+    }
+
+    private fun writeActionResult(output: OutputStream, result: ActionResult) {
+        writeJson(
+            output,
+            if (result.ok) 200 else 400,
+            JSONObject()
+                .put("ok", result.ok)
+                .put("message", result.message)
+                .put("error", if (result.ok) "" else result.message)
+                .put("profileName", result.profileName)
+        )
     }
 
     private fun ProfileSummary.toJson(): JSONObject {
@@ -492,685 +747,5 @@ class LanRemoteInputServer(
     companion object {
         private const val MAX_HEADER_BYTES = 16 * 1024
         private const val MAX_BODY_BYTES = 32 * 1024 * 1024
-
-        private const val MOBILE_WEB_APP_HTML = """<!DOCTYPE html>
-<html lang="zh-CN">
-<head>
-<meta charset="UTF-8">
-<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
-<title>Clash Meta TV 手机端配置输入</title>
-<style>
-:root {
-  --bg: #f4f6fb;
-  --card: #ffffff;
-  --text: #0f172a;
-  --muted: #64748b;
-  --border: #e2e8f0;
-  --primary: #0284c7;
-  --primary-hover: #0369a1;
-  --success-bg: #dcfce7;
-  --success-text: #166534;
-  --err-bg: #fee2e2;
-  --err-text: #991b1b;
-  --input-bg: #f8fafc;
-}
-@media (prefers-color-scheme: dark) {
-  :root {
-    --bg: #0b1120;
-    --card: #162032;
-    --text: #f1f5f9;
-    --muted: #94a3b8;
-    --border: #26354d;
-    --primary: #38bdf8;
-    --primary-hover: #0ea5e9;
-    --success-bg: #064e3b;
-    --success-text: #a7f3d0;
-    --err-bg: #7f1d1d;
-    --err-text: #fecaca;
-    --input-bg: #0f172a;
-  }
-}
-* { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
-body {
-  margin: 0;
-  padding: 16px 14px 40px;
-  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "PingFang SC", "Microsoft YaHei", sans-serif;
-  background: var(--bg);
-  color: var(--text);
-  line-height: 1.5;
-}
-.wrap { max-width: 540px; margin: 0 auto; }
-.header {
-  background: var(--card);
-  border: 1px solid var(--border);
-  border-radius: 16px;
-  padding: 16px 18px;
-  margin-bottom: 14px;
-}
-.header h1 { margin: 0; font-size: 19px; font-weight: 700; }
-.badge-line { margin-top: 6px; font-size: 13px; color: var(--muted); display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-.dot { width: 8px; height: 8px; border-radius: 50%; background: #22c55e; display: inline-block; }
-.tabs {
-  display: flex;
-  background: var(--card);
-  border: 1px solid var(--border);
-  border-radius: 12px;
-  padding: 4px;
-  margin-bottom: 14px;
-  gap: 4px;
-}
-.tab {
-  flex: 1;
-  border: none;
-  background: transparent;
-  color: var(--muted);
-  font-size: 14px;
-  font-weight: 600;
-  padding: 10px 6px;
-  border-radius: 9px;
-  cursor: pointer;
-}
-.tab.active {
-  background: var(--primary);
-  color: #fff;
-}
-@media (prefers-color-scheme: dark) {
-  .tab.active { color: #082f49; }
-}
-.card {
-  background: var(--card);
-  border: 1px solid var(--border);
-  border-radius: 16px;
-  padding: 18px;
-  margin-bottom: 14px;
-}
-.field { margin-bottom: 14px; }
-.field label { display: block; font-size: 13px; font-weight: 600; margin-bottom: 6px; }
-.field input[type="text"],
-.field input[type="url"],
-.field input[type="number"],
-.field select,
-.field textarea {
-  width: 100%;
-  padding: 11px 12px;
-  border-radius: 10px;
-  border: 1px solid var(--border);
-  background: var(--input-bg);
-  color: var(--text);
-  font-size: 15px;
-  outline: none;
-}
-.field textarea { min-height: 130px; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 13px; resize: vertical; }
-.field input:focus, .field select:focus, .field textarea:focus { border-color: var(--primary); }
-.hint { font-size: 12px; color: var(--muted); margin-top: 5px; }
-.file-drop {
-  border: 2px dashed var(--border);
-  border-radius: 12px;
-  padding: 20px 14px;
-  text-align: center;
-  background: var(--input-bg);
-  cursor: pointer;
-}
-.file-drop strong { display: block; font-size: 15px; margin-bottom: 4px; color: var(--primary); }
-.sub-mode { display: flex; gap: 8px; margin-bottom: 12px; }
-.chip {
-  padding: 6px 12px;
-  border-radius: 999px;
-  border: 1px solid var(--border);
-  background: var(--input-bg);
-  color: var(--muted);
-  font-size: 13px;
-  cursor: pointer;
-}
-.chip.active { border-color: var(--primary); color: var(--primary); font-weight: 600; }
-.check-row { display: flex; align-items: center; gap: 8px; margin: 12px 0; font-size: 14px; cursor: pointer; }
-.check-row input { width: 18px; height: 18px; }
-.btn {
-  width: 100%;
-  border: none;
-  border-radius: 12px;
-  padding: 13px 16px;
-  font-size: 16px;
-  font-weight: 700;
-  background: var(--primary);
-  color: #fff;
-  cursor: pointer;
-}
-@media (prefers-color-scheme: dark) {
-  .btn { color: #082f49; }
-}
-.btn:disabled { opacity: 0.55; cursor: not-allowed; }
-.alert {
-  border-radius: 12px;
-  padding: 12px 14px;
-  margin-bottom: 14px;
-  font-size: 14px;
-  display: none;
-  word-break: break-word;
-}
-.alert.ok { display: block; background: var(--success-bg); color: var(--success-text); }
-.alert.err { display: block; background: var(--err-bg); color: var(--err-text); }
-.prof-item {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: 12px 0;
-  border-bottom: 1px solid var(--border);
-  gap: 10px;
-}
-.prof-item:last-child { border-bottom: none; padding-bottom: 0; }
-.prof-meta { min-width: 0; flex: 1; }
-.prof-name { font-weight: 600; font-size: 15px; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
-.tag { font-size: 11px; padding: 2px 7px; border-radius: 6px; border: 1px solid var(--border); color: var(--muted); }
-.tag.act { background: var(--primary); color: #fff; border-color: var(--primary); }
-@media (prefers-color-scheme: dark) { .tag.act { color: #082f49; } }
-.prof-src { font-size: 12px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; margin-top: 2px; }
-.mini-btn {
-  padding: 7px 12px;
-  border-radius: 8px;
-  border: 1px solid var(--border);
-  background: var(--input-bg);
-  color: var(--text);
-  font-size: 13px;
-  font-weight: 600;
-  cursor: pointer;
-  white-space: nowrap;
-}
-.hidden { display: none !important; }
-</style>
-</head>
-<body>
-<div class="wrap">
-  <div class="header">
-    <h1 id="pageTitle">Clash Meta TV 手机端输入</h1>
-    <div class="badge-line">
-      <span class="dot"></span>
-      <span id="deviceLabel">已连接电视端</span>
-    </div>
-  </div>
-
-  <div id="statusBanner" class="alert"></div>
-
-  <div id="tabsBar" class="tabs">
-    <button type="button" class="tab active" data-tab="url" onclick="switchTab('url')">订阅地址</button>
-    <button type="button" class="tab" data-tab="file" onclick="switchTab('file')">配置文件</button>
-    <button type="button" class="tab" data-tab="list" id="tabListBtn" onclick="switchTab('list')">已有配置</button>
-  </div>
-
-  <!-- 订阅地址面板 -->
-  <div id="panelUrl" class="card">
-    <div class="field" id="urlReplaceWrap">
-      <label for="urlReplaceSelect">导入方式</label>
-      <select id="urlReplaceSelect" onchange="onUrlReplaceChange()">
-        <option value="">➕ 新建订阅配置</option>
-      </select>
-    </div>
-
-    <div class="field">
-      <label for="urlInput">订阅地址（支持 http/https 或 clash:// 一键导入链接）</label>
-      <textarea id="urlInput" rows="3" placeholder="长按此处粘贴 https://... 订阅链接" oninput="onUrlInputChanged()"></textarea>
-      <div class="hint">支持直接粘贴机场订阅 URL 或 clash://install-config?url=... 链接，自动提取地址与名称。</div>
-    </div>
-
-    <div class="field">
-      <label for="urlName">配置名称（可选，留空自动识别）</label>
-      <input type="text" id="urlName" placeholder="例如：主力机场订阅">
-    </div>
-
-    <div class="field">
-      <label for="urlInterval">自动更新间隔（分钟，0 为不自动更新）</label>
-      <select id="urlIntervalPreset" onchange="applyIntervalPreset()">
-        <option value="1440">每 24 小时（1440 分钟）</option>
-        <option value="720">每 12 小时（720 分钟）</option>
-        <option value="360">每 6 小时（360 分钟）</option>
-        <option value="60">每 1 小时（60 分钟）</option>
-        <option value="0">关闭自动更新</option>
-        <option value="custom">自定义分钟数…</option>
-      </select>
-      <input type="number" id="urlIntervalCustom" class="hidden" style="margin-top:8px" min="15" placeholder="至少 15 分钟">
-    </div>
-
-    <div class="field">
-      <label for="urlAgeKey">Age 解密密钥（可选，无加密请留空）</label>
-      <input type="text" id="urlAgeKey" placeholder="AGE-SECRET-KEY-1...">
-    </div>
-
-    <label class="check-row" id="urlAutoActivateRow">
-      <input type="checkbox" id="urlAutoActivate" checked>
-      <span>导入验证成功后立即在电视端设为激活配置</span>
-    </label>
-
-    <label class="check-row hidden" id="urlAutoCommitRow">
-      <input type="checkbox" id="urlAutoCommit" checked>
-      <span>填入后立即在电视端保存并拉取验证</span>
-    </label>
-
-    <button type="button" class="btn" id="btnSubmitUrl" onclick="submitUrl()">推送订阅到电视</button>
-  </div>
-
-  <!-- 配置文件面板 -->
-  <div id="panelFile" class="card hidden">
-    <div class="sub-mode">
-      <button type="button" class="chip active" id="chipUpload" onclick="setFileSubMode('upload')">选择本地文件</button>
-      <button type="button" class="chip" id="chipPaste" onclick="setFileSubMode('paste')">粘贴 YAML 文本</button>
-    </div>
-
-    <div class="field" id="fileReplaceWrap">
-      <label for="fileReplaceSelect">导入目标</label>
-      <select id="fileReplaceSelect" onchange="onFileReplaceChange()">
-        <option value="">➕ 新建本地文件配置</option>
-      </select>
-    </div>
-
-    <div id="uploadBoxWrap" class="field">
-      <input type="file" id="fileInput" class="hidden" accept=".yaml,.yml,.txt,.conf,.json,*/*" onchange="onFileChosen()">
-      <div class="file-drop" onclick="document.getElementById('fileInput').click()">
-        <strong id="chosenFileTitle">点击选择手机上的 YAML 配置文件</strong>
-        <span class="hint" id="chosenFileMeta">支持 .yaml / .yml / 规则提供者文件（最大 32MB）</span>
-      </div>
-    </div>
-
-    <div id="pasteBoxWrap" class="field hidden">
-      <label for="yamlTextarea">直接粘贴 Clash Meta YAML 配置全文</label>
-      <textarea id="yamlTextarea" rows="8" placeholder="mixed-port: 7890&#10;proxies:&#10;  - ..."></textarea>
-    </div>
-
-    <div class="field" id="fileNameWrap">
-      <label for="fileProfileName">配置显示名称（可选）</label>
-      <input type="text" id="fileProfileName" placeholder="留空默认使用文件名">
-    </div>
-
-    <div class="field hidden" id="docFileNameWrap">
-      <label for="docTargetName">保存文件名</label>
-      <input type="text" id="docTargetName" placeholder="config.yaml">
-    </div>
-
-    <label class="check-row" id="fileAutoActivateRow">
-      <input type="checkbox" id="fileAutoActivate" checked>
-      <span>上传验证成功后立即在电视端设为激活配置</span>
-    </label>
-
-    <label class="check-row hidden" id="fileAutoCommitRow">
-      <input type="checkbox" id="fileAutoCommit" checked>
-      <span>上传后立即在电视端保存并验证</span>
-    </label>
-
-    <button type="button" class="btn" id="btnSubmitFile" onclick="submitFile()">上传配置文件到电视</button>
-  </div>
-
-  <!-- 已有配置列表面板 -->
-  <div id="panelList" class="card hidden">
-    <div id="profilesContainer">正在加载电视端已有配置…</div>
-  </div>
-</div>
-
-<script>
-let serverMode = 'profile';
-let fileSubMode = 'upload';
-let cachedProfiles = [];
-
-function showBanner(msg, isOk) {
-  const el = document.getElementById('statusBanner');
-  el.className = 'alert ' + (isOk ? 'ok' : 'err');
-  el.textContent = msg;
-  window.scrollTo({ top: 0, behavior: 'smooth' });
-}
-
-function clearBanner() {
-  const el = document.getElementById('statusBanner');
-  el.className = 'alert';
-  el.textContent = '';
-}
-
-function switchTab(tab) {
-  clearBanner();
-  document.querySelectorAll('.tab').forEach(b => {
-    b.classList.toggle('active', b.dataset.tab === tab);
-  });
-  document.getElementById('panelUrl').classList.toggle('hidden', tab !== 'url');
-  document.getElementById('panelFile').classList.toggle('hidden', tab !== 'file');
-  document.getElementById('panelList').classList.toggle('hidden', tab !== 'list');
-}
-
-function setFileSubMode(m) {
-  fileSubMode = m;
-  document.getElementById('chipUpload').classList.toggle('active', m === 'upload');
-  document.getElementById('chipPaste').classList.toggle('active', m === 'paste');
-  document.getElementById('uploadBoxWrap').classList.toggle('hidden', m !== 'upload');
-  document.getElementById('pasteBoxWrap').classList.toggle('hidden', m !== 'paste');
-}
-
-function applyIntervalPreset() {
-  const sel = document.getElementById('urlIntervalPreset').value;
-  document.getElementById('urlIntervalCustom').classList.toggle('hidden', sel !== 'custom');
-}
-
-function getIntervalMinutes() {
-  const sel = document.getElementById('urlIntervalPreset').value;
-  if (sel === 'custom') {
-    const v = parseInt(document.getElementById('urlIntervalCustom').value || '0', 10);
-    return isNaN(v) ? 0 : v;
-  }
-  return parseInt(sel, 10) || 0;
-}
-
-function setIntervalUI(mins) {
-  const presets = ['0', '60', '360', '720', '1440'];
-  const s = String(mins || 0);
-  if (presets.includes(s)) {
-    document.getElementById('urlIntervalPreset').value = s;
-    document.getElementById('urlIntervalCustom').classList.add('hidden');
-  } else {
-    document.getElementById('urlIntervalPreset').value = 'custom';
-    document.getElementById('urlIntervalCustom').value = s;
-    document.getElementById('urlIntervalCustom').classList.remove('hidden');
-  }
-}
-
-function onUrlInputChanged() {
-  const raw = document.getElementById('urlInput').value.trim();
-  if (/^clash(meta)?:\/\//i.test(raw)) {
-    try {
-      const qIndex = raw.indexOf('?');
-      if (qIndex > 0) {
-        const params = new URLSearchParams(raw.substring(qIndex + 1));
-        const innerUrl = params.get('url');
-        const innerName = params.get('name');
-        if (innerUrl) document.getElementById('urlInput').value = innerUrl;
-        if (innerName && !document.getElementById('urlName').value.trim()) {
-          document.getElementById('urlName').value = innerName;
-        }
-      }
-    } catch (_) {}
-  }
-}
-
-function onUrlReplaceChange() {
-  const uuid = document.getElementById('urlReplaceSelect').value;
-  const found = cachedProfiles.find(p => p.uuid === uuid);
-  if (found) {
-    document.getElementById('urlName').value = found.name || '';
-    document.getElementById('urlInput').value = found.source || '';
-    setIntervalUI(found.intervalMinutes || 0);
-    document.getElementById('urlAgeKey').value = found.ageSecretKey || '';
-  }
-}
-
-function onFileReplaceChange() {
-  const uuid = document.getElementById('fileReplaceSelect').value;
-  const found = cachedProfiles.find(p => p.uuid === uuid);
-  if (found && !document.getElementById('fileProfileName').value.trim()) {
-    document.getElementById('fileProfileName').value = found.name || '';
-  }
-}
-
-function onFileChosen() {
-  const input = document.getElementById('fileInput');
-  const file = input.files && input.files[0];
-  if (!file) return;
-  document.getElementById('chosenFileTitle').textContent = '已选择：' + file.name;
-  document.getElementById('chosenFileMeta').textContent = (file.size / 1024).toFixed(1) + ' KB · 点击可重新选择';
-  if (!document.getElementById('fileProfileName').value.trim()) {
-    const base = file.name.replace(/\.[^.]+$/, '');
-    document.getElementById('fileProfileName').value = base;
-  }
-  if (!document.getElementById('docTargetName').value.trim()) {
-    document.getElementById('docTargetName').value = file.name;
-  }
-}
-
-function blobToBase64(blob) {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => {
-      const res = String(reader.result || '');
-      const comma = res.indexOf(',');
-      resolve(comma >= 0 ? res.substring(comma + 1) : res);
-    };
-    reader.onerror = () => reject(new Error('读取文件失败'));
-    reader.readAsDataURL(blob);
-  });
-}
-
-async function submitUrl() {
-  clearBanner();
-  const url = document.getElementById('urlInput').value.trim();
-  if (!url) {
-    showBanner('请先粘贴或输入订阅地址', false);
-    return;
-  }
-  const btn = document.getElementById('btnSubmitUrl');
-  const origText = btn.textContent;
-  btn.disabled = true;
-  btn.textContent = '电视端正在拉取并验证配置，请稍候…';
-  try {
-    const payload = {
-      name: document.getElementById('urlName').value.trim(),
-      url: url,
-      intervalMinutes: getIntervalMinutes(),
-      ageSecretKey: document.getElementById('urlAgeKey').value.trim(),
-      autoActivate: document.getElementById('urlAutoActivate').checked,
-      autoCommit: document.getElementById('urlAutoCommit').checked,
-      replaceUuid: document.getElementById('urlReplaceSelect').value
-    };
-    const resp = await fetch('/api/import-url', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(payload)
-    });
-    const data = await resp.json();
-    if (!resp.ok || !data.ok) {
-      showBanner((data.error || '导入失败') + '（提示：若电视尚未联网翻墙导致拉取订阅超时，可先在手机下载订阅文件后切换到顶部【配置文件】标签直接上传）', false);
-    } else {
-      showBanner('✅ ' + (data.message || '订阅已推送到电视！'), true);
-      await loadInfo();
-    }
-  } catch (e) {
-    showBanner('网络请求失败：' + e.message, false);
-  } finally {
-    btn.disabled = false;
-    btn.textContent = origText;
-  }
-}
-
-async function submitFile() {
-  clearBanner();
-  let blob = null;
-  let fileName = 'config.yaml';
-
-  if (fileSubMode === 'upload') {
-    const input = document.getElementById('fileInput');
-    const file = input.files && input.files[0];
-    if (!file) {
-      showBanner('请先点击选择要上传的配置文件', false);
-      return;
-    }
-    blob = file;
-    fileName = file.name || 'config.yaml';
-  } else {
-    const text = document.getElementById('yamlTextarea').value;
-    if (!text.trim()) {
-      showBanner('请先粘贴 YAML 配置内容', false);
-      return;
-    }
-    blob = new Blob([text], { type: 'text/yaml;charset=utf-8' });
-    fileName = 'config.yaml';
-  }
-
-  if (serverMode === 'document') {
-    const customDoc = document.getElementById('docTargetName').value.trim();
-    if (customDoc) fileName = customDoc;
-  }
-
-  const btn = document.getElementById('btnSubmitFile');
-  const origText = btn.textContent;
-  btn.disabled = true;
-  btn.textContent = '正在上传并在电视端验证配置…';
-  try {
-    const base64 = await blobToBase64(blob);
-    const payload = {
-      name: document.getElementById('fileProfileName').value.trim(),
-      fileName: fileName,
-      contentBase64: base64,
-      ageSecretKey: '',
-      autoActivate: document.getElementById('fileAutoActivate').checked,
-      autoCommit: document.getElementById('fileAutoCommit').checked,
-      replaceUuid: document.getElementById('fileReplaceSelect').value
-    };
-    const resp = await fetch('/api/import-file', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(payload)
-    });
-    const data = await resp.json();
-    if (!resp.ok || !data.ok) {
-      showBanner(data.error || '文件导入失败', false);
-    } else {
-      showBanner('✅ ' + (data.message || '配置文件已导入电视！'), true);
-      await loadInfo();
-    }
-  } catch (e) {
-    showBanner('上传失败：' + e.message, false);
-  } finally {
-    btn.disabled = false;
-    btn.textContent = origText;
-  }
-}
-
-async function activateProfile(uuid) {
-  clearBanner();
-  try {
-    const resp = await fetch('/api/activate', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ uuid })
-    });
-    const data = await resp.json();
-    if (!resp.ok || !data.ok) {
-      showBanner(data.error || '切换失败', false);
-    } else {
-      showBanner('✅ ' + (data.message || '已切换激活配置'), true);
-      await loadInfo();
-    }
-  } catch (e) {
-    showBanner('请求失败：' + e.message, false);
-  }
-}
-
-function renderProfiles(list) {
-  const box = document.getElementById('profilesContainer');
-  if (!list || list.length === 0) {
-    box.innerHTML = '<div class="hint" style="text-align:center;padding:16px 0">电视端暂无已保存的配置，请在【订阅地址】或【配置文件】标签页添加。</div>';
-    return;
-  }
-  box.innerHTML = '';
-  list.forEach(p => {
-    const row = document.createElement('div');
-    row.className = 'prof-item';
-    const meta = document.createElement('div');
-    meta.className = 'prof-meta';
-    const nameLine = document.createElement('div');
-    nameLine.className = 'prof-name';
-    nameLine.textContent = p.name;
-
-    const tTag = document.createElement('span');
-    tTag.className = 'tag';
-    tTag.textContent = p.type;
-    nameLine.appendChild(tTag);
-
-    if (p.active) {
-      const aTag = document.createElement('span');
-      aTag.className = 'tag act';
-      aTag.textContent = '当前使用';
-      nameLine.appendChild(aTag);
-    }
-    meta.appendChild(nameLine);
-
-    if (p.source) {
-      const src = document.createElement('div');
-      src.className = 'prof-src';
-      src.textContent = p.source;
-      meta.appendChild(src);
-    }
-    row.appendChild(meta);
-
-    if (!p.active) {
-      const btn = document.createElement('button');
-      btn.className = 'mini-btn';
-      btn.textContent = '启用';
-      btn.onclick = () => activateProfile(p.uuid);
-      row.appendChild(btn);
-    }
-    box.appendChild(row);
-  });
-}
-
-async function loadInfo() {
-  try {
-    const resp = await fetch('/api/info');
-    const info = await resp.json();
-    if (!info.ok) return;
-    serverMode = info.mode || 'profile';
-    document.getElementById('deviceLabel').textContent = '已连接：' + (info.device || 'Android TV');
-    cachedProfiles = info.profiles || [];
-
-    const urlSel = document.getElementById('urlReplaceSelect');
-    urlSel.innerHTML = '<option value="">➕ 新建订阅配置</option>';
-    cachedProfiles.filter(p => p.type === 'Url').forEach(p => {
-      const opt = document.createElement('option');
-      opt.value = p.uuid;
-      opt.textContent = '🔄 覆盖更新：' + p.name;
-      urlSel.appendChild(opt);
-    });
-
-    const fileSel = document.getElementById('fileReplaceSelect');
-    fileSel.innerHTML = '<option value="">➕ 新建本地文件配置</option>';
-    cachedProfiles.filter(p => p.type === 'File').forEach(p => {
-      const opt = document.createElement('option');
-      opt.value = p.uuid;
-      opt.textContent = '🔄 覆盖更新：' + p.name;
-      fileSel.appendChild(opt);
-    });
-
-    renderProfiles(cachedProfiles);
-
-    if (serverMode === 'document') {
-      document.getElementById('tabsBar').classList.add('hidden');
-      switchTab('file');
-      document.getElementById('fileReplaceWrap').classList.add('hidden');
-      document.getElementById('fileNameWrap').classList.add('hidden');
-      document.getElementById('fileAutoActivateRow').classList.add('hidden');
-      document.getElementById('docFileNameWrap').classList.remove('hidden');
-      if (info.targetHint) {
-        document.getElementById('docTargetName').value = info.targetHint;
-      }
-      document.getElementById('pageTitle').textContent = '上传文件到电视配置目录';
-    } else if (serverMode === 'properties' && info.currentProfile) {
-      const cur = info.currentProfile;
-      document.getElementById('tabListBtn').classList.add('hidden');
-      document.getElementById('urlReplaceWrap').classList.add('hidden');
-      document.getElementById('fileReplaceWrap').classList.add('hidden');
-      document.getElementById('urlAutoActivateRow').classList.add('hidden');
-      document.getElementById('fileAutoActivateRow').classList.add('hidden');
-      document.getElementById('urlAutoCommitRow').classList.remove('hidden');
-      document.getElementById('fileAutoCommitRow').classList.remove('hidden');
-      document.getElementById('urlName').value = cur.name || '';
-      document.getElementById('fileProfileName').value = cur.name || '';
-      document.getElementById('urlInput').value = cur.source || '';
-      setIntervalUI(cur.intervalMinutes || 0);
-      document.getElementById('urlAgeKey').value = cur.ageSecretKey || '';
-      if (cur.type === 'File') {
-        switchTab('file');
-      } else {
-        switchTab('url');
-      }
-    }
-  } catch (_) {}
-}
-
-loadInfo();
-</script>
-</body>
-</html>"""
     }
 }

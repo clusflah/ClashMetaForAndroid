@@ -18,6 +18,9 @@
             name="profileName"
             type="String" />
         <variable
+            name="pureProxyEndpoint"
+            type="String" />
+        <variable
             name="colorClashStarted"
             type="int" />
         <variable
@@ -85,10 +88,19 @@
                     android:theme="@style/AppThemeDark"
                     app:cardBackgroundColor="@{clashRunning ? colorClashStarted : colorClashStopped}"
                     app:icon="@{clashRunning ? @drawable/ic_outline_check_circle : @drawable/ic_outline_not_interested}"
-                    app:subtext="@{clashRunning ? @string/format_traffic_forwarded(forwarded) : @string/tap_to_start}"
-                    app:text="@{clashRunning ? @string/running : @string/stopped}">
+                    app:subtext="@{clashRunning ? (pureProxyEndpoint != null ? @string/tv_pure_proxy_listen_format(pureProxyEndpoint, @string/format_traffic_forwarded(forwarded)) : @string/format_traffic_forwarded(forwarded)) : @string/tap_to_start}"
+                    app:text="@{clashRunning ? (pureProxyEndpoint != null ? @string/tv_pure_proxy_running : @string/running) : @string/stopped}">
                     <requestFocus />
                 </com.github.kr328.clash.design.view.LargeActionCard>
+
+                <com.github.kr328.clash.design.view.LargeActionCard
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginVertical="@dimen/main_card_margin_vertical"
+                    android:onClick="@{() -> self.request(Request.OpenRemoteControl)}"
+                    app:icon="@drawable/ic_baseline_phonelink"
+                    app:subtext="@string/tv_remote_control_summary"
+                    app:text="@string/tv_remote_control" />
 
                 <com.github.kr328.clash.design.view.LargeActionCard
                     android:layout_width="match_parent"

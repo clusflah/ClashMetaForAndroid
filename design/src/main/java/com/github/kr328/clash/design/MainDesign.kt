@@ -7,9 +7,11 @@ import com.github.kr328.clash.core.model.TunnelState
 import com.github.kr328.clash.core.util.trafficTotal
 import com.github.kr328.clash.design.databinding.DesignAboutBinding
 import com.github.kr328.clash.design.databinding.DesignMainBinding
+import com.github.kr328.clash.design.util.TvFocusController
 import com.github.kr328.clash.design.util.layoutInflater
 import com.github.kr328.clash.design.util.resolveThemedColor
 import com.github.kr328.clash.design.util.root
+import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -23,6 +25,7 @@ class MainDesign(context: Context) : Design<MainDesign.Request>(context) {
         OpenSettings,
         OpenHelp,
         OpenAbout,
+        OpenRemoteControl,
     }
 
     private val binding = DesignMainBinding
@@ -40,6 +43,12 @@ class MainDesign(context: Context) : Design<MainDesign.Request>(context) {
     suspend fun setClashRunning(running: Boolean) {
         withContext(Dispatchers.Main) {
             binding.clashRunning = running
+        }
+    }
+
+    suspend fun setPureProxyEndpoint(endpoint: String?) {
+        withContext(Dispatchers.Main) {
+            binding.pureProxyEndpoint = endpoint
         }
     }
 
@@ -66,15 +75,45 @@ class MainDesign(context: Context) : Design<MainDesign.Request>(context) {
         }
     }
 
-    suspend fun showAbout(versionName: String) {
+    suspend fun showAbout(
+        versionName: String,
+        onCheckUpdate: () -> Unit = {},
+        onOpenGithub: () -> Unit = {},
+    ) {
         withContext(Dispatchers.Main) {
             val binding = DesignAboutBinding.inflate(context.layoutInflater).apply {
                 this.versionName = versionName
             }
 
-            AlertDialog.Builder(context)
+            val dialog = AlertDialog.Builder(context)
                 .setView(binding.root)
                 .show()
+            binding.btnCheckUpdate.setOnClickListener {
+                dialog.dismiss()
+                onCheckUpdate()
+            }
+            binding.btnOpenGithub.setOnClickListener {
+                dialog.dismiss()
+                onOpenGithub()
+            }
+            TvFocusController.enhanceShownDialog(dialog)
+        }
+    }
+
+    suspend fun showPureProxyFallbackDialog(
+        defaultPort: Int,
+        onConfirmPureProxy: () -> Unit,
+    ) {
+        withContext(Dispatchers.Main) {
+            val dialog = MaterialAlertDialogBuilder(context)
+                .setTitle(R.string.tv_vpn_unsupported_title)
+                .setMessage(context.getString(R.string.tv_vpn_unsupported_message, defaultPort))
+                .setPositiveButton(context.getString(R.string.tv_switch_pure_proxy, defaultPort)) { _, _ ->
+                    onConfirmPureProxy()
+                }
+                .setNegativeButton(R.string.cancel, null)
+                .show()
+            TvFocusController.enhanceShownDialog(dialog)
         }
     }
 

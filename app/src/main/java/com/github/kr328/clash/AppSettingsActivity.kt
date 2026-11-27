@@ -4,10 +4,13 @@ import android.content.ComponentName
 import android.content.pm.PackageManager
 import com.github.kr328.clash.common.util.componentName
 import com.github.kr328.clash.design.AppSettingsDesign
+import com.github.kr328.clash.design.R as DesignR
 import com.github.kr328.clash.design.model.Behavior
 import com.github.kr328.clash.design.store.UiStore.Companion.mainActivityAlias
 import com.github.kr328.clash.service.store.ServiceStore
+import com.github.kr328.clash.util.AppUpdateManager
 import com.github.kr328.clash.util.ApplicationObserver
+import com.github.kr328.clash.util.LinkOpener
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.selects.select
 
@@ -34,8 +37,22 @@ class AppSettingsActivity : BaseActivity<AppSettingsDesign>(), Behavior {
                     }
                 }
                 design.requests.onReceive {
-                    ApplicationObserver.createdActivities.forEach {
-                        it.recreate()
+                    when (it) {
+                        AppSettingsDesign.Request.ReCreateAllActivities -> {
+                            ApplicationObserver.createdActivities.forEach { act ->
+                                act.recreate()
+                            }
+                        }
+                        AppSettingsDesign.Request.CheckUpdate -> {
+                            AppUpdateManager.checkAndPromptUpdate(this@AppSettingsActivity, this@AppSettingsActivity)
+                        }
+                        AppSettingsDesign.Request.OpenGithub -> {
+                            LinkOpener.openUrl(
+                                this@AppSettingsActivity,
+                                AppUpdateManager.GITHUB_REPO_URL,
+                                getString(DesignR.string.tv_github_repo)
+                            )
+                        }
                     }
                 }
             }
@@ -61,6 +78,7 @@ class AppSettingsActivity : BaseActivity<AppSettingsDesign>(), Behavior {
                 status,
                 PackageManager.DONT_KILL_APP,
             )
+            ServiceStore(this).startOnBoot = value
         }
 
     private fun onHideIconChange(hide: Boolean) {

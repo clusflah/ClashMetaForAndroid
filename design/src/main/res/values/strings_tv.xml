@@ -7,7 +7,7 @@
     <string name="remote_input_doc_upload_title">Upload File from Phone</string>
     <string name="remote_input_doc_upload_desc">Scan the QR code with your phone on the same LAN to upload a configuration or provider file directly to TV.</string>
     <string name="remote_input_waiting">Waiting for phone connection…</string>
-    <string name="remote_input_connected">Phone connected. Ready to receive configuration…</string>
+    <string name="remote_input_connected">Phone connected. Ready to control TV or receive configuration…</string>
     <string name="remote_input_processing">Receiving and validating configuration: %1$s…</string>
     <string name="remote_input_success">Imported successfully: %1$s</string>
     <string name="remote_input_filled">Filled profile settings from phone: %1$s</string>
@@ -18,4 +18,49 @@
     <string name="tv_choose_import_method">Choose Import Method</string>
     <string name="tv_import_via_phone">Upload from Phone via QR / LAN (Recommended)</string>
     <string name="tv_import_via_local_picker">Select from Local Storage</string>
+
+    <string name="tv_remote_control">Phone Remote Control</string>
+    <string name="tv_remote_control_summary">Scan QR to toggle, switch nodes, test delay &amp; pick apps</string>
+    <string name="tv_remote_control_desc">Scan the QR code on your phone (same Wi-Fi/LAN) to start/stop proxy, switch nodes, test latency, configure per-app proxy, open MetaCubeXD, or push subscriptions.</string>
+    <string name="tv_remote_apps">Select Apps via Phone</string>
+    <string name="tv_low_memory_mode">TV Low-Memory Preset</string>
+    <string name="tv_low_memory_mode_summary">Auto-enable memconservative geodata, disable process matching, and cap Go GOMEMLIMIT for 1GB–2GB TVs</string>
+    <string name="tv_pure_proxy_running">Pure Proxy Running</string>
+    <string name="tv_pure_proxy_listen_format">Proxy %1$s · %2$s</string>
+    <string name="tv_vpn_unsupported_title">VPN Dialog Unavailable</string>
+    <string name="tv_vpn_unsupported_message">This TV firmware does not support the system VPN authorization dialog (com.android.vpndialogs) or authorization failed.\n\nYou can switch to Pure Proxy Listening Mode (Mixed Port %1$d + Allow LAN) so local TV players or LAN devices can connect directly without VPN.</string>
+    <string name="tv_switch_pure_proxy">Switch to Pure Proxy Mode (%1$d)</string>
+    <string name="tv_pure_proxy_started_toast">Pure Proxy listening on %1$s:%2$d (local 127.0.0.1:%2$d)</string>
+    <string name="tv_settings_tile_summary">Network, override &amp; TV optimization</string>
+    <string name="tv_logs_tile_summary">View kernel runtime logs</string>
+    <string name="tv_providers_tile_summary">Update external proxy &amp; rule sets</string>
+
+    <string name="tv_github_repo">GitHub Repository (TV Edition)</string>
+    <string name="tv_github_repo_url" translatable="false">https://github.com/clusflah/ClashMetaForAndroid</string>
+    <string name="tv_github_releases_url" translatable="false">https://github.com/clusflah/ClashMetaForAndroid/releases</string>
+    <string name="tv_check_update">Check for Updates</string>
+    <string name="tv_check_update_summary">Check latest TV release on GitHub and download APK in-app</string>
+    <string name="tv_open_github_releases">GitHub Releases</string>
+    <string name="tv_scan_qr_to_open_link">Scan this QR code on your phone to open the link</string>
+    <string name="tv_open_in_browser">Open in TV Browser</string>
+    <string name="copy_link">Copy Link</string>
+    <string name="tv_link_copied">Link copied to clipboard</string>
+    <string name="tv_update_checking">Checking latest release from GitHub…</string>
+    <string name="tv_update_check_failed">Update Check Failed</string>
+    <string name="tv_update_check_failed_msg">Failed to fetch GitHub Releases: %1$s\n\nPlease verify network connectivity or scan QR to open GitHub Releases on your phone.</string>
+    <string name="tv_update_available_title">New Version Available: %1$s</string>
+    <string name="tv_update_available_msg">Current version: %1$s\nLatest version: %2$s</string>
+    <string name="tv_update_latest_title">Already Up to Date</string>
+    <string name="tv_update_latest_msg">Current version: %1$s\nLatest GitHub Release: %2$s</string>
+    <string name="tv_update_download_now">Download &amp; Install</string>
+    <string name="tv_update_redownload">Re-download APK</string>
+    <string name="tv_update_downloading_title">Downloading Update</string>
+    <string name="tv_update_downloading_init">Connecting to download %1$s…</string>
+    <string name="tv_update_download_failed">Download Failed</string>
+    <string name="tv_update_permission_title">Install Permission Required</string>
+    <string name="tv_update_permission_msg">Please allow installing unknown apps for Clash Meta on this device, then return to continue installing the update.</string>
+    <string name="tv_open_install_permission">Open Permission Settings</string>
+    <string name="tv_update_permission_fallback">Unable to open system permission screen; please enable unknown app install in TV system settings.</string>
+    <string name="tv_update_try_install">Try Install Anyway</string>
+    <string name="tv_update_install_failed">Unable to Launch Installer</string>
 </resources>

@@ -5,6 +5,7 @@ import android.os.ParcelFileDescriptor
 import androidx.annotation.Keep
 import com.github.kr328.clash.common.Global
 import com.github.kr328.clash.common.log.Log
+import com.github.kr328.clash.common.util.TvDeviceInfo
 import kotlinx.coroutines.CompletableDeferred
 import java.io.File
 
@@ -12,6 +13,7 @@ import java.io.File
 object Bridge {
     external fun nativeReset()
     external fun nativeForceGc()
+    external fun nativeSetMemoryLimit(limitBytes: Long)
     external fun nativeSuspend(suspend: Boolean)
     external fun nativeQueryTunnelState(): String
     external fun nativeQueryTrafficNow(): Long
@@ -74,5 +76,13 @@ object Bridge {
         Log.d("Home = $home")
 
         nativeInit(home, versionName, sdkVersion)
+
+        val initialLimit = TvDeviceInfo.recommendedGoMemoryLimitBytes(
+            ctx,
+            TvDeviceInfo.shouldDefaultLowMemoryMode(ctx)
+        )
+        if (initialLimit > 0L) {
+            nativeSetMemoryLimit(initialLimit)
+        }
     }
 }

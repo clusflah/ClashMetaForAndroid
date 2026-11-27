@@ -7,7 +7,7 @@
     <string name="remote_input_doc_upload_title">手機端上傳檔案</string>
     <string name="remote_input_doc_upload_desc">請使用同一區域網路下的手機掃碼或開啟下方位址，直接上傳 YAML 設定或規則集檔案至電視。</string>
     <string name="remote_input_waiting">等待手機掃碼連線…</string>
-    <string name="remote_input_connected">手機已連線，等待推送訂閱或設定檔…</string>
+    <string name="remote_input_connected">手機已連線，可在手機瀏覽器直接控制電視或推送設定…</string>
     <string name="remote_input_processing">正在接收並驗證設定：%1$s…</string>
     <string name="remote_input_success">已成功匯入設定：%1$s</string>
     <string name="remote_input_filled">已從手機填入設定參數：%1$s</string>
@@ -18,4 +18,47 @@
     <string name="tv_choose_import_method">選擇匯入方式</string>
     <string name="tv_import_via_phone">手機端掃碼上傳檔案（推薦）</string>
     <string name="tv_import_via_local_picker">從本機儲存空間選擇檔案</string>
+
+    <string name="tv_remote_control">手機掃碼遙控</string>
+    <string name="tv_remote_control_summary">啟停 / 切節點 / 測速 / 分應用 / 匯訂閱</string>
+    <string name="tv_remote_control_desc">請使用同一區域網路/Wi-Fi 下的手機掃碼或開啟下方位址，即可在手機瀏覽器啟停代理、切換節點、一鍵測速、勾選分應用代理、直連 MetaCubeXD 或匯入訂閱。</string>
+    <string name="tv_remote_apps">手機端勾選分應用</string>
+    <string name="tv_low_memory_mode">TV 低記憶體防殺預設</string>
+    <string name="tv_low_memory_mode_summary">自動啟用 memconservative、關閉行程匹配並調低 Go GOMEMLIMIT，防止 1GB–2GB 電視背景被回收</string>
+    <string name="tv_pure_proxy_running">純代理執行中</string>
+    <string name="tv_pure_proxy_listen_format">監聽 %1$s · %2$s</string>
+    <string name="tv_vpn_unsupported_title">系統不支援 VPN 授權彈窗</string>
+    <string name="tv_vpn_unsupported_message">目前電視韌體可能精簡了系統 VPN 授權元件 (com.android.vpndialogs)，或 VPN 授權未能完成。\n\n可一鍵切換為「純代理監聽模式」（僅啟動核心並開放混合埠 %1$d 與區域網路共享），供本機播放器直連或作為區域網路旁路代理使用。</string>
+    <string name="tv_switch_pure_proxy">切換為純代理監聽模式 (%1$d)</string>
+    <string name="tv_pure_proxy_started_toast">已啟動純代理監聽：%1$s:%2$d（本機 127.0.0.1:%2$d）</string>
+    <string name="tv_settings_tile_summary">網路模式、覆寫與電視專項最佳化</string>
+    <string name="tv_logs_tile_summary">檢視核心執行日誌與排查連線</string>
+    <string name="tv_providers_tile_summary">更新外部節點集與規則集</string>
+
+    <string name="tv_github_repo">GitHub 專案首頁</string>
+    <string name="tv_check_update">檢查應用程式更新</string>
+    <string name="tv_check_update_summary">從 GitHub Releases 檢查最新 TV 版本並於應用程式內下載安裝</string>
+    <string name="tv_open_github_releases">GitHub 發布頁</string>
+    <string name="tv_scan_qr_to_open_link">使用手機掃碼即可在瀏覽器直接開啟此連結</string>
+    <string name="tv_open_in_browser">本機瀏覽器開啟</string>
+    <string name="copy_link">複製連結</string>
+    <string name="tv_link_copied">連結已複製到剪貼簿</string>
+    <string name="tv_update_checking">正在從 GitHub 檢查最新版本…</string>
+    <string name="tv_update_check_failed">檢查更新失敗</string>
+    <string name="tv_update_check_failed_msg">無法取得 GitHub Releases 資訊：%1$s\n\n請確認電視網路連線（或先開啟代理），也可掃碼在手機開啟 GitHub 發布頁。</string>
+    <string name="tv_update_available_title">發現新版本：%1$s</string>
+    <string name="tv_update_available_msg">目前版本：%1$s\n最新版本：%2$s</string>
+    <string name="tv_update_latest_title">目前已是最新版本</string>
+    <string name="tv_update_latest_msg">目前版本：%1$s\nGitHub 最新發布：%2$s</string>
+    <string name="tv_update_download_now">立即下載並安裝</string>
+    <string name="tv_update_redownload">重新下載安裝</string>
+    <string name="tv_update_downloading_title">正在下載更新檔</string>
+    <string name="tv_update_downloading_init">正在連線下載 %1$s…</string>
+    <string name="tv_update_download_failed">下載更新檔失敗</string>
+    <string name="tv_update_permission_title">需要允許安裝未知來源應用程式</string>
+    <string name="tv_update_permission_msg">請先在系統設定中允許本應用程式安裝未知來源 APK，授權後即可完成更新安裝。</string>
+    <string name="tv_open_install_permission">前往授權設定</string>
+    <string name="tv_update_permission_fallback">無法開啟系統授權頁，請在電視系統設定中手動允許未知來源安裝。</string>
+    <string name="tv_update_try_install">直接嘗試安裝</string>
+    <string name="tv_update_install_failed">無法呼叫系統安裝程式</string>
 </resources>

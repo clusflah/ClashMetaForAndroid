@@ -1,0 +1,267 @@
+<?xml version="1.0" encoding="utf-8"?>
+<layout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto">
+    <data>
+        <variable
+            name="self"
+            type="com.github.kr328.clash.design.MainDesign" />
+        <variable
+            name="clashRunning"
+            type="boolean" />
+        <variable
+            name="forwarded"
+            type="String" />
+        <variable
+            name="mode"
+            type="String" />
+        <variable
+            name="profileName"
+            type="String" />
+        <variable
+            name="pureProxyEndpoint"
+            type="String" />
+        <variable
+            name="colorClashStarted"
+            type="int" />
+        <variable
+            name="colorClashStopped"
+            type="int" />
+        <variable
+            name="hasProviders"
+            type="boolean" />
+
+        <import type="android.view.View" />
+        <import type="com.github.kr328.clash.design.MainDesign.Request" />
+    </data>
+
+    <androidx.coordinatorlayout.widget.CoordinatorLayout
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:paddingStart="@{self.surface.insets.start}"
+        android:paddingTop="@{self.surface.insets.top}"
+        android:paddingEnd="@{self.surface.insets.end}"
+        android:paddingBottom="@{self.surface.insets.bottom}">
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:baselineAligned="false"
+            android:clipChildren="false"
+            android:clipToPadding="false"
+            android:orientation="horizontal"
+            android:paddingHorizontal="@dimen/main_land_padding_horizontal"
+            android:paddingVertical="@dimen/main_land_padding_vertical">
+
+            <!-- Left Column: Brand + Hero Running Status Card + Phone Remote Control -->
+            <LinearLayout
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_marginEnd="16dp"
+                android:layout_weight="4.2"
+                android:clipChildren="false"
+                android:clipToPadding="false"
+                android:gravity="center_vertical"
+                android:orientation="vertical">
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginBottom="16dp"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal">
+
+                    <View
+                        android:layout_width="@dimen/main_logo_size"
+                        android:layout_height="@dimen/main_logo_size"
+                        android:layout_marginEnd="14dp"
+                        android:background="@drawable/ic_clash" />
+
+                    <LinearLayout
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:orientation="vertical">
+
+                        <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="@string/application_name"
+                            android:textAppearance="@style/TextAppearance.MaterialComponents.Headline5"
+                            android:textSize="@dimen/main_hero_title_size"
+                            android:textStyle="bold" />
+
+                        <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:alpha="0.72"
+                            android:ellipsize="end"
+                            android:maxLines="1"
+                            android:text="@{profileName != null ? @string/format_profile_activated(profileName) : @string/not_selected}"
+                            android:textSize="@dimen/main_hero_subtext_size" />
+                    </LinearLayout>
+                </LinearLayout>
+
+                <!-- Hero Status Card -->
+                <com.github.kr328.clash.design.view.LargeActionCard
+                    android:id="@+id/main_status_card"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginVertical="@dimen/main_card_margin_vertical"
+                    android:minHeight="136dp"
+                    android:nextFocusDown="@id/main_remote_card"
+                    android:nextFocusRight="@id/main_profiles_card"
+                    android:onClick="@{() -> self.request(Request.ToggleStatus)}"
+                    android:theme="@style/AppThemeDark"
+                    app:cardBackgroundColor="@{clashRunning ? colorClashStarted : colorClashStopped}"
+                    app:icon="@{clashRunning ? @drawable/ic_outline_check_circle : @drawable/ic_outline_not_interested}"
+                    app:subtext="@{clashRunning ? (pureProxyEndpoint != null ? @string/tv_pure_proxy_listen_format(pureProxyEndpoint, @string/format_traffic_forwarded(forwarded)) : @string/format_traffic_forwarded(forwarded)) : @string/tap_to_start}"
+                    app:text="@{clashRunning ? (pureProxyEndpoint != null ? @string/tv_pure_proxy_running : @string/running) : @string/stopped}">
+                    <requestFocus />
+                </com.github.kr328.clash.design.view.LargeActionCard>
+
+                <!-- Phone QR Remote Control Card -->
+                <com.github.kr328.clash.design.view.LargeActionCard
+                    android:id="@+id/main_remote_card"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginVertical="@dimen/main_card_margin_vertical"
+                    android:nextFocusRight="@id/main_settings_card"
+                    android:nextFocusUp="@id/main_status_card"
+                    android:onClick="@{() -> self.request(Request.OpenRemoteControl)}"
+                    app:icon="@drawable/ic_baseline_phonelink"
+                    app:subtext="@string/tv_remote_control_summary"
+                    app:text="@string/tv_remote_control" />
+            </LinearLayout>
+
+            <!-- Right Column: Large 10-foot Action Tiles (Profiles / Proxies / Settings / Logs / More) -->
+            <ScrollView
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_weight="5.8"
+                android:clipChildren="false"
+                android:clipToPadding="false"
+                android:fillViewport="true"
+                android:scrollbars="none">
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:animateLayoutChanges="true"
+                    android:clipChildren="false"
+                    android:clipToPadding="false"
+                    android:gravity="center_vertical"
+                    android:orientation="vertical"
+                    android:padding="4dp">
+
+                    <!-- Row 1: Profiles + Proxy -->
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:clipChildren="false"
+                        android:clipToPadding="false"
+                        android:orientation="horizontal">
+
+                        <com.github.kr328.clash.design.view.LargeActionCard
+                            android:id="@+id/main_profiles_card"
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_margin="@dimen/main_card_margin_vertical"
+                            android:layout_weight="1"
+                            android:nextFocusLeft="@id/main_status_card"
+                            android:onClick="@{() -> self.request(Request.OpenProfiles)}"
+                            app:icon="@drawable/ic_baseline_view_list"
+                            app:subtext="@{profileName != null ? @string/format_profile_activated(profileName) : @string/not_selected}"
+                            app:text="@string/profile" />
+
+                        <com.github.kr328.clash.design.view.LargeActionCard
+                            android:id="@+id/main_proxy_card"
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_margin="@dimen/main_card_margin_vertical"
+                            android:layout_weight="1"
+                            android:onClick="@{() -> self.request(Request.OpenProxy)}"
+                            android:visibility="@{clashRunning ? View.VISIBLE : View.GONE}"
+                            app:icon="@drawable/ic_baseline_apps"
+                            app:subtext="@{mode}"
+                            app:text="@string/proxy" />
+                    </LinearLayout>
+
+                    <!-- Row 2: Settings + Logs -->
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:clipChildren="false"
+                        android:clipToPadding="false"
+                        android:orientation="horizontal">
+
+                        <com.github.kr328.clash.design.view.LargeActionCard
+                            android:id="@+id/main_settings_card"
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_margin="@dimen/main_card_margin_vertical"
+                            android:layout_weight="1"
+                            android:nextFocusLeft="@id/main_remote_card"
+                            android:onClick="@{() -> self.request(Request.OpenSettings)}"
+                            app:icon="@drawable/ic_baseline_settings"
+                            app:subtext="@string/tv_settings_tile_summary"
+                            app:text="@string/settings" />
+
+                        <com.github.kr328.clash.design.view.LargeActionCard
+                            android:id="@+id/main_logs_card"
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_margin="@dimen/main_card_margin_vertical"
+                            android:layout_weight="1"
+                            android:onClick="@{() -> self.request(Request.OpenLogs)}"
+                            app:icon="@drawable/ic_baseline_assignment"
+                            app:subtext="@string/tv_logs_tile_summary"
+                            app:text="@string/logs" />
+                    </LinearLayout>
+
+                    <!-- Row 3: Providers (optional) -->
+                    <com.github.kr328.clash.design.view.LargeActionCard
+                        android:id="@+id/main_providers_card"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_margin="@dimen/main_card_margin_vertical"
+                        android:nextFocusLeft="@id/main_remote_card"
+                        android:onClick="@{() -> self.request(Request.OpenProviders)}"
+                        android:visibility="@{clashRunning &amp;&amp; hasProviders ? View.VISIBLE : View.GONE}"
+                        app:icon="@drawable/ic_baseline_swap_vertical_circle"
+                        app:subtext="@string/tv_providers_tile_summary"
+                        app:text="@string/providers" />
+
+                    <!-- Row 4: Help + About -->
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:clipChildren="false"
+                        android:clipToPadding="false"
+                        android:orientation="horizontal">
+
+                        <com.github.kr328.clash.design.view.LargeActionCard
+                            android:id="@+id/main_help_card"
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_margin="@dimen/main_card_margin_vertical"
+                            android:layout_weight="1"
+                            android:nextFocusLeft="@id/main_remote_card"
+                            android:onClick="@{() -> self.request(Request.OpenHelp)}"
+                            app:icon="@drawable/ic_baseline_help_center"
+                            app:text="@string/help" />
+
+                        <com.github.kr328.clash.design.view.LargeActionCard
+                            android:id="@+id/main_about_card"
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_margin="@dimen/main_card_margin_vertical"
+                            android:layout_weight="1"
+                            android:onClick="@{() -> self.request(Request.OpenAbout)}"
+                            app:icon="@drawable/ic_baseline_info"
+                            app:text="@string/about" />
+                    </LinearLayout>
+                </LinearLayout>
+            </ScrollView>
+        </LinearLayout>
+    </androidx.coordinatorlayout.widget.CoordinatorLayout>
+</layout>
