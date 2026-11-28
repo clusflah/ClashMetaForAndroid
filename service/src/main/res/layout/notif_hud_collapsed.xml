@@ -13,7 +13,6 @@
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         android:background="@drawable/bg_hud_notif_pill_cyan"
-        android:fontFamily="monospace"
         android:includeFontPadding="false"
         android:paddingStart="6dp"
         android:paddingTop="2dp"
@@ -22,7 +21,7 @@
         android:singleLine="true"
         android:text="@string/hud_mode_rule"
         android:textColor="@color/hud_notif_cyan_text"
-        android:textSize="10.5sp"
+        android:textSize="10sp"
         android:textStyle="bold" />
 
     <TextView
@@ -36,17 +35,29 @@
         android:includeFontPadding="false"
         android:singleLine="true"
         android:textColor="@color/hud_notif_text_primary"
-        android:textSize="12.5sp"
+        android:textSize="12sp"
         android:textStyle="bold" />
 
     <TextView
-        android:id="@+id/tv_hud_compact_speed"
+        android:id="@+id/tv_hud_compact_up"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         android:fontFamily="monospace"
         android:includeFontPadding="false"
         android:singleLine="true"
-        android:textColor="@color/hud_notif_text_secondary"
-        android:textSize="11sp"
+        android:textColor="@color/hud_notif_emerald_text"
+        android:textSize="10.5sp"
+        android:textStyle="bold" />
+
+    <TextView
+        android:id="@+id/tv_hud_compact_down"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_marginStart="5dp"
+        android:fontFamily="monospace"
+        android:includeFontPadding="false"
+        android:singleLine="true"
+        android:textColor="@color/hud_notif_cyan_text"
+        android:textSize="10.5sp"
         android:textStyle="bold" />
 </LinearLayout>

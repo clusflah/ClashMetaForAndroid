@@ -1,24 +1,25 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <!-- Route B: Light Cold-Silver Industrial HUD -->
-    <color name="hud_notif_tile_bg">#F3F7FC</color>
-    <color name="hud_notif_track_bg">#E2E8F2</color>
+    <color name="hud_notif_tile_bg">#F1F5F9</color>
+    <color name="hud_notif_track_bg">#E2E8F0</color>
+    <color name="hud_notif_strip_bg">#EBF1F8</color>
     <color name="hud_notif_border">#CBD5E1</color>
     <color name="hud_notif_text_primary">#0F172A</color>
-    <color name="hud_notif_text_secondary">#526075</color>
-    <color name="hud_notif_accent_fill">#2563EB</color>
+    <color name="hud_notif_text_secondary">#475569</color>
+    <color name="hud_notif_accent_fill">#0284C7</color>
     <color name="hud_notif_accent_on_fill">#FFFFFF</color>
-    <color name="hud_notif_cyan_text">#0284C7</color>
+    <color name="hud_notif_cyan_text">#0369A1</color>
     <color name="hud_notif_cyan_soft">#E0F2FE</color>
     <color name="hud_notif_cyan_border">#7DD3FC</color>
-    <color name="hud_notif_danger_text">#E11D48</color>
+    <color name="hud_notif_danger_text">#BE123C</color>
     <color name="hud_notif_danger_soft">#FFE4E6</color>
     <color name="hud_notif_danger_border">#FDA4AF</color>
-    <color name="hud_notif_emerald_text">#059669</color>
+    <color name="hud_notif_emerald_text">#047857</color>
     <color name="hud_notif_emerald_soft">#D1FAE5</color>
     <color name="hud_notif_emerald_border">#6EE7B7</color>
-    <color name="hud_notif_amber_text">#D97706</color>
-    <color name="hud_notif_violet_text">#4F46E5</color>
+    <color name="hud_notif_amber_text">#B45309</color>
+    <color name="hud_notif_violet_text">#4338CA</color>
     <color name="hud_notif_violet_soft">#E0E7FF</color>
     <color name="hud_notif_violet_border">#A5B4FC</color>
 </resources>

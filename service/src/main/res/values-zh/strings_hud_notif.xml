@@ -4,18 +4,19 @@
     <string name="hud_mode_global">全局</string>
     <string name="hud_mode_direct">直连</string>
     <string name="hud_btn_stop">停止</string>
-    <string name="hud_tile_node_label">⚡ 节点</string>
+    <string name="hud_tile_node_label">节点</string>
     <string name="hud_btn_cycle">↻ 切换</string>
-    <string name="hud_tile_conn_label">📡 连接</string>
+    <string name="hud_tile_conn_label">连接</string>
     <string name="hud_btn_cut">✕ 切断</string>
-    <string name="hud_tile_logs_label">📟 实时日志</string>
+    <string name="hud_tile_logs_label">实时日志</string>
     <string name="hud_btn_rec_idle">○ 抓包</string>
     <string name="hud_btn_rec_on">● 录制中</string>
-    <string name="hud_tile_pod_label">🎛 快捷指令舱</string>
-    <string name="hud_conn_idle">0 活跃 · 空闲待机</string>
+    <string name="hud_tile_pod_label">快捷指令舱</string>
+    <string name="hud_total_fmt">累计 %1$s</string>
+    <string name="hud_conn_idle">空闲待机</string>
     <string name="hud_conn_active_fmt">%1$d 活跃 · %2$s</string>
-    <string name="hud_conn_count_short">%1$d 连接</string>
-    <string name="hud_cut_done_fmt">✓ 已切断 %1$d 条连接</string>
+    <string name="hud_conn_count_short">%1$d 条活跃</string>
+    <string name="hud_cut_done_fmt">✓ 已切断 %1$d 条</string>
     <string name="hud_switched_node_fmt">✓ %1$s</string>
     <string name="hud_direct_mode_node">全局直连通道</string>
 </resources>

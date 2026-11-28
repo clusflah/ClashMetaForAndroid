@@ -5,91 +5,133 @@
     android:layout_height="wrap_content"
     android:orientation="vertical">
 
-    <!-- Row 1: Live Monospace Speed + iOS Segmented Mode Switcher + Stop -->
+    <!-- Row 1: Full-Width Symmetrical Segmented Mode Switcher + Stop -->
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="30dp"
         android:gravity="center_vertical"
         android:orientation="horizontal">
 
-        <TextView
-            android:id="@+id/tv_hud_exp_speed"
-            android:layout_width="0dp"
-            android:layout_height="wrap_content"
-            android:layout_marginEnd="6dp"
-            android:layout_weight="1"
-            android:ellipsize="end"
-            android:fontFamily="monospace"
-            android:includeFontPadding="false"
-            android:singleLine="true"
-            android:textColor="@color/hud_notif_cyan_text"
-            android:textSize="11sp"
-            android:textStyle="bold" />
-
         <LinearLayout
-            android:layout_width="wrap_content"
-            android:layout_height="28dp"
+            android:layout_width="0dp"
+            android:layout_height="match_parent"
+            android:layout_weight="1"
             android:background="@drawable/bg_hud_notif_track"
+            android:baselineAligned="false"
             android:gravity="center_vertical"
             android:orientation="horizontal"
             android:padding="2dp">
 
-            <TextView
-                android:id="@+id/btn_hud_mode_rule"
-                android:layout_width="wrap_content"
+            <FrameLayout
+                android:layout_width="0dp"
                 android:layout_height="match_parent"
-                android:background="@drawable/bg_hud_notif_seg_active"
-                android:gravity="center"
-                android:includeFontPadding="false"
-                android:paddingStart="9dp"
-                android:paddingEnd="9dp"
-                android:singleLine="true"
-                android:text="@string/hud_mode_rule"
-                android:textColor="@color/hud_notif_accent_on_fill"
-                android:textSize="11sp"
-                android:textStyle="bold" />
+                android:layout_weight="1">
 
-            <TextView
-                android:id="@+id/btn_hud_mode_global"
-                android:layout_width="wrap_content"
-                android:layout_height="match_parent"
-                android:background="@drawable/bg_hud_notif_seg_idle"
-                android:gravity="center"
-                android:includeFontPadding="false"
-                android:paddingStart="9dp"
-                android:paddingEnd="9dp"
-                android:singleLine="true"
-                android:text="@string/hud_mode_global"
-                android:textColor="@color/hud_notif_text_secondary"
-                android:textSize="11sp"
-                android:textStyle="bold" />
+                <TextView
+                    android:id="@+id/btn_hud_mode_rule_active"
+                    android:layout_width="match_parent"
+                    android:layout_height="match_parent"
+                    android:background="@drawable/bg_hud_notif_seg_active"
+                    android:gravity="center"
+                    android:includeFontPadding="false"
+                    android:singleLine="true"
+                    android:text="@string/hud_mode_rule"
+                    android:textColor="@color/hud_notif_accent_on_fill"
+                    android:textSize="11sp"
+                    android:textStyle="bold" />
 
-            <TextView
-                android:id="@+id/btn_hud_mode_direct"
-                android:layout_width="wrap_content"
+                <TextView
+                    android:id="@+id/btn_hud_mode_rule_idle"
+                    android:layout_width="match_parent"
+                    android:layout_height="match_parent"
+                    android:background="@drawable/bg_hud_notif_seg_idle"
+                    android:gravity="center"
+                    android:includeFontPadding="false"
+                    android:singleLine="true"
+                    android:text="@string/hud_mode_rule"
+                    android:textColor="@color/hud_notif_text_secondary"
+                    android:textSize="11sp"
+                    android:textStyle="bold"
+                    android:visibility="gone" />
+            </FrameLayout>
+
+            <FrameLayout
+                android:layout_width="0dp"
                 android:layout_height="match_parent"
-                android:background="@drawable/bg_hud_notif_seg_idle"
-                android:gravity="center"
-                android:includeFontPadding="false"
-                android:paddingStart="9dp"
-                android:paddingEnd="9dp"
-                android:singleLine="true"
-                android:text="@string/hud_mode_direct"
-                android:textColor="@color/hud_notif_text_secondary"
-                android:textSize="11sp"
-                android:textStyle="bold" />
+                android:layout_weight="1">
+
+                <TextView
+                    android:id="@+id/btn_hud_mode_global_active"
+                    android:layout_width="match_parent"
+                    android:layout_height="match_parent"
+                    android:background="@drawable/bg_hud_notif_seg_active"
+                    android:gravity="center"
+                    android:includeFontPadding="false"
+                    android:singleLine="true"
+                    android:text="@string/hud_mode_global"
+                    android:textColor="@color/hud_notif_accent_on_fill"
+                    android:textSize="11sp"
+                    android:textStyle="bold"
+                    android:visibility="gone" />
+
+                <TextView
+                    android:id="@+id/btn_hud_mode_global_idle"
+                    android:layout_width="match_parent"
+                    android:layout_height="match_parent"
+                    android:background="@drawable/bg_hud_notif_seg_idle"
+                    android:gravity="center"
+                    android:includeFontPadding="false"
+                    android:singleLine="true"
+                    android:text="@string/hud_mode_global"
+                    android:textColor="@color/hud_notif_text_secondary"
+                    android:textSize="11sp"
+                    android:textStyle="bold" />
+            </FrameLayout>
+
+            <FrameLayout
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_weight="1">
+
+                <TextView
+                    android:id="@+id/btn_hud_mode_direct_active"
+                    android:layout_width="match_parent"
+                    android:layout_height="match_parent"
+                    android:background="@drawable/bg_hud_notif_seg_active"
+                    android:gravity="center"
+                    android:includeFontPadding="false"
+                    android:singleLine="true"
+                    android:text="@string/hud_mode_direct"
+                    android:textColor="@color/hud_notif_accent_on_fill"
+                    android:textSize="11sp"
+                    android:textStyle="bold"
+                    android:visibility="gone" />
+
+                <TextView
+                    android:id="@+id/btn_hud_mode_direct_idle"
+                    android:layout_width="match_parent"
+                    android:layout_height="match_parent"
+                    android:background="@drawable/bg_hud_notif_seg_idle"
+                    android:gravity="center"
+                    android:includeFontPadding="false"
+                    android:singleLine="true"
+                    android:text="@string/hud_mode_direct"
+                    android:textColor="@color/hud_notif_text_secondary"
+                    android:textSize="11sp"
+                    android:textStyle="bold" />
+            </FrameLayout>
         </LinearLayout>
 
         <TextView
             android:id="@+id/btn_hud_stop"
             android:layout_width="wrap_content"
-            android:layout_height="28dp"
+            android:layout_height="match_parent"
             android:layout_marginStart="6dp"
             android:background="@drawable/bg_hud_notif_pill_danger"
             android:gravity="center"
             android:includeFontPadding="false"
-            android:paddingStart="9dp"
-            android:paddingEnd="9dp"
+            android:paddingStart="11dp"
+            android:paddingEnd="11dp"
             android:singleLine="true"
             android:text="@string/hud_btn_stop"
             android:textColor="@color/hud_notif_danger_text"
@@ -97,31 +139,80 @@
             android:textStyle="bold" />
     </LinearLayout>
 
-    <!-- Row 2: 2-Column iOS Shortcuts Bento Grid (Node Switch | Live Connections & Cut) -->
+    <!-- Row 2: Dedicated Live Speed & Total Traffic Telemetry Strip -->
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="25dp"
+        android:layout_marginTop="5dp"
+        android:background="@drawable/bg_hud_notif_strip"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:paddingStart="9dp"
+        android:paddingEnd="9dp">
+
+        <TextView
+            android:id="@+id/tv_hud_exp_up"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:fontFamily="monospace"
+            android:includeFontPadding="false"
+            android:singleLine="true"
+            android:textColor="@color/hud_notif_emerald_text"
+            android:textSize="10.5sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:id="@+id/tv_hud_exp_down"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="10dp"
+            android:fontFamily="monospace"
+            android:includeFontPadding="false"
+            android:singleLine="true"
+            android:textColor="@color/hud_notif_cyan_text"
+            android:textSize="10.5sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:id="@+id/tv_hud_exp_total"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="8dp"
+            android:layout_weight="1"
+            android:ellipsize="end"
+            android:fontFamily="monospace"
+            android:gravity="end|center_vertical"
+            android:includeFontPadding="false"
+            android:singleLine="true"
+            android:textColor="@color/hud_notif_text_secondary"
+            android:textSize="10sp"
+            android:textStyle="bold" />
+    </LinearLayout>
+
+    <!-- Row 3: 2-Column Symmetrical Bento Grid (Node Switch | Live Connections & Cut) -->
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_marginTop="6dp"
+        android:layout_marginTop="5dp"
         android:baselineAligned="false"
         android:orientation="horizontal">
 
         <!-- Left Bento Tile: Node Switcher -->
         <LinearLayout
             android:layout_width="0dp"
-            android:layout_height="60dp"
+            android:layout_height="56dp"
             android:layout_marginEnd="3dp"
             android:layout_weight="1"
             android:background="@drawable/bg_hud_notif_tile"
-            android:gravity="center_vertical"
             android:orientation="vertical"
-            android:paddingStart="10dp"
+            android:paddingStart="9dp"
             android:paddingTop="6dp"
-            android:paddingEnd="8dp"
-            android:paddingBottom="6dp">
+            android:paddingEnd="7dp"
+            android:paddingBottom="7dp">
 
             <LinearLayout
                 android:layout_width="match_parent"
-                android:layout_height="24dp"
+                android:layout_height="22dp"
                 android:gravity="center_vertical"
                 android:orientation="horizontal">
 
@@ -133,9 +224,16 @@
                     android:gravity="center_vertical"
                     android:orientation="horizontal">
 
+                    <ImageView
+                        android:layout_width="12dp"
+                        android:layout_height="12dp"
+                        android:contentDescription="@null"
+                        android:src="@drawable/ic_hud_node" />
+
                     <TextView
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
+                        android:layout_marginStart="4dp"
                         android:includeFontPadding="false"
                         android:singleLine="true"
                         android:text="@string/hud_tile_node_label"
@@ -144,28 +242,57 @@
                         android:textStyle="bold" />
 
                     <TextView
-                        android:id="@+id/tv_hud_node_delay"
+                        android:id="@+id/tv_hud_node_delay_good"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:layout_marginStart="5dp"
+                        android:layout_marginStart="4dp"
                         android:ellipsize="end"
                         android:fontFamily="monospace"
                         android:includeFontPadding="false"
                         android:singleLine="true"
                         android:textColor="@color/hud_notif_emerald_text"
                         android:textSize="10sp"
-                        android:textStyle="bold" />
+                        android:textStyle="bold"
+                        android:visibility="gone" />
+
+                    <TextView
+                        android:id="@+id/tv_hud_node_delay_warn"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="4dp"
+                        android:ellipsize="end"
+                        android:fontFamily="monospace"
+                        android:includeFontPadding="false"
+                        android:singleLine="true"
+                        android:textColor="@color/hud_notif_amber_text"
+                        android:textSize="10sp"
+                        android:textStyle="bold"
+                        android:visibility="gone" />
+
+                    <TextView
+                        android:id="@+id/tv_hud_node_delay_bad"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="4dp"
+                        android:ellipsize="end"
+                        android:fontFamily="monospace"
+                        android:includeFontPadding="false"
+                        android:singleLine="true"
+                        android:textColor="@color/hud_notif_danger_text"
+                        android:textSize="10sp"
+                        android:textStyle="bold"
+                        android:visibility="gone" />
                 </LinearLayout>
 
                 <TextView
                     android:id="@+id/btn_hud_cycle_node"
                     android:layout_width="wrap_content"
-                    android:layout_height="22dp"
+                    android:layout_height="21dp"
                     android:background="@drawable/bg_hud_notif_pill_cyan"
                     android:gravity="center"
                     android:includeFontPadding="false"
-                    android:paddingStart="7dp"
-                    android:paddingEnd="7dp"
+                    android:paddingStart="6dp"
+                    android:paddingEnd="6dp"
                     android:singleLine="true"
                     android:text="@string/hud_btn_cycle"
                     android:textColor="@color/hud_notif_cyan_text"
@@ -173,62 +300,104 @@
                     android:textStyle="bold" />
             </LinearLayout>
 
-            <TextView
-                android:id="@+id/tv_hud_node_name"
+            <FrameLayout
                 android:layout_width="match_parent"
                 android:layout_height="0dp"
-                android:layout_weight="1"
-                android:ellipsize="end"
-                android:gravity="bottom|start"
-                android:includeFontPadding="false"
-                android:singleLine="true"
-                android:textColor="@color/hud_notif_text_primary"
-                android:textSize="12sp"
-                android:textStyle="bold" />
+                android:layout_weight="1">
+
+                <TextView
+                    android:id="@+id/tv_hud_node_name"
+                    android:layout_width="match_parent"
+                    android:layout_height="match_parent"
+                    android:ellipsize="end"
+                    android:gravity="bottom|start"
+                    android:includeFontPadding="false"
+                    android:singleLine="true"
+                    android:textColor="@color/hud_notif_text_primary"
+                    android:textSize="12sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:id="@+id/tv_hud_node_feedback"
+                    android:layout_width="match_parent"
+                    android:layout_height="match_parent"
+                    android:ellipsize="end"
+                    android:gravity="bottom|start"
+                    android:includeFontPadding="false"
+                    android:singleLine="true"
+                    android:textColor="@color/hud_notif_emerald_text"
+                    android:textSize="11.5sp"
+                    android:textStyle="bold"
+                    android:visibility="gone" />
+            </FrameLayout>
         </LinearLayout>
 
         <!-- Right Bento Tile: Live Connections Observe & Cut -->
         <LinearLayout
             android:layout_width="0dp"
-            android:layout_height="60dp"
+            android:layout_height="56dp"
             android:layout_marginStart="3dp"
             android:layout_weight="1"
             android:background="@drawable/bg_hud_notif_tile"
-            android:gravity="center_vertical"
             android:orientation="vertical"
-            android:paddingStart="10dp"
+            android:paddingStart="9dp"
             android:paddingTop="6dp"
-            android:paddingEnd="8dp"
-            android:paddingBottom="6dp">
+            android:paddingEnd="7dp"
+            android:paddingBottom="7dp">
 
             <LinearLayout
                 android:layout_width="match_parent"
-                android:layout_height="24dp"
+                android:layout_height="22dp"
                 android:gravity="center_vertical"
                 android:orientation="horizontal">
 
-                <TextView
+                <LinearLayout
                     android:id="@+id/btn_hud_open_conn_top"
                     android:layout_width="0dp"
                     android:layout_height="match_parent"
                     android:layout_weight="1"
                     android:gravity="center_vertical"
-                    android:includeFontPadding="false"
-                    android:singleLine="true"
-                    android:text="@string/hud_tile_conn_label"
-                    android:textColor="@color/hud_notif_text_secondary"
-                    android:textSize="10.5sp"
-                    android:textStyle="bold" />
+                    android:orientation="horizontal">
+
+                    <ImageView
+                        android:layout_width="12dp"
+                        android:layout_height="12dp"
+                        android:contentDescription="@null"
+                        android:src="@drawable/ic_hud_conn" />
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="4dp"
+                        android:includeFontPadding="false"
+                        android:singleLine="true"
+                        android:text="@string/hud_tile_conn_label"
+                        android:textColor="@color/hud_notif_text_secondary"
+                        android:textSize="10.5sp"
+                        android:textStyle="bold" />
+
+                    <TextView
+                        android:id="@+id/tv_hud_conn_count"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="4dp"
+                        android:fontFamily="monospace"
+                        android:includeFontPadding="false"
+                        android:singleLine="true"
+                        android:textColor="@color/hud_notif_cyan_text"
+                        android:textSize="10.5sp"
+                        android:textStyle="bold" />
+                </LinearLayout>
 
                 <TextView
                     android:id="@+id/btn_hud_cut_conn"
                     android:layout_width="wrap_content"
-                    android:layout_height="22dp"
+                    android:layout_height="21dp"
                     android:background="@drawable/bg_hud_notif_pill_danger"
                     android:gravity="center"
                     android:includeFontPadding="false"
-                    android:paddingStart="7dp"
-                    android:paddingEnd="7dp"
+                    android:paddingStart="6dp"
+                    android:paddingEnd="6dp"
                     android:singleLine="true"
                     android:text="@string/hud_btn_cut"
                     android:textColor="@color/hud_notif_danger_text"
@@ -236,28 +405,45 @@
                     android:textStyle="bold" />
             </LinearLayout>
 
-            <TextView
-                android:id="@+id/tv_hud_conn_summary"
+            <FrameLayout
                 android:layout_width="match_parent"
                 android:layout_height="0dp"
-                android:layout_weight="1"
-                android:ellipsize="end"
-                android:fontFamily="monospace"
-                android:gravity="bottom|start"
-                android:includeFontPadding="false"
-                android:singleLine="true"
-                android:text="@string/hud_conn_idle"
-                android:textColor="@color/hud_notif_text_primary"
-                android:textSize="11.5sp"
-                android:textStyle="bold" />
+                android:layout_weight="1">
+
+                <TextView
+                    android:id="@+id/tv_hud_conn_summary"
+                    android:layout_width="match_parent"
+                    android:layout_height="match_parent"
+                    android:ellipsize="end"
+                    android:gravity="bottom|start"
+                    android:includeFontPadding="false"
+                    android:singleLine="true"
+                    android:text="@string/hud_conn_idle"
+                    android:textColor="@color/hud_notif_text_primary"
+                    android:textSize="11.5sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:id="@+id/tv_hud_conn_feedback"
+                    android:layout_width="match_parent"
+                    android:layout_height="match_parent"
+                    android:ellipsize="end"
+                    android:gravity="bottom|start"
+                    android:includeFontPadding="false"
+                    android:singleLine="true"
+                    android:textColor="@color/hud_notif_emerald_text"
+                    android:textSize="11.5sp"
+                    android:textStyle="bold"
+                    android:visibility="gone" />
+            </FrameLayout>
         </LinearLayout>
     </LinearLayout>
 
-    <!-- Row 3: Bottom iOS Shortcuts Strip (Live Logs + Toggle Capture | Floating Quick Pod) -->
+    <!-- Row 4: Bottom Shortcut Strip (Live Logs + Toggle Capture | Floating Quick Pod) -->
     <LinearLayout
         android:layout_width="match_parent"
-        android:layout_height="34dp"
-        android:layout_marginTop="6dp"
+        android:layout_height="32dp"
+        android:layout_marginTop="5dp"
         android:baselineAligned="false"
         android:orientation="horizontal">
 
@@ -265,33 +451,46 @@
             android:layout_width="0dp"
             android:layout_height="match_parent"
             android:layout_marginEnd="3dp"
-            android:layout_weight="1.22"
+            android:layout_weight="1.18"
             android:background="@drawable/bg_hud_notif_tile"
             android:gravity="center_vertical"
             android:orientation="horizontal"
-            android:paddingStart="10dp"
+            android:paddingStart="9dp"
             android:paddingEnd="6dp">
 
-            <TextView
+            <LinearLayout
                 android:id="@+id/btn_hud_open_logs"
                 android:layout_width="0dp"
                 android:layout_height="match_parent"
                 android:layout_weight="1"
-                android:ellipsize="end"
                 android:gravity="center_vertical"
-                android:includeFontPadding="false"
-                android:singleLine="true"
-                android:text="@string/hud_tile_logs_label"
-                android:textColor="@color/hud_notif_text_primary"
-                android:textSize="11.5sp"
-                android:textStyle="bold" />
+                android:orientation="horizontal">
+
+                <ImageView
+                    android:layout_width="13dp"
+                    android:layout_height="13dp"
+                    android:contentDescription="@null"
+                    android:src="@drawable/ic_hud_logs" />
+
+                <TextView
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="5dp"
+                    android:layout_weight="1"
+                    android:ellipsize="end"
+                    android:includeFontPadding="false"
+                    android:singleLine="true"
+                    android:text="@string/hud_tile_logs_label"
+                    android:textColor="@color/hud_notif_text_primary"
+                    android:textSize="11.5sp"
+                    android:textStyle="bold" />
+            </LinearLayout>
 
             <TextView
-                android:id="@+id/btn_hud_toggle_log"
+                android:id="@+id/btn_hud_toggle_log_idle"
                 android:layout_width="wrap_content"
                 android:layout_height="22dp"
                 android:background="@drawable/bg_hud_notif_pill_cyan"
-                android:fontFamily="monospace"
                 android:gravity="center"
                 android:includeFontPadding="false"
                 android:paddingStart="7dp"
@@ -301,24 +500,53 @@
                 android:textColor="@color/hud_notif_cyan_text"
                 android:textSize="10sp"
                 android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/btn_hud_toggle_log_rec"
+                android:layout_width="wrap_content"
+                android:layout_height="22dp"
+                android:background="@drawable/bg_hud_notif_pill_emerald"
+                android:gravity="center"
+                android:includeFontPadding="false"
+                android:paddingStart="7dp"
+                android:paddingEnd="7dp"
+                android:singleLine="true"
+                android:text="@string/hud_btn_rec_on"
+                android:textColor="@color/hud_notif_emerald_text"
+                android:textSize="10sp"
+                android:textStyle="bold"
+                android:visibility="gone" />
         </LinearLayout>
 
-        <TextView
+        <LinearLayout
             android:id="@+id/btn_hud_open_pod"
             android:layout_width="0dp"
             android:layout_height="match_parent"
             android:layout_marginStart="3dp"
-            android:layout_weight="0.88"
+            android:layout_weight="0.82"
             android:background="@drawable/bg_hud_notif_pill_violet"
-            android:ellipsize="end"
             android:gravity="center"
-            android:includeFontPadding="false"
+            android:orientation="horizontal"
             android:paddingStart="8dp"
-            android:paddingEnd="8dp"
-            android:singleLine="true"
-            android:text="@string/hud_tile_pod_label"
-            android:textColor="@color/hud_notif_violet_text"
-            android:textSize="11.5sp"
-            android:textStyle="bold" />
+            android:paddingEnd="8dp">
+
+            <ImageView
+                android:layout_width="13dp"
+                android:layout_height="13dp"
+                android:contentDescription="@null"
+                android:src="@drawable/ic_hud_pod" />
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="5dp"
+                android:ellipsize="end"
+                android:includeFontPadding="false"
+                android:singleLine="true"
+                android:text="@string/hud_tile_pod_label"
+                android:textColor="@color/hud_notif_violet_text"
+                android:textSize="11.5sp"
+                android:textStyle="bold" />
+        </LinearLayout>
     </LinearLayout>
 </LinearLayout>

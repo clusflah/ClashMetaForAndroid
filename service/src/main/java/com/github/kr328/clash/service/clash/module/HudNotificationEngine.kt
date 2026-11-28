@@ -3,13 +3,10 @@ package com.github.kr328.clash.service.clash.module
 import android.app.Notification
 import android.app.PendingIntent
 import android.app.Service
-import android.content.Context
 import android.content.Intent
-import android.content.res.Configuration
-import android.content.res.Resources
+import android.view.View
 import android.widget.RemoteViews
 import androidx.core.app.NotificationCompat
-import androidx.core.content.ContextCompat
 import com.github.kr328.clash.common.compat.getColorCompat
 import com.github.kr328.clash.common.compat.pendingIntentFlags
 import com.github.kr328.clash.common.constants.Components
@@ -18,16 +15,23 @@ import com.github.kr328.clash.core.Clash
 import com.github.kr328.clash.core.model.ProxySort
 import com.github.kr328.clash.core.model.TunnelState
 import com.github.kr328.clash.core.util.trafficDownload
+import com.github.kr328.clash.core.util.trafficTotal
 import com.github.kr328.clash.core.util.trafficUpload
 import com.github.kr328.clash.service.HudNotificationActionReceiver
 import com.github.kr328.clash.service.R
 import com.github.kr328.clash.service.StatusProvider
 import com.github.kr328.clash.service.store.ServiceStore
+import java.util.Locale
+import kotlin.math.roundToInt
 
 /**
  * Builds the iOS-Shortcuts / Live-Activity style Futuristic HUD Notification
  * supporting 0ms in-shade Mode switching, Node cycling, Connection severing,
  * Log recording toggle, and 1-tap launch into the Floating Quick HUD Pod.
+ *
+ * All dynamic visual states toggle pre-styled XML views via View.VISIBLE/GONE so
+ * SystemUI always resolves day/night colors and drawables consistently from the
+ * same Configuration (preventing dark-on-dark mismatches on frosted/OEM shades).
  */
 class HudNotificationEngine(private val service: Service) {
 
@@ -48,25 +52,28 @@ class HudNotificationEngine(private val service: Service) {
             lastTopologyRefreshMs = nowMs
         }
 
-        val uiCtx = resolveLiveUiContext(service)
         val nowTraffic = runCatching { Clash.queryTrafficNow() }.getOrDefault(0L)
         val totalTraffic = runCatching { Clash.queryTrafficTotal() }.getOrDefault(0L)
-        val upRate = "${nowTraffic.trafficUpload()}/s"
-        val downRate = "${nowTraffic.trafficDownload()}/s"
-        val totalUp = totalTraffic.trafficUpload()
-        val totalDown = totalTraffic.trafficDownload()
 
-        val profileName = StatusProvider.currentProfile ?: "Clash Meta Pro"
+        val compactUp = compactTraffic(nowTraffic.trafficUpload())
+        val compactDown = compactTraffic(nowTraffic.trafficDownload())
+        val upRate = "$compactUp/s"
+        val downRate = "$compactDown/s"
+        val totalUp = compactTraffic(totalTraffic.trafficUpload())
+        val totalDown = compactTraffic(totalTraffic.trafficDownload())
+        val totalAll = compactTraffic(totalTraffic.trafficTotal())
+
+        val profileName = StatusProvider.currentProfile ?: "Clash Meta"
         val mode = cachedMode
         val modeLabel = when (mode) {
-            TunnelState.Mode.Global -> uiCtx.getString(R.string.hud_mode_global)
-            TunnelState.Mode.Direct -> uiCtx.getString(R.string.hud_mode_direct)
-            else -> uiCtx.getString(R.string.hud_mode_rule)
+            TunnelState.Mode.Global -> service.getString(R.string.hud_mode_global)
+            TunnelState.Mode.Direct -> service.getString(R.string.hud_mode_direct)
+            else -> service.getString(R.string.hud_mode_rule)
         }
 
+        val hasNodeFeedback = nowMs < transientNodeUntilMs && transientNodeMessage.isNotBlank()
         val activeNodeDisplay = when {
-            nowMs < transientNodeUntilMs && transientNodeMessage.isNotBlank() -> transientNodeMessage
-            mode == TunnelState.Mode.Direct -> uiCtx.getString(R.string.hud_direct_mode_node)
+            mode == TunnelState.Mode.Direct -> service.getString(R.string.hud_direct_mode_node)
             cachedNodeName.isNotBlank() && cachedGroupName.isNotBlank() ->
                 "$cachedNodeName · $cachedGroupName"
             cachedNodeName.isNotBlank() -> cachedNodeName
@@ -74,17 +81,16 @@ class HudNotificationEngine(private val service: Service) {
         }
 
         val compactNodeDisplay = when {
-            mode == TunnelState.Mode.Direct -> uiCtx.getString(R.string.hud_direct_mode_node)
+            mode == TunnelState.Mode.Direct -> service.getString(R.string.hud_direct_mode_node)
             cachedNodeName.isNotBlank() -> cachedNodeName
             else -> profileName
         }
 
-        val connSummary = when {
-            nowMs < transientConnUntilMs && transientConnMessage.isNotBlank() -> transientConnMessage
-            cachedConnCount <= 0 -> uiCtx.getString(R.string.hud_conn_idle)
-            cachedTopHost.isNotBlank() ->
-                uiCtx.getString(R.string.hud_conn_active_fmt, cachedConnCount, cachedTopHost)
-            else -> uiCtx.getString(R.string.hud_conn_count_short, cachedConnCount)
+        val hasConnFeedback = nowMs < transientConnUntilMs && transientConnMessage.isNotBlank()
+        val connDetailText = when {
+            cachedConnCount <= 0 -> service.getString(R.string.hud_conn_idle)
+            cachedTopHost.isNotBlank() -> cachedTopHost
+            else -> service.getString(R.string.hud_conn_count_short, cachedConnCount)
         }
 
         val logRecording = store.logcatRunning
@@ -92,89 +98,81 @@ class HudNotificationEngine(private val service: Service) {
         val compactViews = RemoteViews(service.packageName, R.layout.notif_hud_collapsed).apply {
             setTextViewText(R.id.tv_hud_compact_mode, modeLabel)
             setTextViewText(R.id.tv_hud_compact_node, compactNodeDisplay)
-            setTextViewText(
-                R.id.tv_hud_compact_speed,
-                "↑$upRate ↓$downRate · $cachedConnCount"
-            )
+            setTextViewText(R.id.tv_hud_compact_up, "↑$compactUp")
+            setTextViewText(R.id.tv_hud_compact_down, "↓$compactDown")
         }
 
         val expandedViews = RemoteViews(service.packageName, R.layout.notif_hud_expanded).apply {
-            setTextViewText(R.id.tv_hud_exp_speed, "↑ $upRate   ↓ $downRate")
-
-            // Segmented Mode Switcher styling
-            val activeText = ContextCompat.getColor(uiCtx, R.color.hud_notif_accent_on_fill)
-            val idleText = ContextCompat.getColor(uiCtx, R.color.hud_notif_text_secondary)
-
+            // Row 1: Symmetrical Segmented Mode Switcher (pure XML visibility toggle)
             val isRule = mode != TunnelState.Mode.Global && mode != TunnelState.Mode.Direct
             val isGlobal = mode == TunnelState.Mode.Global
             val isDirect = mode == TunnelState.Mode.Direct
 
-            setInt(
-                R.id.btn_hud_mode_rule,
-                "setBackgroundResource",
-                if (isRule) R.drawable.bg_hud_notif_seg_active else R.drawable.bg_hud_notif_seg_idle
-            )
-            setTextColor(R.id.btn_hud_mode_rule, if (isRule) activeText else idleText)
+            setViewVisibility(R.id.btn_hud_mode_rule_active, if (isRule) View.VISIBLE else View.GONE)
+            setViewVisibility(R.id.btn_hud_mode_rule_idle, if (isRule) View.GONE else View.VISIBLE)
 
-            setInt(
-                R.id.btn_hud_mode_global,
-                "setBackgroundResource",
-                if (isGlobal) R.drawable.bg_hud_notif_seg_active else R.drawable.bg_hud_notif_seg_idle
-            )
-            setTextColor(R.id.btn_hud_mode_global, if (isGlobal) activeText else idleText)
+            setViewVisibility(R.id.btn_hud_mode_global_active, if (isGlobal) View.VISIBLE else View.GONE)
+            setViewVisibility(R.id.btn_hud_mode_global_idle, if (isGlobal) View.GONE else View.VISIBLE)
 
-            setInt(
-                R.id.btn_hud_mode_direct,
-                "setBackgroundResource",
-                if (isDirect) R.drawable.bg_hud_notif_seg_active else R.drawable.bg_hud_notif_seg_idle
-            )
-            setTextColor(R.id.btn_hud_mode_direct, if (isDirect) activeText else idleText)
+            setViewVisibility(R.id.btn_hud_mode_direct_active, if (isDirect) View.VISIBLE else View.GONE)
+            setViewVisibility(R.id.btn_hud_mode_direct_idle, if (isDirect) View.GONE else View.VISIBLE)
 
-            // Node Bento Tile
-            setTextViewText(R.id.tv_hud_node_name, activeNodeDisplay)
-            if (mode == TunnelState.Mode.Direct || cachedNodeDelay <= 0 || cachedNodeDelay >= 65535) {
-                setTextViewText(R.id.tv_hud_node_delay, "")
+            // Row 2: Live Speed Telemetry Strip
+            setTextViewText(R.id.tv_hud_exp_up, "↑ $upRate")
+            setTextViewText(R.id.tv_hud_exp_down, "↓ $downRate")
+            setTextViewText(R.id.tv_hud_exp_total, service.getString(R.string.hud_total_fmt, totalAll))
+
+            // Row 3 Left: Node Bento Tile
+            val showDelay = mode != TunnelState.Mode.Direct && cachedNodeDelay in 1 until 65535
+            val delayText = if (showDelay) "${cachedNodeDelay}ms" else ""
+            val isGoodDelay = showDelay && cachedNodeDelay < 500
+            val isWarnDelay = showDelay && cachedNodeDelay in 500..800
+            val isBadDelay = showDelay && cachedNodeDelay > 800
+
+            setViewVisibility(R.id.tv_hud_node_delay_good, if (isGoodDelay) View.VISIBLE else View.GONE)
+            setViewVisibility(R.id.tv_hud_node_delay_warn, if (isWarnDelay) View.VISIBLE else View.GONE)
+            setViewVisibility(R.id.tv_hud_node_delay_bad, if (isBadDelay) View.VISIBLE else View.GONE)
+            if (isGoodDelay) setTextViewText(R.id.tv_hud_node_delay_good, delayText)
+            if (isWarnDelay) setTextViewText(R.id.tv_hud_node_delay_warn, delayText)
+            if (isBadDelay) setTextViewText(R.id.tv_hud_node_delay_bad, delayText)
+
+            if (hasNodeFeedback) {
+                setViewVisibility(R.id.tv_hud_node_name, View.GONE)
+                setViewVisibility(R.id.tv_hud_node_feedback, View.VISIBLE)
+                setTextViewText(R.id.tv_hud_node_feedback, transientNodeMessage)
             } else {
-                setTextViewText(R.id.tv_hud_node_delay, "${cachedNodeDelay}ms")
-                val delayColor = when {
-                    cachedNodeDelay < 500 -> ContextCompat.getColor(uiCtx, R.color.hud_notif_emerald_text)
-                    cachedNodeDelay <= 800 -> ContextCompat.getColor(uiCtx, R.color.hud_notif_amber_text)
-                    else -> ContextCompat.getColor(uiCtx, R.color.hud_notif_danger_text)
-                }
-                setTextColor(R.id.tv_hud_node_delay, delayColor)
+                setViewVisibility(R.id.tv_hud_node_name, View.VISIBLE)
+                setViewVisibility(R.id.tv_hud_node_feedback, View.GONE)
+                setTextViewText(R.id.tv_hud_node_name, activeNodeDisplay)
             }
 
-            // Connections Bento Tile
-            setTextViewText(R.id.tv_hud_conn_summary, connSummary)
-            val connTextColor = if (nowMs < transientConnUntilMs) {
-                ContextCompat.getColor(uiCtx, R.color.hud_notif_emerald_text)
+            // Row 3 Right: Connections Bento Tile
+            setTextViewText(R.id.tv_hud_conn_count, cachedConnCount.toString())
+            if (hasConnFeedback) {
+                setViewVisibility(R.id.tv_hud_conn_summary, View.GONE)
+                setViewVisibility(R.id.tv_hud_conn_feedback, View.VISIBLE)
+                setTextViewText(R.id.tv_hud_conn_feedback, transientConnMessage)
             } else {
-                ContextCompat.getColor(uiCtx, R.color.hud_notif_text_primary)
+                setViewVisibility(R.id.tv_hud_conn_summary, View.VISIBLE)
+                setViewVisibility(R.id.tv_hud_conn_feedback, View.GONE)
+                setTextViewText(R.id.tv_hud_conn_summary, connDetailText)
             }
-            setTextColor(R.id.tv_hud_conn_summary, connTextColor)
 
-            // Logs Shortcut Strip
-            setTextViewText(
-                R.id.btn_hud_toggle_log,
-                uiCtx.getString(if (logRecording) R.string.hud_btn_rec_on else R.string.hud_btn_rec_idle)
-            )
-            setInt(
-                R.id.btn_hud_toggle_log,
-                "setBackgroundResource",
-                if (logRecording) R.drawable.bg_hud_notif_pill_emerald else R.drawable.bg_hud_notif_pill_cyan
-            )
-            setTextColor(
-                R.id.btn_hud_toggle_log,
-                ContextCompat.getColor(
-                    uiCtx,
-                    if (logRecording) R.color.hud_notif_emerald_text else R.color.hud_notif_cyan_text
-                )
-            )
+            // Row 4: Logs Capture Pill Toggle
+            setViewVisibility(R.id.btn_hud_toggle_log_idle, if (logRecording) View.GONE else View.VISIBLE)
+            setViewVisibility(R.id.btn_hud_toggle_log_rec, if (logRecording) View.VISIBLE else View.GONE)
 
             // Bind PendingIntents
-            setOnClickPendingIntent(R.id.btn_hud_mode_rule, buildModePendingIntent(201, "Rule"))
-            setOnClickPendingIntent(R.id.btn_hud_mode_global, buildModePendingIntent(202, "Global"))
-            setOnClickPendingIntent(R.id.btn_hud_mode_direct, buildModePendingIntent(203, "Direct"))
+            val rulePi = buildModePendingIntent(201, "Rule")
+            val globalPi = buildModePendingIntent(202, "Global")
+            val directPi = buildModePendingIntent(203, "Direct")
+            setOnClickPendingIntent(R.id.btn_hud_mode_rule_active, rulePi)
+            setOnClickPendingIntent(R.id.btn_hud_mode_rule_idle, rulePi)
+            setOnClickPendingIntent(R.id.btn_hud_mode_global_active, globalPi)
+            setOnClickPendingIntent(R.id.btn_hud_mode_global_idle, globalPi)
+            setOnClickPendingIntent(R.id.btn_hud_mode_direct_active, directPi)
+            setOnClickPendingIntent(R.id.btn_hud_mode_direct_idle, directPi)
+
             setOnClickPendingIntent(
                 R.id.btn_hud_stop,
                 buildServiceReceiverPendingIntent(204, Intents.ACTION_CLASH_REQUEST_STOP)
@@ -187,6 +185,7 @@ class HudNotificationEngine(private val service: Service) {
             val openProxiesPodPi = buildQuickHudPendingIntent(206, "proxies")
             setOnClickPendingIntent(R.id.btn_hud_open_node_top, openProxiesPodPi)
             setOnClickPendingIntent(R.id.tv_hud_node_name, openProxiesPodPi)
+            setOnClickPendingIntent(R.id.tv_hud_node_feedback, openProxiesPodPi)
 
             setOnClickPendingIntent(
                 R.id.btn_hud_cut_conn,
@@ -195,9 +194,12 @@ class HudNotificationEngine(private val service: Service) {
             val openConnsPodPi = buildQuickHudPendingIntent(208, "connections")
             setOnClickPendingIntent(R.id.btn_hud_open_conn_top, openConnsPodPi)
             setOnClickPendingIntent(R.id.tv_hud_conn_summary, openConnsPodPi)
+            setOnClickPendingIntent(R.id.tv_hud_conn_feedback, openConnsPodPi)
 
             setOnClickPendingIntent(R.id.btn_hud_open_logs, buildQuickHudPendingIntent(209, "logs"))
-            setOnClickPendingIntent(R.id.btn_hud_toggle_log, buildToggleLogcatPendingIntent(210))
+            val toggleLogPi = buildToggleLogcatPendingIntent(210)
+            setOnClickPendingIntent(R.id.btn_hud_toggle_log_idle, toggleLogPi)
+            setOnClickPendingIntent(R.id.btn_hud_toggle_log_rec, toggleLogPi)
             setOnClickPendingIntent(R.id.btn_hud_open_pod, buildQuickHudPendingIntent(211, "shortcuts"))
         }
 
@@ -218,8 +220,8 @@ class HudNotificationEngine(private val service: Service) {
             .setSilent(true)
             .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
             .setContentTitle("$profileName · $modeLabel")
-            .setContentText("↑ $upRate  ↓ $downRate · $compactNodeDisplay")
-            .setSubText("↑ $totalUp  ↓ $totalDown")
+            .setContentText("↑$upRate ↓$downRate · $compactNodeDisplay")
+            .setSubText("↑$totalUp ↓$totalDown")
             .setStyle(NotificationCompat.DecoratedCustomViewStyle())
             .setCustomContentView(compactViews)
             .setCustomBigContentView(expandedViews)
@@ -247,7 +249,12 @@ class HudNotificationEngine(private val service: Service) {
                     if (pickedGroup.isEmpty() || grp.type == "Selector") {
                         pickedGroup = gName
                         pickedNode = grp.now
-                        pickedDelay = resolveLeafDelayInProcess(grp.now, 0)
+                        val directLeaf = grp.proxies.firstOrNull { it.name == grp.now }
+                        pickedDelay = if (directLeaf != null && !directLeaf.isGroup && directLeaf.delay in 1 until 65535) {
+                            directLeaf.delay
+                        } else {
+                            resolveLeafDelayInProcess(grp.now, 0)
+                        }
                         if (grp.type == "Selector") break
                     }
                 }
@@ -259,7 +266,7 @@ class HudNotificationEngine(private val service: Service) {
             val conns = Clash.queryConnections()
             cachedConnCount = conns.size
             val hottest = conns.maxByOrNull { it.download + it.upload }
-            cachedTopHost = hottest?.displayHost?.take(22).orEmpty()
+            cachedTopHost = hottest?.displayHost?.take(28).orEmpty()
         }
     }
 
@@ -274,6 +281,27 @@ class HudNotificationEngine(private val service: Service) {
             return resolveLeafDelayInProcess(sub.now, depth + 1)
         }
         return 0
+    }
+
+    private fun compactTraffic(raw: String): String {
+        val parts = raw.trim().split(' ')
+        if (parts.size < 2) return raw
+        val value = parts[0].toDoubleOrNull() ?: return raw
+        val unit = when (parts[1]) {
+            "GiB", "GB" -> "G"
+            "MiB", "MB" -> "M"
+            "KiB", "KB" -> "K"
+            "Bytes", "B" -> "B"
+            else -> parts[1]
+        }
+        if (unit == "B") {
+            return "${value.roundToInt()}B"
+        }
+        return when {
+            value >= 100.0 -> "${value.roundToInt()}$unit"
+            unit == "K" && value >= 10.0 -> "${value.roundToInt()}K"
+            else -> String.format(Locale.US, "%.1f%s", value, unit)
+        }
     }
 
     private fun buildModePendingIntent(reqCode: Int, modeName: String): PendingIntent {
@@ -325,20 +353,6 @@ class HudNotificationEngine(private val service: Service) {
             intent,
             pendingIntentFlags(PendingIntent.FLAG_UPDATE_CURRENT)
         )
-    }
-
-    private fun resolveLiveUiContext(base: Context): Context {
-        return runCatching {
-            val sysUiMode = Resources.getSystem().configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK
-            val curUiMode = base.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK
-            if (sysUiMode != curUiMode) {
-                val cfg = Configuration(base.resources.configuration)
-                cfg.uiMode = (cfg.uiMode and Configuration.UI_MODE_NIGHT_MASK.inv()) or sysUiMode
-                base.createConfigurationContext(cfg)
-            } else {
-                base
-            }
-        }.getOrDefault(base)
     }
 
     companion object {

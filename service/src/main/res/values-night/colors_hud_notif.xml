@@ -1,24 +1,25 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <!-- Route A: Dark Deep-Space Cyber-Cyan Glass HUD -->
-    <color name="hud_notif_tile_bg">#131C2E</color>
-    <color name="hud_notif_track_bg">#0A0F1A</color>
-    <color name="hud_notif_border">#25354F</color>
-    <color name="hud_notif_text_primary">#EFF4FB</color>
-    <color name="hud_notif_text_secondary">#9FB0CB</color>
-    <color name="hud_notif_accent_fill">#00E5FF</color>
-    <color name="hud_notif_accent_on_fill">#031720</color>
-    <color name="hud_notif_cyan_text">#00E5FF</color>
-    <color name="hud_notif_cyan_soft">#0D2B3E</color>
-    <color name="hud_notif_cyan_border">#155E75</color>
+    <color name="hud_notif_tile_bg">#141E30</color>
+    <color name="hud_notif_track_bg">#0B1220</color>
+    <color name="hud_notif_strip_bg">#10192A</color>
+    <color name="hud_notif_border">#2A3B58</color>
+    <color name="hud_notif_text_primary">#F1F5F9</color>
+    <color name="hud_notif_text_secondary">#A3B4CE</color>
+    <color name="hud_notif_accent_fill">#22D3EE</color>
+    <color name="hud_notif_accent_on_fill">#041A24</color>
+    <color name="hud_notif_cyan_text">#38BDF8</color>
+    <color name="hud_notif_cyan_soft">#0D2A3D</color>
+    <color name="hud_notif_cyan_border">#1D6384</color>
     <color name="hud_notif_danger_text">#FB7185</color>
     <color name="hud_notif_danger_soft">#3B1220</color>
-    <color name="hud_notif_danger_border">#881337</color>
+    <color name="hud_notif_danger_border">#9F1239</color>
     <color name="hud_notif_emerald_text">#34D399</color>
     <color name="hud_notif_emerald_soft">#0B2F26</color>
-    <color name="hud_notif_emerald_border">#047857</color>
+    <color name="hud_notif_emerald_border">#059669</color>
     <color name="hud_notif_amber_text">#FBBF24</color>
-    <color name="hud_notif_violet_text">#C4B5FD</color>
-    <color name="hud_notif_violet_soft">#1E1B3A</color>
-    <color name="hud_notif_violet_border">#5B21B6</color>
+    <color name="hud_notif_violet_text">#DDD6FE</color>
+    <color name="hud_notif_violet_soft">#231C42</color>
+    <color name="hud_notif_violet_border">#6D28D9</color>
 </resources>
