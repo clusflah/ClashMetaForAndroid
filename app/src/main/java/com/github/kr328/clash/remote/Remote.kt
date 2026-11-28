@@ -26,20 +26,47 @@ object Remote {
     }
 
     private val visible = Channel<Boolean>(Channel.CONFLATED)
+    private val bindingLock = Any()
+    private var appVisible = false
+    private var overlayHoldCount = 0
+    private var serviceBound = false
+
+    private fun updateBindingLocked() {
+        val shouldBind = appVisible || overlayHoldCount > 0
+        if (shouldBind == serviceBound) return
+        serviceBound = shouldBind
+        if (shouldBind) {
+            Log.d("App/Overlay becomes active (appVisible=$appVisible, overlayHoldCount=$overlayHoldCount)")
+            service.bind()
+            broadcasts.register()
+        } else {
+            Log.d("App/Overlay becomes inactive")
+            service.unbind()
+            broadcasts.unregister()
+        }
+    }
+
+    fun acquireOverlayBinding() {
+        synchronized(bindingLock) {
+            overlayHoldCount++
+            updateBindingLocked()
+        }
+    }
+
+    fun releaseOverlayBinding() {
+        synchronized(bindingLock) {
+            overlayHoldCount = (overlayHoldCount - 1).coerceAtLeast(0)
+            updateBindingLocked()
+        }
+    }
 
     fun launch() {
         ApplicationObserver.attach(Global.application)
 
-        ApplicationObserver.onVisibleChanged {
-            if(it) {
-                Log.d("App becomes visible")
-                service.bind()
-                broadcasts.register()
-            }
-            else {
-                Log.d("App becomes invisible")
-                service.unbind()
-                broadcasts.unregister()
+        ApplicationObserver.onVisibleChanged { isVisible ->
+            synchronized(bindingLock) {
+                appVisible = isVisible
+                updateBindingLocked()
             }
         }
 

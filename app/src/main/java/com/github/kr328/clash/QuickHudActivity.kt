@@ -72,6 +72,7 @@ import com.github.kr328.clash.design.R as DesignR
 import com.github.kr328.clash.design.store.UiStore
 import com.github.kr328.clash.remote.Broadcasts
 import com.github.kr328.clash.remote.Remote
+import com.github.kr328.clash.remote.StatusClient
 import com.github.kr328.clash.service.RemoteService
 import com.github.kr328.clash.service.remote.ILogObserver
 import com.github.kr328.clash.service.remote.IRemoteService
@@ -258,11 +259,14 @@ class QuickHudController(
     private fun startTelemetryLoop() {
         telemetryJob?.cancel()
         telemetryJob = scope.launch {
-            refreshProxies()
             while (isActive) {
-                isRunning = Remote.broadcasts.clashRunning
+                val runningNow = Remote.broadcasts.clashRunning ||
+                    withContext(Dispatchers.IO) {
+                        runCatching { StatusClient(context).currentProfile() != null }.getOrDefault(false)
+                    }
+                isRunning = runningNow
                 bgLogRecording = LogcatService.running || ServiceStore(context).logcatRunning
-                if (isRunning) {
+                if (runningNow) {
                     runCatching {
                         withClash {
                             val now = queryTrafficNow()
@@ -286,7 +290,7 @@ class QuickHudController(
                             updateConnectionsWithRates(parsed)
                         }
                     }
-                    if (activeTab == QuickHudTab.PROXIES && groupNames.isEmpty()) {
+                    if (groupNames.isEmpty() || activeGroup == null) {
                         refreshProxies()
                     }
                 } else {
@@ -296,6 +300,8 @@ class QuickHudController(
                     downSpeed = "0B/s"
                     connections = emptyList()
                     connRates = emptyMap()
+                    groupNames = emptyList()
+                    activeGroup = null
                 }
                 delay(1000L)
             }
@@ -330,7 +336,7 @@ class QuickHudController(
         liveLogJob?.cancel()
         liveLogJob = scope.launch {
             while (isActive) {
-                if (activeTab != QuickHudTab.LOGS || !Remote.broadcasts.clashRunning) {
+                if (activeTab != QuickHudTab.LOGS || (!isRunning && !Remote.broadcasts.clashRunning)) {
                     delay(450L)
                     continue
                 }
@@ -370,7 +376,7 @@ class QuickHudController(
                                 while (isActive &&
                                     activeTab == QuickHudTab.LOGS &&
                                     !LogcatService.running &&
-                                    Remote.broadcasts.clashRunning
+                                    (isRunning || Remote.broadcasts.clashRunning)
                                 ) {
                                     var drained = ch.tryReceive().getOrNull()
                                     if (drained == null) {
@@ -454,7 +460,7 @@ class QuickHudController(
     }
 
     fun refreshProxies() {
-        if (!Remote.broadcasts.clashRunning) return
+        if (!isRunning && !Remote.broadcasts.clashRunning) return
         scope.launch {
             runCatching {
                 withClash {

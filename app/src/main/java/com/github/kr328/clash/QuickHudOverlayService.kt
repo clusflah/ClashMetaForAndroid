@@ -40,6 +40,7 @@ import com.github.kr328.clash.common.compat.pendingIntentFlags
 import com.github.kr328.clash.common.compat.startForegroundCompat
 import com.github.kr328.clash.common.constants.Intents
 import com.github.kr328.clash.design.R as DesignR
+import com.github.kr328.clash.remote.Remote
 import com.github.kr328.clash.ui.theme.CmfaTheme
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.MainScope
@@ -86,6 +87,7 @@ class QuickHudOverlayService : Service(), CoroutineScope by MainScope() {
     override fun onCreate() {
         super.onCreate()
         running = true
+        Remote.acquireOverlayBinding()
         createNotificationChannel()
         showForegroundNotification()
     }
@@ -141,6 +143,7 @@ class QuickHudOverlayService : Service(), CoroutineScope by MainScope() {
         controller?.stop()
         controller = null
         detachOverlayWindow()
+        Remote.releaseOverlayBinding()
         cancel()
         @Suppress("DEPRECATION")
         stopForeground(true)
