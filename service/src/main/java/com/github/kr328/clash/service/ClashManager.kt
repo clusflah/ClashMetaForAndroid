@@ -42,6 +42,20 @@ class ClashManager(private val context: Context) : IClashManager,
         Clash.closeAllConnections()
     }
 
+    override fun queryProxyDetailJson(name: String): String {
+        return Clash.queryProxyDetailJson(name)
+    }
+
+    override suspend fun probeProxyHttpJson(
+        proxyName: String,
+        rawUrl: String,
+        userAgent: String,
+        timeoutMs: Int,
+        followRedirects: Boolean,
+    ): String = withContext(Dispatchers.IO) {
+        Clash.probeProxyHttpJson(proxyName, rawUrl, userAgent, timeoutMs, followRedirects)
+    }
+
     override fun queryProxyGroupNames(excludeNotSelectable: Boolean): List<String> {
         return Clash.queryGroupNames(excludeNotSelectable)
     }

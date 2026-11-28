@@ -6,8 +6,11 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.ServiceConnection
+import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.os.IBinder
+import android.provider.Settings
 import android.widget.Toast
 import androidx.activity.compose.setContent
 import androidx.compose.animation.animateColorAsState
@@ -15,6 +18,8 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
@@ -37,8 +42,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.AnnotatedString
@@ -46,6 +53,7 @@ import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.getSystemService
@@ -57,11 +65,12 @@ import com.github.kr328.clash.core.model.ConnectionInfo
 import com.github.kr328.clash.core.model.LogMessage
 import com.github.kr328.clash.core.model.Proxy
 import com.github.kr328.clash.core.model.ProxyGroup
-import com.github.kr328.clash.core.model.ProxySort
 import com.github.kr328.clash.core.model.TunnelState
 import com.github.kr328.clash.core.util.trafficDownload
 import com.github.kr328.clash.core.util.trafficUpload
 import com.github.kr328.clash.design.R as DesignR
+import com.github.kr328.clash.design.store.UiStore
+import com.github.kr328.clash.remote.Broadcasts
 import com.github.kr328.clash.remote.Remote
 import com.github.kr328.clash.service.RemoteService
 import com.github.kr328.clash.service.remote.ILogObserver
@@ -77,7 +86,9 @@ import com.github.kr328.clash.util.StartClashResult
 import com.github.kr328.clash.util.startClashServiceChecked
 import com.github.kr328.clash.util.stopClashService
 import com.github.kr328.clash.util.withClash
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
@@ -89,10 +100,68 @@ import kotlinx.serialization.json.Json
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import java.util.UUID
 import kotlin.coroutines.resume
 import kotlin.coroutines.suspendCoroutine
+import kotlin.math.roundToInt
 
 enum class QuickHudTab { PROXIES, CONNECTIONS, LOGS, SHORTCUTS }
+
+internal fun parseQuickHudTab(raw: String?): QuickHudTab {
+    return when (raw?.lowercase(Locale.ROOT)) {
+        "connections", "conns" -> QuickHudTab.CONNECTIONS
+        "logs", "logcat" -> QuickHudTab.LOGS
+        "shortcuts", "actions", "overview" -> QuickHudTab.SHORTCUTS
+        else -> QuickHudTab.PROXIES
+    }
+}
+
+internal fun QuickHudTab.toExtraKey(): String = when (this) {
+    QuickHudTab.PROXIES -> "proxies"
+    QuickHudTab.CONNECTIONS -> "connections"
+    QuickHudTab.LOGS -> "logs"
+    QuickHudTab.SHORTCUTS -> "shortcuts"
+}
+
+internal fun canDrawQuickHudOverlay(context: Context): Boolean {
+    return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+        runCatching { Settings.canDrawOverlays(context) }.getOrDefault(false)
+    } else {
+        true
+    }
+}
+
+internal fun startQuickHudOverlay(context: Context, tab: String?): Boolean {
+    if (!canDrawQuickHudOverlay(context)) return false
+    val intent = Intent(context, QuickHudOverlayService::class.java).apply {
+        if (!tab.isNullOrBlank()) {
+            putExtra(Intents.EXTRA_QUICK_HUD_TAB, tab)
+        }
+    }
+    return runCatching {
+        context.startForegroundServiceCompat(intent)
+        true
+    }.getOrDefault(false)
+}
+
+internal fun formatCompactHudTraffic(raw: String): String {
+    val parts = raw.trim().split(' ')
+    if (parts.size < 2) return raw
+    val value = parts[0].toDoubleOrNull() ?: return raw
+    val unit = when (parts[1]) {
+        "GiB", "GB" -> "G"
+        "MiB", "MB" -> "M"
+        "KiB", "KB" -> "K"
+        "Bytes", "B" -> "B"
+        else -> parts[1]
+    }
+    if (unit == "B") return "${value.roundToInt()}B"
+    return when {
+        value >= 100.0 -> "${value.roundToInt()}$unit"
+        unit == "K" && value >= 10.0 -> "${value.roundToInt()}K"
+        else -> String.format(Locale.US, "%.1f%s", value, unit)
+    }
+}
 
 private val QHUD_REGEX_PROTO = Regex("\\[(TCP|UDP|DNS|APP|TUN|ICMP|DOH|DOT)\\]", RegexOption.IGNORE_CASE)
 private val QHUD_REGEX_TARGET = Regex("-->\\s*([^\\s]+)")
@@ -100,110 +169,73 @@ private val QHUD_REGEX_RULE = Regex("match\\s+([A-Za-z0-9_-]+(?:\\([^)]*\\))?)")
 private val QHUD_REGEX_CHAIN = Regex("using\\s+(.+)$")
 
 /**
- * Floating iOS-Shortcuts / Control-Center style Translucent Glass HUD Pod.
- * Appears directly over the user's current foreground app when triggered from the Notification Shade.
+ * Shared stateful controller powering both [QuickHudOverlayService] (true non-blocking system
+ * floating overlay) and [QuickHudActivity] (fallback modal when overlay permission is not granted).
  */
-class QuickHudActivity : BaseComposeActivity() {
+class QuickHudController(
+    private val context: Context,
+    private val scope: CoroutineScope,
+    private val onLaunchActivity: (Intent) -> Unit,
+    private val onDismiss: () -> Unit,
+) : Broadcasts.Observer {
 
+    private val uiStore = UiStore(context)
     private val connJson = Json { ignoreUnknownKeys = true }
 
-    private var activeTab by mutableStateOf(QuickHudTab.PROXIES)
-    private var isRunning by mutableStateOf(false)
-    private var currentMode by mutableStateOf(TunnelState.Mode.Rule)
-    private var upSpeed by mutableStateOf("0 B/s")
-    private var downSpeed by mutableStateOf("0 B/s")
+    var activeTab by mutableStateOf(QuickHudTab.PROXIES)
+    var isRunning by mutableStateOf(Remote.broadcasts.clashRunning)
+    var currentMode by mutableStateOf(TunnelState.Mode.Rule)
+    var upSpeed by mutableStateOf("0B/s")
+    var downSpeed by mutableStateOf("0B/s")
+    var compactUp by mutableStateOf("0B")
+    var compactDown by mutableStateOf("0B")
 
     // Proxies state
-    private var groupNames by mutableStateOf<List<String>>(emptyList())
-    private var selectedGroupIndex by mutableIntStateOf(0)
-    private var activeGroup by mutableStateOf<ProxyGroup?>(null)
-    private var testingLatency by mutableStateOf(false)
+    var groupNames by mutableStateOf<List<String>>(emptyList())
+    var selectedGroupIndex by mutableIntStateOf(0)
+    var activeGroup by mutableStateOf<ProxyGroup?>(null)
+    var testingLatency by mutableStateOf(false)
+    var inspectingProxy by mutableStateOf<Proxy?>(null)
 
     // Connections state
-    private var connections by mutableStateOf<List<ConnectionInfo>>(emptyList())
-    private var connRates by mutableStateOf<Map<String, ConnRate>>(emptyMap())
-    private var connFilter by mutableStateOf(ConnProtoFilter.ALL)
+    var connections by mutableStateOf<List<ConnectionInfo>>(emptyList())
+    var connRates by mutableStateOf<Map<String, ConnRate>>(emptyMap())
+    var connFilter by mutableStateOf(ConnProtoFilter.ALL)
     private var prevBytesById: Map<String, Pair<Long, Long>> = emptyMap()
     private var prevSampleMs: Long = 0L
 
     // Logs state
-    private var logMessages by mutableStateOf<List<LogMessage>>(emptyList())
-    private var logPaused by mutableStateOf(false)
-    private var bgLogRecording by mutableStateOf(false)
+    var logMessages by mutableStateOf<List<LogMessage>>(emptyList())
+    var logPaused by mutableStateOf(false)
+    var bgLogRecording by mutableStateOf(LogcatService.running || ServiceStore(context).logcatRunning)
 
-    override fun onCreate(savedInstanceState: Bundle?) {
-        super.onCreate(savedInstanceState)
-        applyTabFromIntent(intent)
+    private var telemetryJob: Job? = null
+    private var liveLogJob: Job? = null
+
+    fun start(initialTab: QuickHudTab) {
+        activeTab = initialTab
         isRunning = Remote.broadcasts.clashRunning
-        bgLogRecording = LogcatService.running || ServiceStore(this).logcatRunning
-
-        setContent {
-            CmfaTheme {
-                QuickHudOverlayScreen(
-                    activeTab = activeTab,
-                    running = isRunning,
-                    mode = currentMode,
-                    upSpeed = upSpeed,
-                    downSpeed = downSpeed,
-                    groupNames = groupNames,
-                    selectedGroupIndex = selectedGroupIndex,
-                    activeGroup = activeGroup,
-                    testingLatency = testingLatency,
-                    connections = connections,
-                    connRates = connRates,
-                    connFilter = connFilter,
-                    logMessages = logMessages,
-                    logPaused = logPaused,
-                    bgLogRecording = bgLogRecording,
-                    onSelectTab = { tab ->
-                        activeTab = tab
-                        if (tab == QuickHudTab.PROXIES) refreshProxies()
-                    },
-                    onToggleCore = ::toggleCore,
-                    onSwitchMode = ::switchTunnelMode,
-                    onSelectGroup = { idx ->
-                        selectedGroupIndex = idx
-                        refreshSelectedGroup(idx)
-                    },
-                    onSelectNode = ::selectNode,
-                    onRunSpeedTest = ::runGroupSpeedTest,
-                    onChangeConnFilter = { connFilter = it },
-                    onCutSingleConn = ::cutSingleConnection,
-                    onCutAllConns = ::cutAllConnections,
-                    onToggleBgLogRec = ::toggleBackgroundLogRecording,
-                    onToggleLogPause = { logPaused = !logPaused },
-                    onCopyLogs = ::copyRecentLogs,
-                    onClearLogs = ::clearLogsBuffer,
-                    onOpenFullLogs = {
-                        if (bgLogRecording) {
-                            startActivity(LogcatActivity::class.intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-                        } else {
-                            startActivity(LogsActivity::class.intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-                        }
-                        finish()
-                    },
-                    onOpenDiagnostics = {
-                        startActivity(NetworkDiagnosticsActivity::class.intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-                        finish()
-                    },
-                    onOpenDashboard = {
-                        startActivity(MainActivity::class.intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-                        finish()
-                    },
-                    onDismiss = { finish() }
-                )
-            }
-        }
-
+        bgLogRecording = LogcatService.running || ServiceStore(context).logcatRunning
+        Remote.broadcasts.addObserver(this)
         startTelemetryLoop()
         startLiveLogLoop()
     }
 
-    override fun onNewIntent(intent: Intent) {
-        super.onNewIntent(intent)
-        setIntent(intent)
-        applyTabFromIntent(intent)
+    fun stop() {
+        Remote.broadcasts.removeObserver(this)
+        telemetryJob?.cancel()
+        liveLogJob?.cancel()
+        telemetryJob = null
+        liveLogJob = null
     }
+
+    fun selectTab(tab: QuickHudTab) {
+        if (activeTab != tab) inspectingProxy = null
+        activeTab = tab
+        if (tab == QuickHudTab.PROXIES) refreshProxies()
+    }
+
+    override fun onServiceRecreated() {}
 
     override fun onStarted() {
         isRunning = true
@@ -214,33 +246,32 @@ class QuickHudActivity : BaseComposeActivity() {
         isRunning = false
     }
 
+    override fun onProfileChanged() {}
+    override fun onProfileUpdateCompleted(uuid: UUID?) {}
+    override fun onProfileUpdateFailed(uuid: UUID?, reason: String?) {}
+
     override fun onProfileLoaded() {
         isRunning = true
         refreshProxies()
     }
 
-    private fun applyTabFromIntent(intent: Intent?) {
-        val raw = intent?.getStringExtra(Intents.EXTRA_QUICK_HUD_TAB)?.lowercase(Locale.ROOT)
-        activeTab = when (raw) {
-            "connections", "conns" -> QuickHudTab.CONNECTIONS
-            "logs", "logcat" -> QuickHudTab.LOGS
-            "shortcuts", "actions", "overview" -> QuickHudTab.SHORTCUTS
-            else -> QuickHudTab.PROXIES
-        }
-    }
-
     private fun startTelemetryLoop() {
-        launch {
+        telemetryJob?.cancel()
+        telemetryJob = scope.launch {
             refreshProxies()
             while (isActive) {
                 isRunning = Remote.broadcasts.clashRunning
-                bgLogRecording = LogcatService.running || ServiceStore(this@QuickHudActivity).logcatRunning
+                bgLogRecording = LogcatService.running || ServiceStore(context).logcatRunning
                 if (isRunning) {
                     runCatching {
                         withClash {
                             val now = queryTrafficNow()
-                            upSpeed = "${now.trafficUpload()}/s"
-                            downSpeed = "${now.trafficDownload()}/s"
+                            val up = formatCompactHudTraffic(now.trafficUpload())
+                            val down = formatCompactHudTraffic(now.trafficDownload())
+                            compactUp = up
+                            compactDown = down
+                            upSpeed = "$up/s"
+                            downSpeed = "$down/s"
                             currentMode = queryTunnelState().mode
 
                             val rawJson = queryConnectionsJson()
@@ -259,8 +290,10 @@ class QuickHudActivity : BaseComposeActivity() {
                         refreshProxies()
                     }
                 } else {
-                    upSpeed = "0 B/s"
-                    downSpeed = "0 B/s"
+                    compactUp = "0B"
+                    compactDown = "0B"
+                    upSpeed = "0B/s"
+                    downSpeed = "0B/s"
                     connections = emptyList()
                     connRates = emptyMap()
                 }
@@ -294,7 +327,8 @@ class QuickHudActivity : BaseComposeActivity() {
     }
 
     private fun startLiveLogLoop() {
-        launch {
+        liveLogJob?.cancel()
+        liveLogJob = scope.launch {
             while (isActive) {
                 if (activeTab != QuickHudTab.LOGS || !Remote.broadcasts.clashRunning) {
                     delay(450L)
@@ -316,10 +350,9 @@ class QuickHudActivity : BaseComposeActivity() {
                             delay(500L)
                         }
                     } finally {
-                        conn?.let { runCatching { unbindService(it) } }
+                        conn?.let { runCatching { context.unbindService(it) } }
                     }
                 } else {
-                    // Ephemeral zero-disk live stream directly from RemoteService while Logs tab is open
                     var remoteConn: ServiceConnection? = null
                     var remoteBinder: IBinder? = null
                     try {
@@ -366,7 +399,7 @@ class QuickHudActivity : BaseComposeActivity() {
                     } catch (_: Exception) {
                         delay(600L)
                     } finally {
-                        remoteConn?.let { runCatching { unbindService(it) } }
+                        remoteConn?.let { runCatching { context.unbindService(it) } }
                     }
                 }
             }
@@ -376,17 +409,24 @@ class QuickHudActivity : BaseComposeActivity() {
     private suspend fun bindExistingLogcatService(
         assignConn: (ServiceConnection) -> Unit
     ): LogcatService? = suspendCoroutine { cont ->
+        var resumed = false
         val sc = object : ServiceConnection {
             override fun onServiceConnected(name: ComponentName?, service: IBinder?) {
-                val srv = runCatching { service?.queryLocalInterface("") as? LogcatService }.getOrNull()
-                cont.resume(srv)
+                if (!resumed) {
+                    resumed = true
+                    val srv = runCatching { service?.queryLocalInterface("") as? LogcatService }.getOrNull()
+                    cont.resume(srv)
+                }
             }
 
             override fun onServiceDisconnected(name: ComponentName?) {}
         }
         assignConn(sc)
-        val bound = runCatching { bindService(LogcatService::class.intent, sc, 0) }.getOrDefault(false)
-        if (!bound) cont.resume(null)
+        val bound = runCatching { context.bindService(LogcatService::class.intent, sc, 0) }.getOrDefault(false)
+        if (!bound && !resumed) {
+            resumed = true
+            cont.resume(null)
+        }
     }
 
     private suspend fun bindRemoteServiceBinder(
@@ -405,7 +445,7 @@ class QuickHudActivity : BaseComposeActivity() {
         }
         assignConn(sc)
         val bound = runCatching {
-            bindService(RemoteService::class.intent, sc, Context.BIND_AUTO_CREATE)
+            context.bindService(RemoteService::class.intent, sc, Context.BIND_AUTO_CREATE)
         }.getOrDefault(false)
         if (!bound && !resumed) {
             resumed = true
@@ -413,9 +453,9 @@ class QuickHudActivity : BaseComposeActivity() {
         }
     }
 
-    private fun refreshProxies() {
+    fun refreshProxies() {
         if (!Remote.broadcasts.clashRunning) return
-        launch {
+        scope.launch {
             runCatching {
                 withClash {
                     val mode = queryTunnelState().mode
@@ -434,207 +474,299 @@ class QuickHudActivity : BaseComposeActivity() {
         }
     }
 
-    private fun refreshSelectedGroup(idx: Int) {
+    fun selectGroup(idx: Int) {
+        selectedGroupIndex = idx
         val gName = groupNames.getOrNull(idx) ?: return
-        launch {
+        scope.launch {
             runCatching {
                 activeGroup = withClash { queryProxyGroup(gName, uiStore.proxySort) }
             }
         }
     }
 
-    private fun selectNode(nodeName: String) {
+    fun selectNode(nodeName: String) {
         val gName = groupNames.getOrNull(selectedGroupIndex) ?: return
-        launch {
+        scope.launch {
             runCatching {
                 val ok = withClash { patchSelector(gName, nodeName) }
                 if (ok) {
                     activeGroup = withClash { queryProxyGroup(gName, uiStore.proxySort) }
-                    sendBroadcastSelf(Intent(Intents.ACTION_HUD_REFRESH))
+                    context.sendBroadcastSelf(Intent(Intents.ACTION_HUD_REFRESH))
                 }
             }
         }
     }
 
-    private fun runGroupSpeedTest() {
+    fun runGroupSpeedTest() {
         val gName = groupNames.getOrNull(selectedGroupIndex) ?: return
         if (testingLatency) return
-        launch {
+        scope.launch {
             testingLatency = true
             try {
                 runCatching {
                     withClash { healthCheck(gName) }
                     activeGroup = withClash { queryProxyGroup(gName, uiStore.proxySort) }
                 }
-                sendBroadcastSelf(Intent(Intents.ACTION_HUD_REFRESH))
+                context.sendBroadcastSelf(Intent(Intents.ACTION_HUD_REFRESH))
             } finally {
                 testingLatency = false
             }
         }
     }
 
-    private fun toggleCore() {
+    fun toggleCore() {
         if (isRunning) {
-            stopClashService()
+            context.stopClashService()
             isRunning = false
         } else {
-            when (startClashServiceChecked()) {
+            when (context.startClashServiceChecked()) {
                 StartClashResult.Started -> {
                     isRunning = true
-                    launch {
+                    scope.launch {
                         delay(500L)
                         refreshProxies()
                     }
                 }
                 else -> {
-                    startActivity(MainActivity::class.intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-                    finish()
+                    onLaunchActivity(MainActivity::class.intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                    onDismiss()
                 }
             }
         }
     }
 
-    private fun switchTunnelMode(target: TunnelState.Mode) {
+    fun switchTunnelMode(target: TunnelState.Mode) {
         currentMode = target
-        launch {
+        scope.launch {
             runCatching {
                 withClash {
                     val session = queryOverride(Clash.OverrideSlot.Session)
                     session.mode = target
                     patchOverride(Clash.OverrideSlot.Session, session)
                 }
-                sendOverrideChanged()
-                sendBroadcastSelf(Intent(Intents.ACTION_HUD_REFRESH))
+                context.sendOverrideChanged()
+                context.sendBroadcastSelf(Intent(Intents.ACTION_HUD_REFRESH))
                 refreshProxies()
             }
         }
     }
 
-    private fun cutSingleConnection(id: String) {
-        launch {
+    fun cutSingleConnection(id: String) {
+        scope.launch {
             runCatching {
                 withClash { closeConnection(id) }
                 connections = connections.filterNot { it.id == id }
-                sendBroadcastSelf(Intent(Intents.ACTION_HUD_REFRESH))
+                context.sendBroadcastSelf(Intent(Intents.ACTION_HUD_REFRESH))
             }
         }
     }
 
-    private fun cutAllConnections() {
+    fun cutAllConnections() {
         val count = connections.size
-        launch {
+        scope.launch {
             runCatching {
                 withClash { closeAllConnections() }
                 connections = emptyList()
                 connRates = emptyMap()
-                sendBroadcastSelf(Intent(Intents.ACTION_HUD_REFRESH))
+                context.sendBroadcastSelf(Intent(Intents.ACTION_HUD_REFRESH))
                 Toast.makeText(
-                    this@QuickHudActivity,
-                    getString(DesignR.string.opt_qhud_severed_toast, count),
+                    context,
+                    context.getString(DesignR.string.opt_qhud_severed_toast, count),
                     Toast.LENGTH_SHORT
                 ).show()
             }
         }
     }
 
-    private fun toggleBackgroundLogRecording() {
+    fun toggleBackgroundLogRecording() {
         if (!isRunning) return
         if (bgLogRecording) {
-            runCatching { stopService(LogcatService::class.intent) }
-            ServiceStore(this).logcatRunning = false
+            runCatching { context.stopService(LogcatService::class.intent) }
+            ServiceStore(context).logcatRunning = false
             bgLogRecording = false
-            sendBroadcastSelf(
+            context.sendBroadcastSelf(
                 Intent(Intents.ACTION_LOGCAT_STATE_CHANGED).putExtra(Intents.EXTRA_LOGCAT_RUNNING, false)
             )
-            Toast.makeText(this, DesignR.string.opt_qhud_log_stopped_toast, Toast.LENGTH_SHORT).show()
+            Toast.makeText(context, DesignR.string.opt_qhud_log_stopped_toast, Toast.LENGTH_SHORT).show()
         } else {
             val ok = runCatching {
-                startForegroundServiceCompat(LogcatService::class.intent)
+                context.startForegroundServiceCompat(LogcatService::class.intent)
                 true
             }.getOrDefault(false)
             if (ok) {
-                ServiceStore(this).logcatRunning = true
+                ServiceStore(context).logcatRunning = true
                 bgLogRecording = true
-                sendBroadcastSelf(
+                context.sendBroadcastSelf(
                     Intent(Intents.ACTION_LOGCAT_STATE_CHANGED).putExtra(Intents.EXTRA_LOGCAT_RUNNING, true)
                 )
-                Toast.makeText(this, DesignR.string.opt_qhud_log_started_toast, Toast.LENGTH_SHORT).show()
+                Toast.makeText(context, DesignR.string.opt_qhud_log_started_toast, Toast.LENGTH_SHORT).show()
             }
         }
     }
 
-    private fun copyRecentLogs() {
+    fun copyRecentLogs() {
         if (logMessages.isEmpty()) return
         val recent = logMessages.takeLast(50)
         val fmt = SimpleDateFormat("HH:mm:ss", Locale.getDefault())
         val text = recent.joinToString("\n") { m ->
             "${fmt.format(m.time)} [${m.level.name}] ${m.message}"
         }
-        getSystemService<ClipboardManager>()?.setPrimaryClip(ClipData.newPlainText("clash_logs", text))
+        context.getSystemService<ClipboardManager>()?.setPrimaryClip(ClipData.newPlainText("clash_logs", text))
         Toast.makeText(
-            this,
-            getString(DesignR.string.opt_qhud_log_copied_toast, recent.size),
+            context,
+            context.getString(DesignR.string.opt_qhud_log_copied_toast, recent.size),
             Toast.LENGTH_SHORT
         ).show()
     }
 
-    private fun clearLogsBuffer() {
+    fun clearLogsBuffer() {
         logMessages = emptyList()
         if (LogcatService.running) {
-            launch {
+            scope.launch {
                 var sc: ServiceConnection? = null
                 try {
                     bindExistingLogcatService { sc = it }?.clearCache()
                 } finally {
-                    sc?.let { runCatching { unbindService(it) } }
+                    sc?.let { runCatching { context.unbindService(it) } }
                 }
+            }
+        }
+    }
+
+    fun openFullLogs() {
+        val target = if (bgLogRecording) LogcatActivity::class.intent else LogsActivity::class.intent
+        onLaunchActivity(target.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        onDismiss()
+    }
+
+    fun openDiagnostics() {
+        onLaunchActivity(NetworkDiagnosticsActivity::class.intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        onDismiss()
+    }
+
+    fun openDashboard() {
+        onLaunchActivity(MainActivity::class.intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        onDismiss()
+    }
+}
+
+/**
+ * Entry point & fallback modal for the Quick HUD Control Pod.
+ * When "Display over other apps" permission is granted, immediately launches the true non-blocking
+ * [QuickHudOverlayService] so the user can interact with apps underneath while observing live logs
+ * and connections. Otherwise falls back to a translucent modal with a 1-tap button to grant permission.
+ */
+class QuickHudActivity : BaseComposeActivity() {
+
+    private var controller: QuickHudController? = null
+    private var awaitingOverlayPermission = false
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+
+        val tabRaw = intent?.getStringExtra(Intents.EXTRA_QUICK_HUD_TAB)
+        val forceDialog = intent?.getBooleanExtra(Intents.EXTRA_QUICK_HUD_FORCE_DIALOG, false) == true
+
+        if (!forceDialog && startQuickHudOverlay(this, tabRaw)) {
+            finish()
+            @Suppress("DEPRECATION")
+            overridePendingTransition(0, 0)
+            return
+        }
+
+        val ctrl = QuickHudController(
+            context = this,
+            scope = this,
+            onLaunchActivity = { startActivity(it) },
+            onDismiss = { finish() }
+        )
+        controller = ctrl
+        ctrl.start(parseQuickHudTab(tabRaw))
+
+        setContent {
+            CmfaTheme {
+                QuickHudModalFallbackScreen(
+                    controller = ctrl,
+                    onRequestFloatingMode = ::requestOverlayPermission,
+                    onDismiss = { finish() }
+                )
+            }
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        val tabRaw = intent.getStringExtra(Intents.EXTRA_QUICK_HUD_TAB)
+        val forceDialog = intent.getBooleanExtra(Intents.EXTRA_QUICK_HUD_FORCE_DIALOG, false)
+        if (!forceDialog && startQuickHudOverlay(this, tabRaw)) {
+            finish()
+            @Suppress("DEPRECATION")
+            overridePendingTransition(0, 0)
+            return
+        }
+        controller?.selectTab(parseQuickHudTab(tabRaw))
+    }
+
+    override fun onResume() {
+        super.onResume()
+        if (awaitingOverlayPermission) {
+            awaitingOverlayPermission = false
+            if (canDrawQuickHudOverlay(this)) {
+                val tabKey = controller?.activeTab?.toExtraKey()
+                if (startQuickHudOverlay(this, tabKey)) {
+                    finish()
+                    @Suppress("DEPRECATION")
+                    overridePendingTransition(0, 0)
+                }
+            }
+        }
+    }
+
+    override fun onDestroy() {
+        controller?.stop()
+        controller = null
+        super.onDestroy()
+    }
+
+    private fun requestOverlayPermission() {
+        if (canDrawQuickHudOverlay(this)) {
+            if (startQuickHudOverlay(this, controller?.activeTab?.toExtraKey())) {
+                finish()
+                @Suppress("DEPRECATION")
+                overridePendingTransition(0, 0)
+            }
+            return
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+            val permIntent = Intent(
+                Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                Uri.parse("package:$packageName")
+            )
+            val launched = runCatching {
+                awaitingOverlayPermission = true
+                Toast.makeText(this, DesignR.string.opt_qhud_float_perm_hint, Toast.LENGTH_LONG).show()
+                startActivity(permIntent)
+                true
+            }.getOrDefault(false)
+            if (!launched) {
+                awaitingOverlayPermission = false
+                Toast.makeText(this, DesignR.string.opt_qhud_float_unsupported, Toast.LENGTH_SHORT).show()
             }
         }
     }
 }
 
 @Composable
-private fun QuickHudOverlayScreen(
-    activeTab: QuickHudTab,
-    running: Boolean,
-    mode: TunnelState.Mode,
-    upSpeed: String,
-    downSpeed: String,
-    groupNames: List<String>,
-    selectedGroupIndex: Int,
-    activeGroup: ProxyGroup?,
-    testingLatency: Boolean,
-    connections: List<ConnectionInfo>,
-    connRates: Map<String, ConnRate>,
-    connFilter: ConnProtoFilter,
-    logMessages: List<LogMessage>,
-    logPaused: Boolean,
-    bgLogRecording: Boolean,
-    onSelectTab: (QuickHudTab) -> Unit,
-    onToggleCore: () -> Unit,
-    onSwitchMode: (TunnelState.Mode) -> Unit,
-    onSelectGroup: (Int) -> Unit,
-    onSelectNode: (String) -> Unit,
-    onRunSpeedTest: () -> Unit,
-    onChangeConnFilter: (ConnProtoFilter) -> Unit,
-    onCutSingleConn: (String) -> Unit,
-    onCutAllConns: () -> Unit,
-    onToggleBgLogRec: () -> Unit,
-    onToggleLogPause: () -> Unit,
-    onCopyLogs: () -> Unit,
-    onClearLogs: () -> Unit,
-    onOpenFullLogs: () -> Unit,
-    onOpenDiagnostics: () -> Unit,
-    onOpenDashboard: () -> Unit,
+private fun QuickHudModalFallbackScreen(
+    controller: QuickHudController,
+    onRequestFloatingMode: () -> Unit,
     onDismiss: () -> Unit,
 ) {
-    val ext = LocalCmfaColors.current
-    val accent = if (ext.isDark) ext.accentCyan else ext.techAccent
     val cfg = LocalConfiguration.current
     val maxPodWidth = if (cfg.screenWidthDp >= 600) 560.dp else 440.dp
     val maxPodHeight = (cfg.screenHeightDp * 0.80f).dp.coerceIn(380.dp, 640.dp)
 
-    // Translucent backdrop: tap outside the HUD Pod to close immediately back into previous app
     Box(
         contentAlignment = Alignment.Center,
         modifier = Modifier
@@ -656,196 +788,457 @@ private fun QuickHudOverlayScreen(
                 .clickable(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null,
-                    onClick = {} // Consume clicks inside the HUD Pod
+                    onClick = {}
                 )
         ) {
-            HudDialogCard(
-                cornerRadius = 24.dp,
-                accentColor = accent,
+            QuickHudPodCard(
+                controller = controller,
+                isFloatingOverlay = false,
+                overlayAlpha = 1f,
+                contentHeightDp = 290.dp,
+                onRequestFloatingMode = onRequestFloatingMode,
+                onDismiss = onDismiss,
+            )
+        }
+    }
+}
+
+@Composable
+internal fun QuickHudPodCard(
+    controller: QuickHudController,
+    isFloatingOverlay: Boolean,
+    overlayAlpha: Float,
+    contentHeightDp: Dp,
+    onRequestFloatingMode: (() -> Unit)? = null,
+    onCycleOpacity: (() -> Unit)? = null,
+    onMinimize: (() -> Unit)? = null,
+    onDragStart: (() -> Unit)? = null,
+    onDragMove: (() -> Unit)? = null,
+    onResizeStart: (() -> Unit)? = null,
+    onResizeMove: (() -> Unit)? = null,
+    onDismiss: () -> Unit,
+) {
+    val ext = LocalCmfaColors.current
+    val accent = if (ext.isDark) ext.accentCyan else ext.techAccent
+    val cardPadding = if (isFloatingOverlay) {
+        PaddingValues(horizontal = 12.dp, vertical = 10.dp)
+    } else {
+        PaddingValues(horizontal = 18.dp, vertical = 16.dp)
+    }
+
+    HudDialogCard(
+        cornerRadius = if (isFloatingOverlay) 20.dp else 24.dp,
+        accentColor = accent,
+        contentPadding = cardPadding,
+        modifier = Modifier.graphicsLayer { alpha = overlayAlpha }
+    ) {
+        // Optional subtle drag handle pill for Floating Overlay mode
+        if (isFloatingOverlay) {
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .pointerInput(Unit) {
+                        detectDragGestures(
+                            onDragStart = { onDragStart?.invoke() },
+                            onDrag = { change, _ ->
+                                change.consume()
+                                onDragMove?.invoke()
+                            }
+                        )
+                    }
+                    .padding(bottom = 6.dp)
             ) {
-                // 1. Top Cockpit Header
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    LivePulseDot(
-                        color = if (running) ext.success else MaterialTheme.colorScheme.outline,
-                        dotSize = 7.dp
-                    )
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = stringResource(DesignR.string.opt_qhud_title),
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onSurface,
-                            maxLines = 1,
-                        )
-                        Text(
-                            text = "↑ $upSpeed   ↓ $downSpeed",
-                            style = HudMonoTextStyle.copy(fontSize = 10.5.sp, fontWeight = FontWeight.SemiBold),
-                            color = accent,
-                            maxLines = 1,
-                        )
-                    }
-
-                    // Power Toggle Capsule
-                    val powerColor = if (running) ext.danger else accent
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp),
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(powerColor.copy(alpha = if (ext.isDark) 0.16f else 0.12f))
-                            .border(0.9.dp, powerColor.copy(alpha = 0.45f), RoundedCornerShape(10.dp))
-                            .tvFocusHighlight(10)
-                            .bouncyClickable(pressedScale = 0.94f, onClick = onToggleCore)
-                            .padding(horizontal = 10.dp, vertical = 6.dp)
-                    ) {
-                        Icon(
-                            imageVector = if (running) Icons.Rounded.Stop else Icons.Rounded.PlayArrow,
-                            contentDescription = null,
-                            tint = powerColor,
-                            modifier = Modifier.size(14.dp)
-                        )
-                        Text(
-                            text = stringResource(
-                                if (running) DesignR.string.opt_btn_stop else DesignR.string.opt_btn_start
-                            ),
-                            style = MaterialTheme.typography.labelSmall,
-                            fontWeight = FontWeight.Bold,
-                            color = powerColor,
-                        )
-                    }
-
-                    // Open Full App
-                    Box(
-                        contentAlignment = Alignment.Center,
-                        modifier = Modifier
-                            .size(30.dp)
-                            .clip(RoundedCornerShape(9.dp))
-                            .background(ext.recessedSurface)
-                            .border(0.8.dp, ext.cardBorder, RoundedCornerShape(9.dp))
-                            .tvFocusHighlight(9)
-                            .bouncyClickable(pressedScale = 0.92f, onClick = onOpenDashboard)
-                    ) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Rounded.OpenInNew,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(15.dp)
-                        )
-                    }
-
-                    // Dismiss Close
-                    Box(
-                        contentAlignment = Alignment.Center,
-                        modifier = Modifier
-                            .size(30.dp)
-                            .clip(RoundedCornerShape(9.dp))
-                            .background(ext.recessedSurface)
-                            .border(0.8.dp, ext.cardBorder, RoundedCornerShape(9.dp))
-                            .tvFocusHighlight(9)
-                            .bouncyClickable(pressedScale = 0.92f, onClick = onDismiss)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Close,
-                            contentDescription = stringResource(DesignR.string.close),
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(16.dp)
-                        )
-                    }
-                }
-
-                Spacer(Modifier.height(10.dp))
-
-                // 2. Pinned iOS Segmented Mode Switcher (Rule / Global / Direct)
-                QuickHudModeBar(
-                    mode = mode,
-                    enabled = running,
-                    accent = accent,
-                    onSelectMode = onSwitchMode,
+                Box(
+                    modifier = Modifier
+                        .width(38.dp)
+                        .height(3.5.dp)
+                        .clip(CircleShape)
+                        .background(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.42f))
                 )
-
-                Spacer(Modifier.height(10.dp))
-
-                // 3. 4-Tab Pill Bar (Nodes | Conns | Logs | Shortcuts)
-                QuickHudTabBar(
-                    activeTab = activeTab,
-                    connCount = connections.size,
-                    recOn = bgLogRecording,
-                    accent = accent,
-                    onSelectTab = onSelectTab,
-                )
-
-                Spacer(Modifier.height(10.dp))
-
-                // 4. Tab Content Area
-                if (!running && activeTab != QuickHudTab.SHORTCUTS) {
-                    Box(
-                        contentAlignment = Alignment.Center,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(180.dp)
-                            .clip(RoundedCornerShape(14.dp))
-                            .background(ext.recessedSurface.copy(alpha = 0.7f))
-                            .border(0.8.dp, ext.cardBorder, RoundedCornerShape(14.dp))
-                            .padding(20.dp)
-                    ) {
-                        Text(
-                            text = stringResource(DesignR.string.opt_qhud_core_stopped_hint),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                } else {
-                    when (activeTab) {
-                        QuickHudTab.PROXIES -> QuickHudProxiesPane(
-                            groupNames = groupNames,
-                            selectedGroupIndex = selectedGroupIndex,
-                            activeGroup = activeGroup,
-                            testing = testingLatency,
-                            accent = accent,
-                            onSelectGroup = onSelectGroup,
-                            onSelectNode = onSelectNode,
-                            onRunSpeedTest = onRunSpeedTest,
-                        )
-                        QuickHudTab.CONNECTIONS -> QuickHudConnectionsPane(
-                            connections = connections,
-                            connRates = connRates,
-                            filter = connFilter,
-                            accent = accent,
-                            onChangeFilter = onChangeConnFilter,
-                            onCutSingle = onCutSingleConn,
-                            onCutAll = onCutAllConns,
-                        )
-                        QuickHudTab.LOGS -> QuickHudLogsPane(
-                            messages = logMessages,
-                            paused = logPaused,
-                            recOn = bgLogRecording,
-                            accent = accent,
-                            onToggleRec = onToggleBgLogRec,
-                            onTogglePause = onToggleLogPause,
-                            onCopy = onCopyLogs,
-                            onClear = onClearLogs,
-                            onFullscreen = onOpenFullLogs,
-                        )
-                        QuickHudTab.SHORTCUTS -> QuickHudShortcutsPane(
-                            running = running,
-                            connCount = connections.size,
-                            recOn = bgLogRecording,
-                            testing = testingLatency,
-                            accent = accent,
-                            onFlushConns = onCutAllConns,
-                            onSpeedTest = onRunSpeedTest,
-                            onToggleLogRec = onToggleBgLogRec,
-                            onOpenDiagnostics = onOpenDiagnostics,
-                            onOpenDashboard = onOpenDashboard,
-                        )
-                    }
-                }
             }
         }
+
+        // 1. Top Cockpit Header (also draggable in overlay mode)
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .then(
+                    if (isFloatingOverlay) {
+                        Modifier.pointerInput(Unit) {
+                            detectDragGestures(
+                                onDragStart = { onDragStart?.invoke() },
+                                onDrag = { change, _ ->
+                                    change.consume()
+                                    onDragMove?.invoke()
+                                }
+                            )
+                        }
+                    } else Modifier
+                )
+        ) {
+            LivePulseDot(
+                color = if (controller.isRunning) ext.success else MaterialTheme.colorScheme.outline,
+                dotSize = 6.5.dp
+            )
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = stringResource(DesignR.string.opt_qhud_title),
+                    style = MaterialTheme.typography.titleSmall.copy(
+                        fontSize = if (isFloatingOverlay) 13.sp else 14.sp
+                    ),
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    text = "↑${controller.upSpeed}  ↓${controller.downSpeed}",
+                    style = HudMonoTextStyle.copy(fontSize = 10.sp, fontWeight = FontWeight.SemiBold),
+                    color = accent,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+
+            // In modal fallback mode, offer 1-tap "Float" pill to grant overlay permission
+            if (!isFloatingOverlay && onRequestFloatingMode != null) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(3.dp),
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(9.dp))
+                        .background(accent.copy(alpha = if (ext.isDark) 0.16f else 0.12f))
+                        .border(0.9.dp, accent.copy(alpha = 0.55f), RoundedCornerShape(9.dp))
+                        .tvFocusHighlight(9)
+                        .bouncyClickable(pressedScale = 0.94f, onClick = onRequestFloatingMode)
+                        .padding(horizontal = 8.dp, vertical = 5.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.PictureInPictureAlt,
+                        contentDescription = null,
+                        tint = accent,
+                        modifier = Modifier.size(13.dp)
+                    )
+                    Text(
+                        text = stringResource(DesignR.string.opt_qhud_float_enable),
+                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp),
+                        fontWeight = FontWeight.Bold,
+                        color = accent,
+                        maxLines = 1,
+                    )
+                }
+            }
+
+            // Power Toggle Capsule
+            val powerColor = if (controller.isRunning) ext.danger else accent
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(3.dp),
+                modifier = Modifier
+                    .clip(RoundedCornerShape(9.dp))
+                    .background(powerColor.copy(alpha = if (ext.isDark) 0.16f else 0.12f))
+                    .border(0.9.dp, powerColor.copy(alpha = 0.45f), RoundedCornerShape(9.dp))
+                    .tvFocusHighlight(9)
+                    .bouncyClickable(pressedScale = 0.94f, onClick = controller::toggleCore)
+                    .padding(horizontal = if (isFloatingOverlay) 7.dp else 9.dp, vertical = 5.dp)
+            ) {
+                Icon(
+                    imageVector = if (controller.isRunning) Icons.Rounded.Stop else Icons.Rounded.PlayArrow,
+                    contentDescription = null,
+                    tint = powerColor,
+                    modifier = Modifier.size(13.dp)
+                )
+                Text(
+                    text = stringResource(
+                        if (controller.isRunning) DesignR.string.opt_btn_stop else DesignR.string.opt_btn_start
+                    ),
+                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp),
+                    fontWeight = FontWeight.Bold,
+                    color = powerColor,
+                )
+            }
+
+            // Floating overlay controls: Opacity cycle + Minimize to floating pill
+            if (isFloatingOverlay) {
+                if (onCycleOpacity != null) {
+                    val translucent = overlayAlpha < 0.88f
+                    QuickHudHeaderIconButton(
+                        icon = Icons.Rounded.Opacity,
+                        tint = if (translucent) accent else MaterialTheme.colorScheme.onSurfaceVariant,
+                        highlighted = translucent,
+                        accent = accent,
+                        onClick = onCycleOpacity
+                    )
+                }
+                if (onMinimize != null) {
+                    QuickHudHeaderIconButton(
+                        icon = Icons.Rounded.Remove,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        highlighted = false,
+                        accent = accent,
+                        onClick = onMinimize
+                    )
+                }
+            } else {
+                QuickHudHeaderIconButton(
+                    icon = Icons.AutoMirrored.Rounded.OpenInNew,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    highlighted = false,
+                    accent = accent,
+                    onClick = controller::openDashboard
+                )
+            }
+
+            // Dismiss Close
+            QuickHudHeaderIconButton(
+                icon = Icons.Rounded.Close,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                highlighted = false,
+                accent = accent,
+                onClick = onDismiss
+            )
+        }
+
+        Spacer(Modifier.height(if (isFloatingOverlay) 7.dp else 10.dp))
+
+        // 2. Pinned iOS Segmented Mode Switcher (Rule / Global / Direct)
+        QuickHudModeBar(
+            mode = controller.currentMode,
+            enabled = controller.isRunning,
+            compact = isFloatingOverlay,
+            accent = accent,
+            onSelectMode = controller::switchTunnelMode,
+        )
+
+        Spacer(Modifier.height(if (isFloatingOverlay) 7.dp else 10.dp))
+
+        // 3. 4-Tab Pill Bar (Nodes | Conns | Logs | Shortcuts)
+        QuickHudTabBar(
+            activeTab = controller.activeTab,
+            connCount = controller.connections.size,
+            recOn = controller.bgLogRecording,
+            compact = isFloatingOverlay,
+            accent = accent,
+            onSelectTab = controller::selectTab,
+        )
+
+        Spacer(Modifier.height(if (isFloatingOverlay) 7.dp else 10.dp))
+
+        // 4. Tab Content Area
+        if (!controller.isRunning && controller.activeTab != QuickHudTab.SHORTCUTS) {
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(if (isFloatingOverlay) 120.dp else 180.dp)
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(ext.recessedSurface.copy(alpha = 0.7f))
+                    .border(0.8.dp, ext.cardBorder, RoundedCornerShape(14.dp))
+                    .padding(16.dp)
+            ) {
+                Text(
+                    text = stringResource(DesignR.string.opt_qhud_core_stopped_hint),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        } else {
+            when (controller.activeTab) {
+                QuickHudTab.PROXIES -> {
+                    val inspectTarget = controller.inspectingProxy
+                    if (inspectTarget != null) {
+                        val selectable = controller.activeGroup?.type == "Selector"
+                        NodeInspectorInlinePane(
+                            proxy = inspectTarget,
+                            contentHeightDp = contentHeightDp,
+                            canSelect = selectable,
+                            isAlreadySelected = controller.activeGroup?.now == inspectTarget.name,
+                            onSelectNode = { controller.selectNode(inspectTarget.name) },
+                            onBack = { controller.inspectingProxy = null },
+                        )
+                    } else {
+                        QuickHudProxiesPane(
+                            groupNames = controller.groupNames,
+                            selectedGroupIndex = controller.selectedGroupIndex,
+                            activeGroup = controller.activeGroup,
+                            testing = controller.testingLatency,
+                            contentHeightDp = contentHeightDp,
+                            accent = accent,
+                            onSelectGroup = controller::selectGroup,
+                            onSelectNode = controller::selectNode,
+                            onInspectNode = { controller.inspectingProxy = it },
+                            onRunSpeedTest = controller::runGroupSpeedTest,
+                        )
+                    }
+                }
+                QuickHudTab.CONNECTIONS -> QuickHudConnectionsPane(
+                    connections = controller.connections,
+                    connRates = controller.connRates,
+                    filter = controller.connFilter,
+                    contentHeightDp = contentHeightDp,
+                    accent = accent,
+                    onChangeFilter = { controller.connFilter = it },
+                    onCutSingle = controller::cutSingleConnection,
+                    onCutAll = controller::cutAllConnections,
+                )
+                QuickHudTab.LOGS -> QuickHudLogsPane(
+                    messages = controller.logMessages,
+                    paused = controller.logPaused,
+                    recOn = controller.bgLogRecording,
+                    contentHeightDp = contentHeightDp,
+                    accent = accent,
+                    onToggleRec = controller::toggleBackgroundLogRecording,
+                    onTogglePause = { controller.logPaused = !controller.logPaused },
+                    onCopy = controller::copyRecentLogs,
+                    onClear = controller::clearLogsBuffer,
+                    onFullscreen = controller::openFullLogs,
+                )
+                QuickHudTab.SHORTCUTS -> QuickHudShortcutsPane(
+                    running = controller.isRunning,
+                    connCount = controller.connections.size,
+                    recOn = controller.bgLogRecording,
+                    testing = controller.testingLatency,
+                    accent = accent,
+                    onFlushConns = controller::cutAllConnections,
+                    onSpeedTest = controller::runGroupSpeedTest,
+                    onToggleLogRec = controller::toggleBackgroundLogRecording,
+                    onOpenDiagnostics = controller::openDiagnostics,
+                    onOpenDashboard = controller::openDashboard,
+                )
+            }
+        }
+
+        // Bottom vertical resize handle in Floating Overlay mode (adjust height without blocking apps)
+        if (isFloatingOverlay && controller.activeTab != QuickHudTab.SHORTCUTS) {
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .pointerInput(Unit) {
+                        detectDragGestures(
+                            onDragStart = { onResizeStart?.invoke() },
+                            onDrag = { change, _ ->
+                                change.consume()
+                                onResizeMove?.invoke()
+                            }
+                        )
+                    }
+                    .padding(top = 7.dp, bottom = 1.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .width(46.dp)
+                        .height(3.5.dp)
+                        .clip(CircleShape)
+                        .background(accent.copy(alpha = 0.42f))
+                )
+            }
+        }
+    }
+}
+
+/**
+ * Ultra-compact draggable floating telemetry capsule when the overlay HUD is minimized.
+ * Tap to expand right back into live logs/connections/nodes without leaving the foreground app.
+ */
+@Composable
+internal fun QuickHudMiniCapsule(
+    controller: QuickHudController,
+    overlayAlpha: Float,
+    onExpand: () -> Unit,
+    onDragStart: () -> Unit,
+    onDragMove: () -> Unit,
+) {
+    val ext = LocalCmfaColors.current
+    val accent = if (ext.isDark) ext.accentCyan else ext.techAccent
+    val bg = if (ext.isDark) Color(0xFF0E1525) else Color(0xFFF3F6FB)
+    val shape = RoundedCornerShape(999.dp)
+
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        modifier = Modifier
+            .graphicsLayer { alpha = overlayAlpha.coerceAtLeast(0.60f) }
+            .clip(shape)
+            .background(bg)
+            .border(1.1.dp, accent.copy(alpha = 0.65f), shape)
+            .pointerInput(Unit) {
+                detectTapGestures(onTap = { onExpand() })
+            }
+            .pointerInput(Unit) {
+                detectDragGestures(
+                    onDragStart = { onDragStart() },
+                    onDrag = { change, _ ->
+                        change.consume()
+                        onDragMove()
+                    }
+                )
+            }
+            .padding(horizontal = 10.dp, vertical = 7.dp)
+    ) {
+        LivePulseDot(
+            color = if (controller.isRunning) ext.success else MaterialTheme.colorScheme.outline,
+            dotSize = 6.dp
+        )
+        Text(
+            text = "↑${controller.compactUp} ↓${controller.compactDown}",
+            style = HudMonoTextStyle.copy(fontSize = 10.5.sp, fontWeight = FontWeight.Bold),
+            color = MaterialTheme.colorScheme.onSurface,
+            maxLines = 1,
+        )
+        if (controller.connections.isNotEmpty()) {
+            Text(
+                text = "· ${controller.connections.size}",
+                style = HudMonoTextStyle.copy(fontSize = 10.5.sp, fontWeight = FontWeight.Bold),
+                color = accent,
+                maxLines = 1,
+            )
+        }
+        Icon(
+            imageVector = Icons.Rounded.OpenInFull,
+            contentDescription = null,
+            tint = accent,
+            modifier = Modifier.size(12.dp)
+        )
+    }
+}
+
+@Composable
+private fun QuickHudHeaderIconButton(
+    icon: ImageVector,
+    tint: Color,
+    highlighted: Boolean,
+    accent: Color,
+    onClick: () -> Unit,
+) {
+    val ext = LocalCmfaColors.current
+    val shape = RoundedCornerShape(8.dp)
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = Modifier
+            .size(28.dp)
+            .clip(shape)
+            .background(
+                if (highlighted) accent.copy(alpha = if (ext.isDark) 0.18f else 0.13f)
+                else ext.recessedSurface
+            )
+            .border(
+                0.8.dp,
+                if (highlighted) accent.copy(alpha = 0.6f) else ext.cardBorder,
+                shape
+            )
+            .tvFocusHighlight(8)
+            .bouncyClickable(pressedScale = 0.92f, onClick = onClick)
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = tint,
+            modifier = Modifier.size(15.dp)
+        )
     }
 }
 
@@ -853,6 +1246,7 @@ private fun QuickHudOverlayScreen(
 private fun QuickHudModeBar(
     mode: TunnelState.Mode,
     enabled: Boolean,
+    compact: Boolean,
     accent: Color,
     onSelectMode: (TunnelState.Mode) -> Unit,
 ) {
@@ -867,10 +1261,10 @@ private fun QuickHudModeBar(
         horizontalArrangement = Arrangement.spacedBy(4.dp),
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(12.dp))
+            .clip(RoundedCornerShape(11.dp))
             .background(ext.recessedSurface)
-            .border(0.8.dp, ext.cardBorder, RoundedCornerShape(12.dp))
-            .padding(3.dp)
+            .border(0.8.dp, ext.cardBorder, RoundedCornerShape(11.dp))
+            .padding(2.5.dp)
     ) {
         modes.forEach { (m, label) ->
             val selected = mode == m || (m == TunnelState.Mode.Rule && mode != TunnelState.Mode.Global && mode != TunnelState.Mode.Direct)
@@ -888,17 +1282,19 @@ private fun QuickHudModeBar(
                 contentAlignment = Alignment.Center,
                 modifier = Modifier
                     .weight(1f)
-                    .clip(RoundedCornerShape(9.dp))
+                    .clip(RoundedCornerShape(8.5.dp))
                     .background(bg)
-                    .tvFocusHighlight(9)
+                    .tvFocusHighlight(8)
                     .bouncyClickable(enabled = enabled, pressedScale = 0.95f) {
                         onSelectMode(m)
                     }
-                    .padding(vertical = 7.dp)
+                    .padding(vertical = if (compact) 5.dp else 7.dp)
             ) {
                 Text(
                     text = label,
-                    style = MaterialTheme.typography.labelMedium,
+                    style = MaterialTheme.typography.labelMedium.copy(
+                        fontSize = if (compact) 11.5.sp else 12.sp
+                    ),
                     fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
                     color = fg,
                     maxLines = 1,
@@ -913,6 +1309,7 @@ private fun QuickHudTabBar(
     activeTab: QuickHudTab,
     connCount: Int,
     recOn: Boolean,
+    compact: Boolean,
     accent: Color,
     onSelectTab: (QuickHudTab) -> Unit,
 ) {
@@ -935,15 +1332,15 @@ private fun QuickHudTabBar(
     )
 
     Row(
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        horizontalArrangement = Arrangement.spacedBy(5.dp),
         modifier = Modifier.fillMaxWidth()
     ) {
         items.forEach { (tab, icon, label) ->
             val selected = activeTab == tab
-            val shape = RoundedCornerShape(10.dp)
+            val shape = RoundedCornerShape(9.dp)
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterHorizontally),
+                horizontalArrangement = Arrangement.spacedBy(3.dp, Alignment.CenterHorizontally),
                 modifier = Modifier
                     .weight(1f)
                     .clip(shape)
@@ -956,19 +1353,19 @@ private fun QuickHudTabBar(
                         if (selected) accent.copy(alpha = 0.65f) else ext.cardBorder,
                         shape
                     )
-                    .tvFocusHighlight(10)
+                    .tvFocusHighlight(9)
                     .bouncyClickable(pressedScale = 0.94f) { onSelectTab(tab) }
-                    .padding(horizontal = 6.dp, vertical = 7.dp)
+                    .padding(horizontal = 4.dp, vertical = if (compact) 5.5.dp else 7.dp)
             ) {
                 Icon(
                     imageVector = icon,
                     contentDescription = null,
                     tint = if (selected) accent else MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.size(14.dp)
+                    modifier = Modifier.size(13.dp)
                 )
                 Text(
                     text = label,
-                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
+                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp),
                     fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
                     color = if (selected) accent else MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
@@ -986,27 +1383,28 @@ private fun QuickHudProxiesPane(
     selectedGroupIndex: Int,
     activeGroup: ProxyGroup?,
     testing: Boolean,
+    contentHeightDp: Dp,
     accent: Color,
     onSelectGroup: (Int) -> Unit,
     onSelectNode: (String) -> Unit,
+    onInspectNode: (Proxy) -> Unit,
     onRunSpeedTest: () -> Unit,
 ) {
     val ext = LocalCmfaColors.current
 
     Column(
-        verticalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(7.dp),
         modifier = Modifier
             .fillMaxWidth()
-            .heightIn(min = 210.dp, max = 330.dp)
+            .height(contentHeightDp)
     ) {
-        // Group selector pills + URL Speedtest button
         Row(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp),
             modifier = Modifier.fillMaxWidth()
         ) {
             Row(
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                horizontalArrangement = Arrangement.spacedBy(5.dp),
                 modifier = Modifier
                     .weight(1f)
                     .horizontalScroll(rememberScrollState())
@@ -1025,18 +1423,18 @@ private fun QuickHudProxiesPane(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(4.dp),
                 modifier = Modifier
-                    .clip(RoundedCornerShape(10.dp))
+                    .clip(RoundedCornerShape(9.dp))
                     .background(accent.copy(alpha = if (ext.isDark) 0.16f else 0.12f))
-                    .border(0.9.dp, accent.copy(alpha = 0.45f), RoundedCornerShape(10.dp))
-                    .tvFocusHighlight(10)
+                    .border(0.9.dp, accent.copy(alpha = 0.45f), RoundedCornerShape(9.dp))
+                    .tvFocusHighlight(9)
                     .bouncyClickable(enabled = !testing, pressedScale = 0.94f, onClick = onRunSpeedTest)
-                    .padding(horizontal = 10.dp, vertical = 7.dp)
+                    .padding(horizontal = 9.dp, vertical = 6.dp)
             ) {
                 Icon(
                     imageVector = Icons.Rounded.Speed,
                     contentDescription = null,
                     tint = accent,
-                    modifier = Modifier.size(14.dp)
+                    modifier = Modifier.size(13.dp)
                 )
                 Text(
                     text = stringResource(
@@ -1056,8 +1454,8 @@ private fun QuickHudProxiesPane(
 
         LazyVerticalGrid(
             columns = GridCells.Fixed(2),
-            horizontalArrangement = Arrangement.spacedBy(7.dp),
-            verticalArrangement = Arrangement.spacedBy(7.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
             modifier = Modifier
                 .fillMaxWidth()
                 .weight(1f)
@@ -1068,7 +1466,8 @@ private fun QuickHudProxiesPane(
                     selected = proxy.name == currentNow,
                     selectable = selectable,
                     accent = accent,
-                    onClick = { if (selectable) onSelectNode(proxy.name) }
+                    onClick = { if (selectable) onSelectNode(proxy.name) },
+                    onLongClick = { onInspectNode(proxy) },
                 )
             }
         }
@@ -1082,9 +1481,10 @@ private fun QuickNodeBentoCard(
     selectable: Boolean,
     accent: Color,
     onClick: () -> Unit,
+    onLongClick: () -> Unit,
 ) {
     val ext = LocalCmfaColors.current
-    val shape = RoundedCornerShape(12.dp)
+    val shape = RoundedCornerShape(11.dp)
     val validDelay = proxy.delay in 1 until 65535
     val (level, delayColor) = when {
         !validDelay -> 0 to MaterialTheme.colorScheme.outline
@@ -1094,7 +1494,7 @@ private fun QuickNodeBentoCard(
     }
 
     Column(
-        verticalArrangement = Arrangement.spacedBy(6.dp),
+        verticalArrangement = Arrangement.spacedBy(5.dp),
         modifier = Modifier
             .fillMaxWidth()
             .clip(shape)
@@ -1109,9 +1509,14 @@ private fun QuickNodeBentoCard(
                 ),
                 shape
             )
-            .tvFocusHighlight(12)
-            .bouncyClickable(enabled = selectable, pressedScale = 0.96f, onClick = onClick)
-            .padding(horizontal = 10.dp, vertical = 8.dp)
+            .tvFocusHighlight(11)
+            .bouncyCombinedClickable(
+                clickEnabled = selectable,
+                pressedScale = 0.96f,
+                onLongClick = onLongClick,
+                onClick = onClick
+            )
+            .padding(horizontal = 9.dp, vertical = 7.dp)
     ) {
         Text(
             text = proxy.title.ifBlank { proxy.name },
@@ -1152,6 +1557,7 @@ private fun QuickHudConnectionsPane(
     connections: List<ConnectionInfo>,
     connRates: Map<String, ConnRate>,
     filter: ConnProtoFilter,
+    contentHeightDp: Dp,
     accent: Color,
     onChangeFilter: (ConnProtoFilter) -> Unit,
     onCutSingle: (String) -> Unit,
@@ -1175,19 +1581,21 @@ private fun QuickHudConnectionsPane(
     }
 
     Column(
-        verticalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(7.dp),
         modifier = Modifier
             .fillMaxWidth()
-            .heightIn(min = 210.dp, max = 330.dp)
+            .height(contentHeightDp)
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            horizontalArrangement = Arrangement.spacedBy(5.dp),
             modifier = Modifier.fillMaxWidth()
         ) {
             Row(
-                horizontalArrangement = Arrangement.spacedBy(5.dp),
-                modifier = Modifier.weight(1f)
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                modifier = Modifier
+                    .weight(1f)
+                    .horizontalScroll(rememberScrollState())
             ) {
                 ConnProtoFilter.values().forEach { pf ->
                     HudFilterPill(
@@ -1202,24 +1610,24 @@ private fun QuickHudConnectionsPane(
             if (connections.isNotEmpty()) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(3.dp),
                     modifier = Modifier
-                        .clip(RoundedCornerShape(10.dp))
+                        .clip(RoundedCornerShape(9.dp))
                         .background(ext.danger.copy(alpha = if (ext.isDark) 0.16f else 0.11f))
-                        .border(0.9.dp, ext.danger.copy(alpha = 0.45f), RoundedCornerShape(10.dp))
-                        .tvFocusHighlight(10)
+                        .border(0.9.dp, ext.danger.copy(alpha = 0.45f), RoundedCornerShape(9.dp))
+                        .tvFocusHighlight(9)
                         .bouncyClickable(pressedScale = 0.94f, onClick = onCutAll)
-                        .padding(horizontal = 9.dp, vertical = 7.dp)
+                        .padding(horizontal = 8.dp, vertical = 6.dp)
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.Close,
                         contentDescription = null,
                         tint = ext.danger,
-                        modifier = Modifier.size(13.dp)
+                        modifier = Modifier.size(12.dp)
                     )
                     Text(
                         text = stringResource(DesignR.string.opt_qhud_cut_all_fmt, connections.size),
-                        style = MaterialTheme.typography.labelSmall,
+                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp),
                         fontWeight = FontWeight.Bold,
                         color = ext.danger,
                         maxLines = 1,
@@ -1246,7 +1654,7 @@ private fun QuickHudConnectionsPane(
             }
         } else {
             LazyColumn(
-                verticalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(5.dp),
                 modifier = Modifier
                     .fillMaxWidth()
                     .weight(1f)
@@ -1273,22 +1681,22 @@ private fun QuickConnRow(
     onCut: () -> Unit,
 ) {
     val ext = LocalCmfaColors.current
-    val shape = RoundedCornerShape(11.dp)
+    val shape = RoundedCornerShape(10.dp)
     val speedText = if (rate != null && rate.totalBytesPerSec > 0L) {
-        "↓${rate.downBytesPerSec.trafficDownload()}/s"
+        "↓${formatCompactHudTraffic(rate.downBytesPerSec.trafficDownload())}/s"
     } else {
-        conn.download.trafficDownload()
+        formatCompactHudTraffic(conn.download.trafficDownload())
     }
 
     Row(
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        horizontalArrangement = Arrangement.spacedBy(7.dp),
         modifier = Modifier
             .fillMaxWidth()
             .clip(shape)
             .background(ext.recessedSurface.copy(alpha = if (ext.isDark) 0.90f else 0.74f))
             .border(0.8.dp, ext.cardBorder, shape)
-            .padding(horizontal = 10.dp, vertical = 7.dp)
+            .padding(horizontal = 9.dp, vertical = 6.dp)
     ) {
         Column(
             verticalArrangement = Arrangement.spacedBy(3.dp),
@@ -1296,14 +1704,14 @@ private fun QuickConnRow(
         ) {
             Text(
                 text = conn.displayTarget,
-                style = HudMonoTextStyle.copy(fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold),
+                style = HudMonoTextStyle.copy(fontSize = 11.sp, fontWeight = FontWeight.SemiBold),
                 color = MaterialTheme.colorScheme.onSurface,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(5.dp)
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
             ) {
                 HudTechBadge(text = conn.network.ifBlank { "TCP" }, accent = accent)
                 HudTechBadge(text = conn.outboundNode.take(12), accent = ext.accentViolet)
@@ -1320,7 +1728,7 @@ private fun QuickConnRow(
 
         Text(
             text = speedText,
-            style = HudMonoTextStyle.copy(fontSize = 10.5.sp, fontWeight = FontWeight.SemiBold),
+            style = HudMonoTextStyle.copy(fontSize = 10.sp, fontWeight = FontWeight.SemiBold),
             color = if (rate != null && rate.totalBytesPerSec > 0L) accent else MaterialTheme.colorScheme.onSurfaceVariant,
             maxLines = 1,
         )
@@ -1328,18 +1736,18 @@ private fun QuickConnRow(
         Box(
             contentAlignment = Alignment.Center,
             modifier = Modifier
-                .size(26.dp)
+                .size(24.dp)
                 .clip(CircleShape)
                 .background(ext.cardSurface)
                 .border(0.8.dp, ext.cardBorder, CircleShape)
-                .tvFocusHighlight(13)
+                .tvFocusHighlight(12)
                 .bouncyClickable(pressedScale = 0.90f, onClick = onCut)
         ) {
             Icon(
                 imageVector = Icons.Rounded.Close,
                 contentDescription = null,
                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.size(14.dp)
+                modifier = Modifier.size(13.dp)
             )
         }
     }
@@ -1350,6 +1758,7 @@ private fun QuickHudLogsPane(
     messages: List<LogMessage>,
     paused: Boolean,
     recOn: Boolean,
+    contentHeightDp: Dp,
     accent: Color,
     onToggleRec: () -> Unit,
     onTogglePause: () -> Unit,
@@ -1368,15 +1777,14 @@ private fun QuickHudLogsPane(
     }
 
     Column(
-        verticalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(7.dp),
         modifier = Modifier
             .fillMaxWidth()
-            .heightIn(min = 210.dp, max = 330.dp)
+            .height(contentHeightDp)
     ) {
-        // Log operations action bar
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            horizontalArrangement = Arrangement.spacedBy(5.dp),
             modifier = Modifier
                 .fillMaxWidth()
                 .horizontalScroll(rememberScrollState())
@@ -1384,18 +1792,18 @@ private fun QuickHudLogsPane(
             val recColor = if (recOn) ext.success else accent
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                horizontalArrangement = Arrangement.spacedBy(3.dp),
                 modifier = Modifier
-                    .clip(RoundedCornerShape(9.dp))
+                    .clip(RoundedCornerShape(8.dp))
                     .background(recColor.copy(alpha = if (ext.isDark) 0.16f else 0.12f))
-                    .border(0.9.dp, recColor.copy(alpha = 0.45f), RoundedCornerShape(9.dp))
-                    .tvFocusHighlight(9)
+                    .border(0.9.dp, recColor.copy(alpha = 0.45f), RoundedCornerShape(8.dp))
+                    .tvFocusHighlight(8)
                     .bouncyClickable(pressedScale = 0.94f, onClick = onToggleRec)
-                    .padding(horizontal = 9.dp, vertical = 6.dp)
+                    .padding(horizontal = 8.dp, vertical = 5.dp)
             ) {
                 Text(
                     text = stringResource(if (recOn) DesignR.string.opt_qhud_rec_on else DesignR.string.opt_qhud_rec_off),
-                    style = HudMonoTextStyle.copy(fontSize = 10.5.sp, fontWeight = FontWeight.Bold),
+                    style = HudMonoTextStyle.copy(fontSize = 10.sp, fontWeight = FontWeight.Bold),
                     color = recColor,
                 )
             }
@@ -1422,15 +1830,14 @@ private fun QuickHudLogsPane(
             )
         }
 
-        // Embedded dark syntax-highlighted mini terminal
         Box(
             modifier = Modifier
                 .fillMaxWidth()
                 .weight(1f)
-                .clip(RoundedCornerShape(13.dp))
+                .clip(RoundedCornerShape(12.dp))
                 .background(ext.terminalBg)
-                .border(0.9.dp, Color.White.copy(alpha = 0.10f), RoundedCornerShape(13.dp))
-                .padding(horizontal = 10.dp, vertical = 8.dp)
+                .border(0.9.dp, Color.White.copy(alpha = 0.10f), RoundedCornerShape(12.dp))
+                .padding(horizontal = 9.dp, vertical = 7.dp)
         ) {
             if (messages.isEmpty()) {
                 Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
@@ -1443,7 +1850,7 @@ private fun QuickHudLogsPane(
             } else {
                 LazyColumn(
                     state = listState,
-                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                    verticalArrangement = Arrangement.spacedBy(3.5.dp),
                     modifier = Modifier.fillMaxSize()
                 ) {
                     items(messages) { msg ->
@@ -1466,7 +1873,7 @@ private fun QuickHudLogsPane(
                                 pop()
                                 append(highlightQuickLog(msg.message))
                             },
-                            style = HudMonoTextStyle.copy(fontSize = 10.5.sp, lineHeight = 15.sp),
+                            style = HudMonoTextStyle.copy(fontSize = 10.sp, lineHeight = 14.sp),
                             color = Color(0xFFE2E8F0),
                         )
                     }
@@ -1485,24 +1892,24 @@ private fun SmallLogToolChip(
     val ext = LocalCmfaColors.current
     Row(
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(4.dp),
+        horizontalArrangement = Arrangement.spacedBy(3.dp),
         modifier = Modifier
-            .clip(RoundedCornerShape(9.dp))
+            .clip(RoundedCornerShape(8.dp))
             .background(ext.recessedSurface)
-            .border(0.8.dp, ext.cardBorder, RoundedCornerShape(9.dp))
-            .tvFocusHighlight(9)
+            .border(0.8.dp, ext.cardBorder, RoundedCornerShape(8.dp))
+            .tvFocusHighlight(8)
             .bouncyClickable(pressedScale = 0.94f, onClick = onClick)
-            .padding(horizontal = 8.dp, vertical = 6.dp)
+            .padding(horizontal = 7.dp, vertical = 5.dp)
     ) {
         Icon(
             imageVector = icon,
             contentDescription = null,
             tint = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.size(13.dp)
+            modifier = Modifier.size(12.dp)
         )
         Text(
             text = label,
-            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp),
+            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
             color = MaterialTheme.colorScheme.onSurface,
             maxLines = 1,
         )
@@ -1525,11 +1932,11 @@ private fun QuickHudShortcutsPane(
     val ext = LocalCmfaColors.current
 
     Column(
-        verticalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(7.dp),
         modifier = Modifier.fillMaxWidth()
     ) {
         Row(
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            horizontalArrangement = Arrangement.spacedBy(7.dp),
             modifier = Modifier.fillMaxWidth()
         ) {
             ShortcutBentoActionTile(
@@ -1555,7 +1962,7 @@ private fun QuickHudShortcutsPane(
         }
 
         Row(
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            horizontalArrangement = Arrangement.spacedBy(7.dp),
             modifier = Modifier.fillMaxWidth()
         ) {
             ShortcutBentoActionTile(
@@ -1581,13 +1988,12 @@ private fun QuickHudShortcutsPane(
             )
         }
 
-        // Bottom Full Dashboard Strip
         Row(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.Center,
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(12.dp))
+                .clip(RoundedCornerShape(11.dp))
                 .background(
                     Brush.horizontalGradient(
                         listOf(
@@ -1596,16 +2002,16 @@ private fun QuickHudShortcutsPane(
                         )
                     )
                 )
-                .border(0.9.dp, accent.copy(alpha = 0.38f), RoundedCornerShape(12.dp))
-                .tvFocusHighlight(12)
+                .border(0.9.dp, accent.copy(alpha = 0.38f), RoundedCornerShape(11.dp))
+                .tvFocusHighlight(11)
                 .bouncyClickable(pressedScale = 0.97f, onClick = onOpenDashboard)
-                .padding(vertical = 10.dp)
+                .padding(vertical = 9.dp)
         ) {
             Icon(
                 imageVector = Icons.Rounded.SpaceDashboard,
                 contentDescription = null,
                 tint = accent,
-                modifier = Modifier.size(16.dp)
+                modifier = Modifier.size(15.dp)
             )
             Spacer(Modifier.width(6.dp))
             Text(
@@ -1630,9 +2036,9 @@ private fun ShortcutBentoActionTile(
     activeHighlight: Boolean = false,
 ) {
     val ext = LocalCmfaColors.current
-    val shape = RoundedCornerShape(14.dp)
+    val shape = RoundedCornerShape(13.dp)
     Column(
-        verticalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(7.dp),
         modifier = modifier
             .clip(shape)
             .background(
@@ -1644,9 +2050,9 @@ private fun ShortcutBentoActionTile(
                 if (activeHighlight) tint.copy(alpha = 0.55f) else ext.cardBorder,
                 shape
             )
-            .tvFocusHighlight(14)
+            .tvFocusHighlight(13)
             .bouncyClickable(enabled = enabled, pressedScale = 0.96f, onClick = onClick)
-            .padding(12.dp)
+            .padding(10.dp)
     ) {
         HudIconBadge(icon = icon, tint = tint)
         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -1661,7 +2067,7 @@ private fun ShortcutBentoActionTile(
             )
             Text(
                 text = subtitle,
-                style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.sp),
+                style = MaterialTheme.typography.bodySmall.copy(fontSize = 10.5.sp),
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,

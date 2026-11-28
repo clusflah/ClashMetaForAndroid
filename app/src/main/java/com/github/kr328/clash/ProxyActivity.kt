@@ -59,6 +59,7 @@ class ProxyActivity : BaseComposeActivity() {
     private var hideTimeout by mutableStateOf(false)
     private var favorites by mutableStateOf<Set<String>>(emptySet())
     private var testingGroup by mutableStateOf<String?>(null)
+    private var inspectingNode by mutableStateOf<Pair<String, Proxy>?>(null)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -104,6 +105,9 @@ class ProxyActivity : BaseComposeActivity() {
                     onSelectProxy = { groupName, proxyName ->
                         selectProxy(groupName, proxyName)
                     },
+                    onInspectProxy = { groupName, proxy ->
+                        inspectingNode = groupName to proxy
+                    },
                     onClearFixedPin = { groupName ->
                         selectProxy(groupName, "")
                     },
@@ -120,6 +124,18 @@ class ProxyActivity : BaseComposeActivity() {
                         }
                     }
                 )
+
+                inspectingNode?.let { (gName, node) ->
+                    val grp = groupsData[gName]
+                    val canSel = grp?.type in listOf("Selector", "URLTest", "Fallback")
+                    NodeInspectorDialog(
+                        proxy = node,
+                        canSelect = canSel,
+                        isAlreadySelected = grp?.now == node.name,
+                        onSelectNode = { selectProxy(gName, node.name) },
+                        onDismiss = { inspectingNode = null },
+                    )
+                }
             }
         }
 
@@ -208,6 +224,7 @@ private fun ProxyManagerScreen(
     onToggleHideTimeout: () -> Unit,
     onToggleFavorite: (String) -> Unit,
     onSelectProxy: (String, String) -> Unit,
+    onInspectProxy: (String, Proxy) -> Unit,
     onClearFixedPin: (String) -> Unit,
     onRunUrlTest: (String) -> Unit,
     onOpenRemote: () -> Unit,
@@ -476,6 +493,11 @@ private fun ProxyManagerScreen(
                                     onSelectProxy(activeGroupName, proxy.name)
                                 }
                             },
+                            onInspect = {
+                                if (activeGroupName != null) {
+                                    onInspectProxy(activeGroupName, proxy)
+                                }
+                            },
                             onToggleFavorite = { onToggleFavorite(proxy.name) }
                         )
                     }
@@ -493,6 +515,7 @@ private fun ProxyNodeHudCard(
     isFavorite: Boolean,
     selectable: Boolean,
     onSelect: () -> Unit,
+    onInspect: () -> Unit,
     onToggleFavorite: () -> Unit,
 ) {
     val ext = LocalCmfaColors.current
@@ -546,7 +569,12 @@ private fun ProxyNodeHudCard(
                     strokeWidth = 1.2.dp
                 ) else Modifier
             )
-            .bouncyClickable(enabled = selectable, pressedScale = 0.96f, onClick = onSelect)
+            .bouncyCombinedClickable(
+                clickEnabled = selectable,
+                pressedScale = 0.96f,
+                onLongClick = onInspect,
+                onClick = onSelect
+            )
     ) {
         // Top glowing link-locked light bar when selected
         if (isSelected) {

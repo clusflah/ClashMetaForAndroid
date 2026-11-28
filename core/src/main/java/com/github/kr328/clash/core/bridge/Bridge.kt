@@ -21,6 +21,14 @@ object Bridge {
     external fun nativeQueryConnections(): String
     external fun nativeCloseConnection(id: String): Boolean
     external fun nativeCloseAllConnections()
+    external fun nativeQueryProxyDetail(name: String): String
+    external fun nativeProbeProxyHttp(
+        proxyName: String,
+        rawUrl: String,
+        userAgent: String,
+        timeoutMs: Int,
+        followRedirects: Boolean,
+    ): String
     external fun nativeNotifyDnsChanged(dnsList: String)
     external fun nativeNotifyTimeZoneChanged(name: String, offset: Int)
     external fun nativeNotifyInstalledAppChanged(uidList: String)

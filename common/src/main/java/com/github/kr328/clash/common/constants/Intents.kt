@@ -32,11 +32,14 @@ object Intents {
     val ACTION_HUD_STOP_LOGCAT = "$packageName.intent.action.HUD_STOP_LOGCAT"
     val ACTION_HUD_REFRESH = "$packageName.intent.action.HUD_REFRESH"
     val ACTION_LOGCAT_STATE_CHANGED = "$packageName.intent.action.LOGCAT_STATE_CHANGED"
+    val ACTION_QUICK_HUD_OVERLAY_CLOSE = "$packageName.intent.action.QUICK_HUD_OVERLAY_CLOSE"
+    val ACTION_QUICK_HUD_OVERLAY_TOGGLE_MINI = "$packageName.intent.action.QUICK_HUD_OVERLAY_TOGGLE_MINI"
 
     const val EXTRA_STOP_REASON = "stop_reason"
     const val EXTRA_UUID = "uuid"
     const val EXTRA_FAIL_REASON = "fail_reason"
     const val EXTRA_HUD_MODE = "hud_mode"
     const val EXTRA_QUICK_HUD_TAB = "quick_hud_tab"
+    const val EXTRA_QUICK_HUD_FORCE_DIALOG = "quick_hud_force_dialog"
     const val EXTRA_LOGCAT_RUNNING = "logcat_running"
 }

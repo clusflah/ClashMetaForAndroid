@@ -80,6 +80,20 @@ object Clash {
         Bridge.nativeCloseAllConnections()
     }
 
+    fun queryProxyDetailJson(name: String): String {
+        return Bridge.nativeQueryProxyDetail(name)
+    }
+
+    fun probeProxyHttpJson(
+        proxyName: String,
+        rawUrl: String,
+        userAgent: String = "",
+        timeoutMs: Int = 7000,
+        followRedirects: Boolean = true,
+    ): String {
+        return Bridge.nativeProbeProxyHttp(proxyName, rawUrl, userAgent, timeoutMs, followRedirects)
+    }
+
     fun notifyDnsChanged(dns: List<String>) {
         Bridge.nativeNotifyDnsChanged(dns.toSet().joinToString(separator = ","))
     }

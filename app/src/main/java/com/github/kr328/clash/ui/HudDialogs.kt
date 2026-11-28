@@ -80,6 +80,7 @@ fun HudDialogCard(
     modifier: Modifier = Modifier,
     cornerRadius: Dp = 22.dp,
     accentColor: Color? = null,
+    contentPadding: PaddingValues = PaddingValues(horizontal = 20.dp, vertical = 18.dp),
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val ext = LocalCmfaColors.current
@@ -156,7 +157,7 @@ fun HudDialogCard(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 20.dp, vertical = 18.dp),
+                .padding(contentPadding),
             content = content
         )
     }

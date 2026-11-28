@@ -23,9 +23,11 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.LocalIndication
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.InteractionSource
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
@@ -1113,6 +1115,45 @@ fun Modifier.bouncyClickable(
                     view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
                 }
                 onClick()
+            }
+        )
+}
+
+/**
+ * Combines spring press-down animation, ripple, tap haptic, and long-press haptic feedback.
+ * Notice: [onLongClick] works even when [clickEnabled] is false so read-only nodes can still be inspected.
+ */
+@OptIn(ExperimentalFoundationApi::class)
+fun Modifier.bouncyCombinedClickable(
+    clickEnabled: Boolean = true,
+    pressedScale: Float = 0.965f,
+    haptic: Boolean = true,
+    onLongClick: () -> Unit,
+    onClick: () -> Unit,
+): Modifier = composed {
+    val interactionSource = remember { MutableInteractionSource() }
+    val view = LocalView.current
+    val indication = LocalIndication.current
+
+    this
+        .pressScale(interactionSource = interactionSource, pressedScale = pressedScale)
+        .combinedClickable(
+            interactionSource = interactionSource,
+            indication = indication,
+            enabled = true,
+            onClick = {
+                if (clickEnabled) {
+                    if (haptic) {
+                        view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                    }
+                    onClick()
+                }
+            },
+            onLongClick = {
+                if (haptic) {
+                    view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+                }
+                onLongClick()
             }
         )
 }

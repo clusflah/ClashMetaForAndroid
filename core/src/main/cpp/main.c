@@ -446,6 +446,40 @@ Java_com_github_kr328_clash_core_bridge_Bridge_nativeCloseAllConnections(JNIEnv 
 }
 
 JNIEXPORT jstring JNICALL
+Java_com_github_kr328_clash_core_bridge_Bridge_nativeQueryProxyDetail(JNIEnv *env, jobject thiz,
+                                                                      jstring name) {
+    TRACE_METHOD();
+
+    scoped_string _name = get_string(name);
+    scoped_string response = queryProxyDetail(_name);
+
+    return new_string(response);
+}
+
+JNIEXPORT jstring JNICALL
+Java_com_github_kr328_clash_core_bridge_Bridge_nativeProbeProxyHttp(JNIEnv *env, jobject thiz,
+                                                                    jstring proxy_name,
+                                                                    jstring raw_url,
+                                                                    jstring user_agent,
+                                                                    jint timeout_ms,
+                                                                    jboolean follow_redirects) {
+    TRACE_METHOD();
+
+    scoped_string _proxy_name = get_string(proxy_name);
+    scoped_string _raw_url = get_string(raw_url);
+    scoped_string _user_agent = get_string(user_agent);
+    scoped_string response = probeProxyHttp(
+            _proxy_name,
+            _raw_url,
+            _user_agent,
+            (int) timeout_ms,
+            (int) follow_redirects
+    );
+
+    return new_string(response);
+}
+
+JNIEXPORT jstring JNICALL
 Java_com_github_kr328_clash_core_bridge_Bridge_nativeQueryConfiguration(JNIEnv *env, jobject thiz) {
     TRACE_METHOD();
 

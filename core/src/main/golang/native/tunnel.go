@@ -127,3 +127,27 @@ func closeConnection(id C.c_string) C.int {
 func closeAllConnections() {
 	tunnel.CloseAllConnections()
 }
+
+//export queryProxyDetail
+func queryProxyDetail(name C.c_string) *C.char {
+	return marshalJson(tunnel.QueryProxyDetail(C.GoString(name)))
+}
+
+//export probeProxyHttp
+func probeProxyHttp(
+	proxyName C.c_string,
+	rawUrl C.c_string,
+	userAgent C.c_string,
+	timeoutMs C.int,
+	followRedirects C.int,
+) *C.char {
+	return marshalJson(
+		tunnel.ProbeProxyHttp(
+			C.GoString(proxyName),
+			C.GoString(rawUrl),
+			C.GoString(userAgent),
+			int(timeoutMs),
+			followRedirects != 0,
+		),
+	)
+}

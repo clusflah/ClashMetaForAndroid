@@ -12,6 +12,14 @@ interface IClashManager {
     fun queryConnectionsJson(): String
     fun closeConnection(id: String): Boolean
     fun closeAllConnections()
+    fun queryProxyDetailJson(name: String): String
+    suspend fun probeProxyHttpJson(
+        proxyName: String,
+        rawUrl: String,
+        userAgent: String,
+        timeoutMs: Int,
+        followRedirects: Boolean,
+    ): String
     fun queryProxyGroupNames(excludeNotSelectable: Boolean): List<String>
     fun queryProxyGroup(name: String, proxySort: ProxySort): ProxyGroup
     fun queryConfiguration(): UiConfiguration
