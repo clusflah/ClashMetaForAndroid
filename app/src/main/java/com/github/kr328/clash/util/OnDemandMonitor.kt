@@ -1,6 +1,7 @@
 package com.github.kr328.clash.util
 
 import android.content.Context
+import android.content.Intent
 import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
@@ -11,30 +12,57 @@ import android.os.Build
 import androidx.core.content.getSystemService
 import com.github.kr328.clash.ClashAppWidgetProvider
 import com.github.kr328.clash.common.Global
+import com.github.kr328.clash.common.constants.Intents
 import com.github.kr328.clash.common.log.Log
 import com.github.kr328.clash.core.Clash
 import com.github.kr328.clash.core.model.TunnelState
+import com.github.kr328.clash.remote.Remote
 import com.github.kr328.clash.remote.StatusClient
+import com.github.kr328.clash.service.remote.IClashManager
 import com.github.kr328.clash.service.store.ServiceStore
+import com.github.kr328.clash.service.util.sendBroadcastSelf
+import com.github.kr328.clash.service.util.sendOverrideChanged
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 
 /**
- * Monitors Wi-Fi / Cellular network changes for On-Demand automation:
- * - Entering a trusted Wi-Fi SSID pauses Clash or switches to Direct mode.
- * - Leaving trusted Wi-Fi (or moving to Cellular) automatically restores previous state.
+ * Unified Smart Scene Automation engine coordinating:
+ * 1. Trusted Wi-Fi / Cellular network automation
+ * 2. Per-App Auto Start / Stop (whitelist with grace stop, wake-only, blacklist pause/resume)
+ * 3. Per-App Tunnel Mode Switching (Rule / Global / Direct with automatic baseline restore)
  */
 object OnDemandMonitor {
     @Volatile
     private var registered = false
 
     @Volatile
-    private var pausedByOnDemand = false
+    private var pausedByOnDemandWifi = false
 
     @Volatile
-    private var previousModeBeforeDirect: TunnelState.Mode? = null
+    private var previousModeBeforeWifiDirect: TunnelState.Mode? = null
 
     @Volatile
-    private var lastAppliedTrustedState: Boolean? = null
+    private var lastAppliedTrustedWifiState: Boolean? = null
+
+    // Per-App Start/Stop state
+    @Volatile
+    private var pausedByAppBlacklist = false
+
+    @Volatile
+    private var appStopOrResumeJob: Job? = null
+
+    // Per-App Mode Switching state
+    @Volatile
+    private var activeAppModePackage: String? = null
+
+    @Volatile
+    private var baselineModeBeforeAppRule: TunnelState.Mode? = null
+
+    @Volatile
+    private var appSceneEvalJob: Job? = null
 
     fun start(context: Context) {
         if (registered) return
@@ -49,7 +77,7 @@ object OnDemandMonitor {
         val callback = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             object : ConnectivityManager.NetworkCallback(FLAG_INCLUDE_LOCATION_INFO) {
                 override fun onCapabilitiesChanged(network: Network, caps: NetworkCapabilities) {
-                    runCatching { evaluate(appCtx, caps) }
+                    runCatching { evaluateWifi(appCtx, caps) }
                         .onFailure { Log.w("OnDemand evaluate failed: ${it.message}") }
                 }
 
@@ -61,7 +89,7 @@ object OnDemandMonitor {
         } else {
             object : ConnectivityManager.NetworkCallback() {
                 override fun onCapabilitiesChanged(network: Network, caps: NetworkCapabilities) {
-                    runCatching { evaluate(appCtx, caps) }
+                    runCatching { evaluateWifi(appCtx, caps) }
                         .onFailure { Log.w("OnDemand evaluate failed: ${it.message}") }
                 }
 
@@ -102,20 +130,197 @@ object OnDemandMonitor {
     }
 
     fun evaluateCurrent(context: Context) {
-        val cm = context.getSystemService<ConnectivityManager>() ?: return
-        val activeCaps = cm.allNetworks
-            .mapNotNull { cm.getNetworkCapabilities(it) }
-            .firstOrNull {
-                !it.hasTransport(NetworkCapabilities.TRANSPORT_VPN) &&
-                    it.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
-            }
-        evaluate(context, activeCaps)
+        val appCtx = context.applicationContext
+        val cm = appCtx.getSystemService<ConnectivityManager>()
+        if (cm != null) {
+            val activeCaps = cm.allNetworks
+                .mapNotNull { cm.getNetworkCapabilities(it) }
+                .firstOrNull {
+                    !it.hasTransport(NetworkCapabilities.TRANSPORT_VPN) &&
+                        it.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+                }
+            evaluateWifi(appCtx, activeCaps)
+        }
+        val currentPkg = ForegroundAppTracker.activeWindowPackage
+        if (currentPkg.isNotBlank()) {
+            onForegroundAppChanged(appCtx, currentPkg)
+        }
     }
 
-    private fun evaluate(context: Context, caps: NetworkCapabilities?) {
+    /**
+     * Triggered by [ForegroundAppTracker] whenever the active foreground window package changes,
+     * or when the user updates Per-App scene rules in settings / Quick HUD.
+     */
+    fun onForegroundAppChanged(context: Context, foregroundPkg: String) {
+        val appCtx = context.applicationContext
+        val store = ServiceStore(appCtx)
+
+        if (!store.appAutoStartEnabled && !store.appModeSwitchEnabled) {
+            appStopOrResumeJob?.cancel()
+            appStopOrResumeJob = null
+            activeAppModePackage = null
+            baselineModeBeforeAppRule = null
+            return
+        }
+
+        // Ignore entering our own app so opening CMFA / QuickHudActivity never stops Clash or resets scenes
+        if (foregroundPkg == appCtx.packageName) {
+            appStopOrResumeJob?.cancel()
+            appStopOrResumeJob = null
+            return
+        }
+
+        appSceneEvalJob?.cancel()
+        appSceneEvalJob = Global.launch(Dispatchers.IO) {
+            var startedJustNow = false
+
+            // --- 1. Per-App Auto Start / Stop ---
+            if (store.appAutoStartEnabled && store.appAutoStartPackages.isNotEmpty()) {
+                val targets = store.appAutoStartPackages
+                val inTarget = foregroundPkg in targets
+                val running = isClashRunning(appCtx)
+                val graceMs = (store.appAutoStopDelaySec.coerceIn(3, 120) * 1000L)
+
+                when (store.appAutoStartStrategy) {
+                    "whitelist" -> {
+                        if (inTarget) {
+                            appStopOrResumeJob?.cancel()
+                            appStopOrResumeJob = null
+                            if (!running && store.activeProfile != null) {
+                                Log.i("AppScene[whitelist]: launching Clash for $foregroundPkg")
+                                if (appCtx.startClashServiceChecked() == StartClashResult.Started) {
+                                    startedJustNow = true
+                                }
+                            }
+                        } else {
+                            // Debounced stop so brief Home/notification/app-switch transitions don't tear down TUN
+                            if (running && appStopOrResumeJob?.isActive != true) {
+                                appStopOrResumeJob = Global.launch(Dispatchers.IO) {
+                                    delay(graceMs)
+                                    val latestStore = ServiceStore(appCtx)
+                                    val latestPkg = ForegroundAppTracker.activeWindowPackage
+                                    if (latestStore.appAutoStartEnabled &&
+                                        latestStore.appAutoStartStrategy == "whitelist" &&
+                                        latestPkg != appCtx.packageName &&
+                                        latestPkg !in latestStore.appAutoStartPackages &&
+                                        isClashRunning(appCtx)
+                                    ) {
+                                        Log.i("AppScene[whitelist]: grace expired on $latestPkg, stopping Clash")
+                                        appCtx.stopClashService()
+                                        notifyUiChanged(appCtx)
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    "start_only" -> {
+                        appStopOrResumeJob?.cancel()
+                        appStopOrResumeJob = null
+                        if (inTarget && !running && store.activeProfile != null) {
+                            Log.i("AppScene[start_only]: waking Clash for $foregroundPkg")
+                            if (appCtx.startClashServiceChecked() == StartClashResult.Started) {
+                                startedJustNow = true
+                            }
+                        }
+                    }
+
+                    "pause_blacklist" -> {
+                        if (inTarget) {
+                            appStopOrResumeJob?.cancel()
+                            appStopOrResumeJob = null
+                            if (running) {
+                                Log.i("AppScene[pause_blacklist]: pausing Clash for $foregroundPkg")
+                                pausedByAppBlacklist = true
+                                appCtx.stopClashService()
+                                notifyUiChanged(appCtx)
+                            }
+                        } else if (pausedByAppBlacklist) {
+                            appStopOrResumeJob?.cancel()
+                            val resumeDelayMs = graceMs.coerceAtMost(5_000L)
+                            appStopOrResumeJob = Global.launch(Dispatchers.IO) {
+                                delay(resumeDelayMs)
+                                val latestStore = ServiceStore(appCtx)
+                                val latestPkg = ForegroundAppTracker.activeWindowPackage
+                                if (pausedByAppBlacklist &&
+                                    latestPkg !in latestStore.appAutoStartPackages
+                                ) {
+                                    pausedByAppBlacklist = false
+                                    if (!isClashRunning(appCtx) && latestStore.activeProfile != null) {
+                                        Log.i("AppScene[pause_blacklist]: resuming Clash on $latestPkg")
+                                        appCtx.startClashServiceChecked()
+                                        notifyUiChanged(appCtx)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            } else {
+                appStopOrResumeJob?.cancel()
+                appStopOrResumeJob = null
+            }
+
+            // --- 2. Per-App Tunnel Mode Switching ---
+            if (store.appModeSwitchEnabled) {
+                val rules = store.appModeRules
+                val mappedModeStr = rules[foregroundPkg]
+                val mappedMode = parseTunnelMode(mappedModeStr)
+
+                if (startedJustNow) {
+                    // Wait briefly for Clash runtime to finish initializing before patching session mode
+                    repeat(8) {
+                        if (isClashRunning(appCtx)) return@repeat
+                        delay(200L)
+                    }
+                }
+
+                if (isClashRunning(appCtx)) {
+                    if (mappedMode != null) {
+                        withBoundClash {
+                            val curMode = queryTunnelState().mode
+                            if (activeAppModePackage == null && baselineModeBeforeAppRule == null) {
+                                baselineModeBeforeAppRule = curMode
+                            }
+                            activeAppModePackage = foregroundPkg
+                            if (curMode != mappedMode) {
+                                val session = queryOverride(Clash.OverrideSlot.Session)
+                                session.mode = mappedMode
+                                patchOverride(Clash.OverrideSlot.Session, session)
+                                Log.i("AppScene[mode]: $foregroundPkg -> $mappedMode")
+                            }
+                        }
+                        notifyUiChanged(appCtx)
+                    } else if (activeAppModePackage != null) {
+                        // Left a mapped app -> apply fallback or restore baseline mode
+                        val targetFallback = when (store.appModeFallback) {
+                            "Rule" -> TunnelState.Mode.Rule
+                            "Global" -> TunnelState.Mode.Global
+                            "Direct" -> TunnelState.Mode.Direct
+                            else -> baselineModeBeforeAppRule ?: TunnelState.Mode.Rule
+                        }
+                        activeAppModePackage = null
+                        baselineModeBeforeAppRule = null
+                        withBoundClash {
+                            val curMode = queryTunnelState().mode
+                            if (curMode != targetFallback) {
+                                val session = queryOverride(Clash.OverrideSlot.Session)
+                                session.mode = targetFallback
+                                patchOverride(Clash.OverrideSlot.Session, session)
+                                Log.i("AppScene[mode]: left mapped app ($foregroundPkg) -> restored $targetFallback")
+                            }
+                        }
+                        notifyUiChanged(appCtx)
+                    }
+                }
+            }
+        }
+    }
+
+    private fun evaluateWifi(context: Context, caps: NetworkCapabilities?) {
         val store = ServiceStore(context)
         if (!store.onDemandEnabled || store.onDemandTrustedSsids.isEmpty()) {
-            lastAppliedTrustedState = null
+            lastAppliedTrustedWifiState = null
             return
         }
 
@@ -123,52 +328,78 @@ object OnDemandMonitor {
         val ssid = if (isWifi) readCurrentWifiSsid(context, caps) else null
         val onTrustedWifi = ssid != null && store.onDemandTrustedSsids.any { it.equals(ssid, ignoreCase = true) }
 
-        if (lastAppliedTrustedState == onTrustedWifi) return
-        lastAppliedTrustedState = onTrustedWifi
+        if (lastAppliedTrustedWifiState == onTrustedWifi) return
+        lastAppliedTrustedWifiState = onTrustedWifi
 
-        Global.launch {
-            val running = runCatching { StatusClient(context).currentProfile() != null }.getOrDefault(false)
+        Global.launch(Dispatchers.IO) {
+            val running = isClashRunning(context)
             if (onTrustedWifi) {
                 Log.i("OnDemand: entered trusted Wi-Fi '$ssid', action=${store.onDemandAction}")
                 if (store.onDemandAction == "pause") {
                     if (running) {
-                        pausedByOnDemand = true
+                        pausedByOnDemandWifi = true
                         context.stopClashService()
                     }
-                } else {
-                    if (running) {
-                        runCatching {
-                            withClash {
-                                val currentMode = queryTunnelState().mode
-                                if (currentMode != TunnelState.Mode.Direct) {
-                                    previousModeBeforeDirect = currentMode
-                                    val o = queryOverride(Clash.OverrideSlot.Session)
-                                    o.mode = TunnelState.Mode.Direct
-                                    patchOverride(Clash.OverrideSlot.Session, o)
-                                }
-                            }
+                } else if (running) {
+                    withBoundClash {
+                        val currentMode = queryTunnelState().mode
+                        if (currentMode != TunnelState.Mode.Direct) {
+                            previousModeBeforeWifiDirect = currentMode
+                            val o = queryOverride(Clash.OverrideSlot.Session)
+                            o.mode = TunnelState.Mode.Direct
+                            patchOverride(Clash.OverrideSlot.Session, o)
                         }
                     }
                 }
             } else {
                 Log.i("OnDemand: left trusted Wi-Fi (current=${ssid ?: "cellular/other"}), restoring")
-                if (pausedByOnDemand) {
-                    pausedByOnDemand = false
+                if (pausedByOnDemandWifi) {
+                    pausedByOnDemandWifi = false
                     if (!running) {
                         context.startClashServiceChecked()
                     }
-                } else if (previousModeBeforeDirect != null && running) {
-                    val restoreMode = previousModeBeforeDirect ?: TunnelState.Mode.Rule
-                    previousModeBeforeDirect = null
-                    runCatching {
-                        withClash {
-                            val o = queryOverride(Clash.OverrideSlot.Session)
-                            o.mode = restoreMode
-                            patchOverride(Clash.OverrideSlot.Session, o)
-                        }
+                } else if (previousModeBeforeWifiDirect != null && running) {
+                    val restoreMode = previousModeBeforeWifiDirect ?: TunnelState.Mode.Rule
+                    previousModeBeforeWifiDirect = null
+                    withBoundClash {
+                        val o = queryOverride(Clash.OverrideSlot.Session)
+                        o.mode = restoreMode
+                        patchOverride(Clash.OverrideSlot.Session, o)
                     }
                 }
             }
+            notifyUiChanged(context)
+        }
+    }
+
+    private fun isClashRunning(context: Context): Boolean {
+        return runCatching { StatusClient(context).currentProfile() != null }.getOrDefault(false)
+    }
+
+    private fun parseTunnelMode(raw: String?): TunnelState.Mode? {
+        return when (raw?.trim()?.lowercase()) {
+            "rule" -> TunnelState.Mode.Rule
+            "global" -> TunnelState.Mode.Global
+            "direct" -> TunnelState.Mode.Direct
+            else -> null
+        }
+    }
+
+    private suspend fun <T> withBoundClash(block: suspend IClashManager.() -> T): T? {
+        Remote.acquireOverlayBinding()
+        return try {
+            withTimeoutOrNull(3500L) {
+                runCatching { withClash { block() } }.getOrNull()
+            }
+        } finally {
+            Remote.releaseOverlayBinding()
+        }
+    }
+
+    private fun notifyUiChanged(context: Context) {
+        runCatching {
+            context.sendOverrideChanged()
+            context.sendBroadcastSelf(Intent(Intents.ACTION_HUD_REFRESH))
             ClashAppWidgetProvider.requestUpdate(context)
         }
     }

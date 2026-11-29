@@ -4,14 +4,17 @@ import android.content.Context
 import android.content.Intent
 import android.widget.Toast
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
@@ -23,17 +26,22 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.github.kr328.clash.core.model.ConnectionInfo
-import com.github.kr328.clash.core.model.ExtendedOverride
 import com.github.kr328.clash.design.R as DesignR
 import com.github.kr328.clash.ui.HudComposeDialog
 import com.github.kr328.clash.ui.HudModalPrimaryButton
 import com.github.kr328.clash.ui.HudModalSecondaryButton
 import com.github.kr328.clash.ui.theme.*
+import com.github.kr328.clash.util.ForegroundAppTracker
 import com.github.kr328.clash.util.withClash
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.builtins.ListSerializer
+import kotlinx.serialization.json.Json
 import java.util.Locale
 
 private val REGEX_IPV4 = Regex("^\\d{1,3}(\\.\\d{1,3}){3}$")
@@ -42,6 +50,8 @@ private val REGEX_LOG_PROCESS = Regex("\\(([a-zA-Z0-9_.-]+\\.[a-zA-Z0-9_.-]+)\\)
 private val REGEX_LOG_MATCH = Regex("match\\s+([A-Za-z0-9_-]+(?:\\([^)]*\\))?)")
 private val REGEX_LOG_USING = Regex("using\\s+(.+)$")
 private val REGEX_DNS_DOMAIN = Regex("\\[DNS\\][^\\n]*?([a-zA-Z0-9-]+(?:\\.[a-zA-Z0-9-]+)+)", RegexOption.IGNORE_CASE)
+
+private val QUICK_RULE_CONN_JSON = Json { ignoreUnknownKeys = true }
 
 private val SECOND_LEVEL_TLDS = setOf(
     "co.uk", "org.uk", "ac.uk", "gov.uk",
@@ -181,7 +191,7 @@ private fun isIpAddress(raw: String): Boolean {
 
 private fun isIpv6Address(raw: String): Boolean = stripIpBrackets(raw).contains(":")
 
-private fun extractRootDomain(host: String): String {
+internal fun extractRootDomain(host: String): String {
     val clean = host.trim().trim('.').lowercase(Locale.ROOT)
     val parts = clean.split('.').filter { it.isNotBlank() }
     if (parts.size <= 2) return clean
@@ -198,7 +208,7 @@ private fun extractDomainKeyword(host: String): String {
     return root.substringBefore('.').ifBlank { root }
 }
 
-private fun formatDefaultPayload(type: QuickRuleType, seed: QuickRuleSeed): String = when (type) {
+private fun formatDefaultPayload(type: QuickRuleType, seed: QuickRuleSeed, fallbackFgPkg: String = ""): String = when (type) {
     QuickRuleType.DOMAIN_SUFFIX -> if (seed.host.isNotBlank()) extractRootDomain(seed.host) else ""
     QuickRuleType.DOMAIN -> seed.host
     QuickRuleType.DOMAIN_KEYWORD -> if (seed.host.isNotBlank()) extractDomainKeyword(seed.host) else ""
@@ -218,13 +228,13 @@ private fun formatDefaultPayload(type: QuickRuleType, seed: QuickRuleSeed): Stri
             else -> "$ip/128"
         }
     }
-    QuickRuleType.PROCESS_NAME -> seed.process
+    QuickRuleType.PROCESS_NAME -> seed.process.ifBlank { fallbackFgPkg }
 }
 
-private fun defaultRuleTypeForSeed(seed: QuickRuleSeed): QuickRuleType = when {
+private fun defaultRuleTypeForSeed(seed: QuickRuleSeed, fallbackFgPkg: String = ""): QuickRuleType = when {
     seed.host.isNotBlank() -> QuickRuleType.DOMAIN_SUFFIX
     seed.ip.isNotBlank() -> if (isIpv6Address(seed.ip)) QuickRuleType.IP_CIDR6 else QuickRuleType.IP_CIDR
-    seed.process.isNotBlank() -> QuickRuleType.PROCESS_NAME
+    seed.process.isNotBlank() || fallbackFgPkg.isNotBlank() -> QuickRuleType.PROCESS_NAME
     else -> QuickRuleType.DOMAIN_SUFFIX
 }
 
@@ -248,6 +258,37 @@ object QuickRuleStore {
                     add(clean)
                 }
             }
+        }
+    }
+
+    suspend fun queryRecentDomainsForApp(packageName: String, limit: Int = 6): List<String> {
+        val pkg = packageName.trim()
+        if (pkg.isBlank()) return emptyList()
+        return withContext(Dispatchers.IO) {
+            runCatching {
+                val raw = withClash { queryConnectionsJson() }
+                val conns = QUICK_RULE_CONN_JSON.decodeFromString(
+                    ListSerializer(ConnectionInfo.serializer()),
+                    raw
+                )
+                val seen = LinkedHashSet<String>()
+                conns.asSequence()
+                    .filter { c ->
+                        c.packageKey.equals(pkg, ignoreCase = true) ||
+                            c.process.contains(pkg, ignoreCase = true) ||
+                            c.processPath.contains(pkg, ignoreCase = true)
+                    }
+                    .sortedByDescending { it.download + it.upload }
+                    .forEach { c ->
+                        val h = c.host.ifBlank { c.sniffHost }.trim().lowercase(Locale.ROOT)
+                        if (h.isNotBlank() && !isIpAddress(h) && h.contains('.')) {
+                            val root = extractRootDomain(h)
+                            if (root.isNotBlank()) seen.add(root)
+                            if (h != root && seen.size < limit) seen.add(h)
+                        }
+                    }
+                seen.take(limit)
+            }.getOrDefault(emptyList())
         }
     }
 
@@ -282,7 +323,9 @@ object QuickRuleStore {
     }
 
     fun openRulesActivity(context: Context, seed: QuickRuleSeed? = null) {
-        val intent = Intent(context, RulesActivity::class.java)
+        val intent = Intent(context, RulesActivity::class.java).apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
         if (seed != null) {
             intent.putExtra(QuickRuleSeed.EXTRA_OPEN_ADD_RULE, true)
             intent.putExtra(QuickRuleSeed.EXTRA_HOST, seed.host)
@@ -303,10 +346,75 @@ fun QuickRuleAddDialog(
     onDismiss: () -> Unit,
     onRuleAdded: (String) -> Unit = {},
 ) {
+    val ext = LocalCmfaColors.current
+    val accent = if (ext.isDark) ext.accentCyan else ext.techAccent
+
+    HudComposeDialog(onDismissRequest = onDismiss, accentColor = accent) {
+        QuickRuleEditorBody(
+            seed = seed,
+            compact = false,
+            showJumpToRules = showJumpToRules,
+            onCopyRawLog = onCopyRawLog,
+            onDismiss = onDismiss,
+            onRuleAdded = onRuleAdded,
+        )
+    }
+}
+
+/**
+ * Window-token-free inline Quick Rule creator rendered directly inside [QuickHudOverlayService]
+ * floating window and [QuickHudPodCard].
+ */
+@Composable
+fun QuickRuleInlinePane(
+    seed: QuickRuleSeed,
+    contentHeightDp: Dp,
+    onBack: () -> Unit,
+    onOpenInRules: ((QuickRuleSeed) -> Unit)? = null,
+    onRuleAdded: (String) -> Unit = {},
+) {
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(contentHeightDp)
+    ) {
+        QuickRuleEditorBody(
+            seed = seed,
+            compact = true,
+            showJumpToRules = onOpenInRules != null,
+            onCustomJumpToRules = onOpenInRules,
+            onCopyRawLog = null,
+            onDismiss = onBack,
+            onRuleAdded = onRuleAdded,
+        )
+    }
+}
+
+@Composable
+private fun QuickRuleEditorBody(
+    seed: QuickRuleSeed,
+    compact: Boolean,
+    showJumpToRules: Boolean,
+    onCustomJumpToRules: ((QuickRuleSeed) -> Unit)? = null,
+    onCopyRawLog: (() -> Unit)?,
+    onDismiss: () -> Unit,
+    onRuleAdded: (String) -> Unit,
+) {
     val context = LocalContext.current
     val ext = LocalCmfaColors.current
     val accent = if (ext.isDark) ext.accentCyan else ext.techAccent
     val scope = rememberCoroutineScope()
+
+    val detectedFgPkg = ForegroundAppTracker.lastTargetAppPackage
+    val effectiveFgPkg = remember(seed.process, detectedFgPkg) {
+        seed.process.ifBlank { detectedFgPkg }
+    }
+    val fgLabel = remember(effectiveFgPkg) {
+        if (effectiveFgPkg.isNotBlank()) ForegroundAppTracker.resolveAppLabel(context, effectiveFgPkg) else ""
+    }
+    val fgIcon = remember(effectiveFgPkg) {
+        if (effectiveFgPkg.isNotBlank()) ForegroundAppTracker.resolveAppIcon(context, effectiveFgPkg) else null
+    }
 
     val availableTypes = remember(seed) {
         buildList {
@@ -324,22 +432,29 @@ fun QuickRuleAddDialog(
         }
     }
 
-    var selectedType by remember(seed) { mutableStateOf(defaultRuleTypeForSeed(seed)) }
-    var payload by remember(seed) { mutableStateOf(formatDefaultPayload(selectedType, seed)) }
+    var selectedType by remember(seed, effectiveFgPkg) {
+        mutableStateOf(defaultRuleTypeForSeed(seed, effectiveFgPkg))
+    }
+    var payload by remember(seed, effectiveFgPkg) {
+        mutableStateOf(formatDefaultPayload(selectedType, seed, effectiveFgPkg))
+    }
     var noResolve by remember(seed) { mutableStateOf(true) }
     var targets by remember { mutableStateOf(listOf("DIRECT", "REJECT")) }
     var selectedTarget by remember { mutableStateOf("DIRECT") }
+    var recentAppDomains by remember(effectiveFgPkg) { mutableStateOf<List<String>>(emptyList()) }
     var saving by remember { mutableStateOf(false) }
 
-    LaunchedEffect(Unit) {
+    LaunchedEffect(effectiveFgPkg) {
         val loaded = QuickRuleStore.loadAvailableTargets()
         targets = loaded
-        // Smart default target: if currently DIRECT, default to first proxy group; else DIRECT
         val firstProxyGroup = loaded.firstOrNull { it != "DIRECT" && it != "REJECT" }
-        val currentlyDirect = seed.currentOutbound.contains("DIRECT", ignoreCase = true)
+        val currentlyDirect = seed.currentOutbound.contains("DIRECT", ignoreCase = true) || seed.currentOutbound.isBlank()
         selectedTarget = when {
             currentlyDirect && firstProxyGroup != null -> firstProxyGroup
             else -> "DIRECT"
+        }
+        if (effectiveFgPkg.isNotBlank()) {
+            recentAppDomains = QuickRuleStore.queryRecentDomainsForApp(effectiveFgPkg, limit = 6)
         }
     }
 
@@ -364,39 +479,59 @@ fun QuickRuleAddDialog(
         }
     }
 
-    HudComposeDialog(onDismissRequest = onDismiss, accentColor = accent) {
-        Column(
-            verticalArrangement = Arrangement.spacedBy(10.dp),
-            modifier = Modifier
-                .fillMaxWidth()
-                .verticalScroll(rememberScrollState())
+    Column(
+        verticalArrangement = Arrangement.spacedBy(if (compact) 7.dp else 10.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .verticalScroll(rememberScrollState())
+    ) {
+        // Header
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+            modifier = Modifier.fillMaxWidth()
         ) {
-            // Header
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
-                modifier = Modifier.fillMaxWidth()
+                horizontalArrangement = Arrangement.spacedBy(7.dp),
+                modifier = Modifier.weight(1f)
             ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    modifier = Modifier.weight(1f)
-                ) {
+                if (compact) {
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .size(26.dp)
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(ext.recessedSurface)
+                            .border(0.8.dp, ext.cardBorder, RoundedCornerShape(8.dp))
+                            .tvFocusHighlight(8)
+                            .bouncyClickable(pressedScale = 0.92f, onClick = onDismiss)
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier.size(14.dp)
+                        )
+                    }
+                } else {
                     Icon(
                         imageVector = Icons.Rounded.AddModerator,
                         contentDescription = null,
                         tint = accent,
                         modifier = Modifier.size(20.dp)
                     )
-                    Text(
-                        text = stringResource(DesignR.string.opt_qr_dialog_title),
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onSurface,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
                 }
+                Text(
+                    text = stringResource(DesignR.string.opt_qr_dialog_title),
+                    style = if (compact) MaterialTheme.typography.titleSmall else MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            if (!compact) {
                 IconButton(
                     onClick = onDismiss,
                     modifier = Modifier.size(30.dp).tvFocusHighlight(15)
@@ -409,232 +544,336 @@ fun QuickRuleAddDialog(
                     )
                 }
             }
+        }
 
-            // Source context summary (current rule / outbound)
-            if (seed.currentRule.isNotBlank() || seed.currentOutbound.isNotBlank()) {
-                val shape = RoundedCornerShape(10.dp)
-                Column(
-                    verticalArrangement = Arrangement.spacedBy(2.dp),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(shape)
-                        .background(ext.recessedSurface.copy(alpha = 0.85f))
-                        .border(0.7.dp, ext.cardBorder, shape)
-                        .padding(horizontal = 10.dp, vertical = 7.dp)
+        // Foreground-App Context Quick-Fill Card (Accessibility Context Awareness)
+        if (effectiveFgPkg.isNotBlank()) {
+            val fgShape = RoundedCornerShape(10.dp)
+            Column(
+                verticalArrangement = Arrangement.spacedBy(5.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(fgShape)
+                    .background(accent.copy(alpha = if (ext.isDark) 0.10f else 0.07f))
+                    .border(0.8.dp, accent.copy(alpha = 0.35f), fgShape)
+                    .padding(horizontal = 9.dp, vertical = 7.dp)
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(7.dp),
+                    modifier = Modifier.fillMaxWidth()
                 ) {
-                    if (seed.currentRule.isNotBlank()) {
-                        Text(
-                            text = "${stringResource(DesignR.string.opt_qr_current_match)}: ${seed.currentRule}",
-                            style = HudMonoTextStyle.copy(fontSize = 10.5.sp),
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
+                    if (fgIcon != null) {
+                        Image(
+                            bitmap = fgIcon,
+                            contentDescription = null,
+                            modifier = Modifier
+                                .size(18.dp)
+                                .clip(RoundedCornerShape(4.dp))
+                        )
+                    } else {
+                        Icon(
+                            imageVector = Icons.Rounded.Apps,
+                            contentDescription = null,
+                            tint = accent,
+                            modifier = Modifier.size(16.dp)
                         )
                     }
-                    if (seed.currentOutbound.isNotBlank()) {
-                        Text(
-                            text = "${stringResource(DesignR.string.opt_qr_current_outbound)}: ${seed.currentOutbound}",
-                            style = HudMonoTextStyle.copy(fontSize = 10.5.sp, fontWeight = FontWeight.SemiBold),
-                            color = ext.accentViolet,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
+                    Text(
+                        text = stringResource(DesignR.string.opt_a11y_qr_fg_detected_fmt, fgLabel.ifBlank { effectiveFgPkg }),
+                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp),
+                        fontWeight = FontWeight.Bold,
+                        color = accent,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
+                    )
+                    val isMatchingProc = selectedType == QuickRuleType.PROCESS_NAME && payload.trim() == effectiveFgPkg
+                    HudFilterPill(
+                        label = stringResource(
+                            DesignR.string.opt_a11y_qr_use_process,
+                            effectiveFgPkg.substringAfterLast('.')
+                        ),
+                        selected = isMatchingProc,
+                        accentColor = accent,
+                        onClick = {
+                            selectedType = QuickRuleType.PROCESS_NAME
+                            payload = effectiveFgPkg
+                        }
+                    )
+                }
+
+                if (recentAppDomains.isNotEmpty()) {
+                    Text(
+                        text = stringResource(DesignR.string.opt_a11y_qr_recent_domains, fgLabel.ifBlank { effectiveFgPkg }),
+                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.5.sp),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                    )
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState())
+                    ) {
+                        recentAppDomains.forEach { dom ->
+                            val domSelected = (selectedType == QuickRuleType.DOMAIN_SUFFIX || selectedType == QuickRuleType.DOMAIN) &&
+                                payload.trim().equals(dom, ignoreCase = true)
+                            HudFilterPill(
+                                label = dom,
+                                selected = domSelected,
+                                accentColor = ext.accentViolet,
+                                onClick = {
+                                    if (selectedType != QuickRuleType.DOMAIN && selectedType != QuickRuleType.DOMAIN_SUFFIX) {
+                                        selectedType = QuickRuleType.DOMAIN_SUFFIX
+                                    }
+                                    payload = dom
+                                }
+                            )
+                        }
                     }
                 }
             }
+        }
 
-            // Rule Type selector
+        // Source context summary (current rule / outbound)
+        if (seed.currentRule.isNotBlank() || seed.currentOutbound.isNotBlank()) {
+            val shape = RoundedCornerShape(10.dp)
+            Column(
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(shape)
+                    .background(ext.recessedSurface.copy(alpha = 0.85f))
+                    .border(0.7.dp, ext.cardBorder, shape)
+                    .padding(horizontal = 10.dp, vertical = 6.dp)
+            ) {
+                if (seed.currentRule.isNotBlank()) {
+                    Text(
+                        text = "${stringResource(DesignR.string.opt_qr_current_match)}: ${seed.currentRule}",
+                        style = HudMonoTextStyle.copy(fontSize = 10.sp),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                if (seed.currentOutbound.isNotBlank()) {
+                    Text(
+                        text = "${stringResource(DesignR.string.opt_qr_current_outbound)}: ${seed.currentOutbound}",
+                        style = HudMonoTextStyle.copy(fontSize = 10.sp, fontWeight = FontWeight.SemiBold),
+                        color = ext.accentViolet,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+        }
+
+        // Rule Type selector
+        if (!compact) {
             Text(
                 text = stringResource(DesignR.string.opt_qr_rule_type),
                 style = MaterialTheme.typography.labelMedium,
                 fontWeight = FontWeight.SemiBold,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
+        }
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(5.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState())
+        ) {
+            availableTypes.forEach { type ->
+                HudFilterPill(
+                    label = stringResource(type.labelRes),
+                    selected = selectedType == type,
+                    onClick = {
+                        selectedType = type
+                        val suggested = formatDefaultPayload(type, seed, effectiveFgPkg)
+                        if (suggested.isNotBlank()) {
+                            payload = suggested
+                        }
+                    },
+                    accentColor = accent,
+                )
+            }
+        }
+
+        // Payload input
+        OutlinedTextField(
+            value = payload,
+            onValueChange = { payload = it },
+            singleLine = true,
+            label = { Text(stringResource(DesignR.string.opt_qr_payload_label)) },
+            placeholder = { Text(selectedType.mihomoType) },
+            textStyle = HudMonoTextStyle.copy(fontSize = if (compact) 11.5.sp else 12.5.sp),
+            shape = RoundedCornerShape(10.dp),
+            modifier = Modifier.fillMaxWidth(),
+        )
+
+        // no-resolve option for IP-CIDR
+        if (isIpRule) {
             Row(
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState())
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+                modifier = Modifier.fillMaxWidth()
             ) {
-                availableTypes.forEach { type ->
-                    HudFilterPill(
-                        label = stringResource(type.labelRes),
-                        selected = selectedType == type,
-                        onClick = {
-                            selectedType = type
-                            val suggested = formatDefaultPayload(type, seed)
-                            if (suggested.isNotBlank()) {
-                                payload = suggested
-                            }
-                        },
-                        accentColor = accent,
-                    )
-                }
+                Text(
+                    text = stringResource(DesignR.string.opt_qr_no_resolve),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Switch(
+                    checked = noResolve,
+                    onCheckedChange = { noResolve = it },
+                )
             }
+        }
 
-            // Payload input
-            OutlinedTextField(
-                value = payload,
-                onValueChange = { payload = it },
-                singleLine = true,
-                label = { Text(stringResource(DesignR.string.opt_qr_payload_label)) },
-                placeholder = { Text(selectedType.mihomoType) },
-                textStyle = HudMonoTextStyle.copy(fontSize = 12.5.sp),
-                shape = RoundedCornerShape(10.dp),
-                modifier = Modifier.fillMaxWidth(),
-            )
-
-            // no-resolve option for IP-CIDR
-            if (isIpRule) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Text(
-                        text = stringResource(DesignR.string.opt_qr_no_resolve),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    Switch(
-                        checked = noResolve,
-                        onCheckedChange = { noResolve = it },
-                    )
-                }
-            }
-
-            // Target Policy selector
+        // Target Policy selector
+        if (!compact) {
             Text(
                 text = stringResource(DesignR.string.opt_qr_target_policy),
                 style = MaterialTheme.typography.labelMedium,
                 fontWeight = FontWeight.SemiBold,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
+        }
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(5.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState())
+        ) {
+            targets.forEach { target ->
+                val pillColor = when (target) {
+                    "DIRECT" -> ext.success
+                    "REJECT" -> ext.danger
+                    else -> ext.accentViolet
+                }
+                HudFilterPill(
+                    label = target,
+                    selected = selectedTarget == target,
+                    onClick = { selectedTarget = target },
+                    accentColor = pillColor,
+                )
+            }
+        }
+
+        // Live Rule Preview
+        if (previewRule.isNotBlank()) {
+            val previewShape = RoundedCornerShape(9.dp)
+            Column(
+                verticalArrangement = Arrangement.spacedBy(2.dp),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState())
+                    .clip(previewShape)
+                    .background(accent.copy(alpha = if (ext.isDark) 0.12f else 0.08f))
+                    .border(BorderStroke(0.8.dp, accent.copy(alpha = 0.40f)), previewShape)
+                    .padding(horizontal = 9.dp, vertical = if (compact) 6.dp else 8.dp)
             ) {
-                targets.forEach { target ->
-                    val pillColor = when (target) {
-                        "DIRECT" -> ext.success
-                        "REJECT" -> ext.danger
-                        else -> ext.accentViolet
-                    }
-                    HudFilterPill(
-                        label = target,
-                        selected = selectedTarget == target,
-                        onClick = { selectedTarget = target },
-                        accentColor = pillColor,
-                    )
-                }
-            }
-
-            // Live Rule Preview
-            if (previewRule.isNotBlank()) {
-                val previewShape = RoundedCornerShape(9.dp)
-                Column(
-                    verticalArrangement = Arrangement.spacedBy(3.dp),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(previewShape)
-                        .background(accent.copy(alpha = if (ext.isDark) 0.12f else 0.08f))
-                        .border(BorderStroke(0.8.dp, accent.copy(alpha = 0.40f)), previewShape)
-                        .padding(horizontal = 10.dp, vertical = 8.dp)
-                ) {
+                if (!compact) {
                     Text(
                         text = stringResource(DesignR.string.opt_qr_preview_label),
                         style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
                         color = accent,
                         fontWeight = FontWeight.Bold,
                     )
-                    Text(
-                        text = previewRule,
-                        style = HudMonoTextStyle.copy(fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold),
-                        color = MaterialTheme.colorScheme.onSurface,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
-                    )
                 }
+                Text(
+                    text = previewRule,
+                    style = HudMonoTextStyle.copy(fontSize = 11.sp, fontWeight = FontWeight.SemiBold),
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
             }
+        }
 
-            // Optional secondary row: Copy log / Jump to Rules screen
-            if (onCopyRawLog != null || showJumpToRules) {
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    if (onCopyRawLog != null) {
-                        HudModalSecondaryButton(
-                            text = stringResource(DesignR.string.opt_qr_copy_log),
-                            icon = Icons.Rounded.ContentCopy,
-                            onClick = {
-                                onCopyRawLog()
-                                onDismiss()
-                            },
-                            modifier = Modifier.weight(1f)
-                        )
-                    }
-                    if (showJumpToRules) {
-                        HudModalSecondaryButton(
-                            text = stringResource(DesignR.string.opt_qr_open_in_rules),
-                            icon = Icons.AutoMirrored.Rounded.OpenInNew,
-                            tint = accent,
-                            onClick = {
-                                onDismiss()
-                                QuickRuleStore.openRulesActivity(context, seed)
-                            },
-                            modifier = Modifier.weight(1f)
-                        )
-                    }
-                }
-            }
-
-            // Primary Confirm / Cancel Row
+        // Optional secondary row: Copy log / Jump to Rules screen
+        if (onCopyRawLog != null || showJumpToRules) {
             Row(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 modifier = Modifier.fillMaxWidth()
             ) {
-                HudModalSecondaryButton(
-                    text = stringResource(DesignR.string.cancel),
-                    onClick = onDismiss,
-                    modifier = Modifier.weight(1f)
-                )
-                HudModalPrimaryButton(
-                    text = if (saving) {
-                        stringResource(DesignR.string.opt_qr_saving)
-                    } else {
-                        stringResource(DesignR.string.opt_qr_btn_add_apply)
-                    },
-                    icon = Icons.Rounded.CheckCircle,
-                    accentColor = accent,
-                    onClick = {
-                        if (saving || previewRule.isBlank()) return@HudModalPrimaryButton
-                        saving = true
-                        scope.launch {
-                            val ok = QuickRuleStore.addQuickRule(previewRule)
-                            saving = false
-                            if (ok) {
-                                Toast.makeText(
-                                    context,
-                                    context.getString(DesignR.string.opt_qr_added_toast, previewRule),
-                                    Toast.LENGTH_SHORT
-                                ).show()
-                                onRuleAdded(previewRule)
-                                onDismiss()
+                if (onCopyRawLog != null) {
+                    HudModalSecondaryButton(
+                        text = stringResource(DesignR.string.opt_qr_copy_log),
+                        icon = Icons.Rounded.ContentCopy,
+                        onClick = {
+                            onCopyRawLog()
+                            onDismiss()
+                        },
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+                if (showJumpToRules) {
+                    HudModalSecondaryButton(
+                        text = stringResource(DesignR.string.opt_qr_open_in_rules),
+                        icon = Icons.AutoMirrored.Rounded.OpenInNew,
+                        tint = accent,
+                        onClick = {
+                            val currentSeed = seed.copy(
+                                host = if (selectedType == QuickRuleType.DOMAIN || selectedType == QuickRuleType.DOMAIN_SUFFIX) effectivePayload else seed.host,
+                                process = seed.process.ifBlank { effectiveFgPkg }
+                            )
+                            onDismiss()
+                            if (onCustomJumpToRules != null) {
+                                onCustomJumpToRules(currentSeed)
                             } else {
-                                Toast.makeText(
-                                    context,
-                                    DesignR.string.opt_qr_add_failed,
-                                    Toast.LENGTH_SHORT
-                                ).show()
+                                QuickRuleStore.openRulesActivity(context, currentSeed)
                             }
-                        }
-                    },
-                    modifier = Modifier.weight(1.4f)
-                )
+                        },
+                        modifier = Modifier.weight(1f)
+                    )
+                }
             }
+        }
+
+        // Primary Confirm / Cancel Row
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            HudModalSecondaryButton(
+                text = stringResource(if (compact) DesignR.string.opt_back else DesignR.string.cancel),
+                onClick = onDismiss,
+                modifier = Modifier.weight(1f)
+            )
+            HudModalPrimaryButton(
+                text = if (saving) {
+                    stringResource(DesignR.string.opt_qr_saving)
+                } else {
+                    stringResource(DesignR.string.opt_qr_btn_add_apply)
+                },
+                icon = Icons.Rounded.CheckCircle,
+                accentColor = accent,
+                onClick = {
+                    if (saving || previewRule.isBlank()) return@HudModalPrimaryButton
+                    saving = true
+                    scope.launch {
+                        val ok = QuickRuleStore.addQuickRule(previewRule)
+                        saving = false
+                        if (ok) {
+                            Toast.makeText(
+                                context,
+                                context.getString(DesignR.string.opt_qr_added_toast, previewRule),
+                                Toast.LENGTH_SHORT
+                            ).show()
+                            onRuleAdded(previewRule)
+                            onDismiss()
+                        } else {
+                            Toast.makeText(
+                                context,
+                                DesignR.string.opt_qr_add_failed,
+                                Toast.LENGTH_SHORT
+                            ).show()
+                        }
+                    }
+                },
+                modifier = Modifier.weight(1.4f)
+            )
         }
     }
 }

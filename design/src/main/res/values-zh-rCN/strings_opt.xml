@@ -62,8 +62,8 @@
     <string name="opt_yaml_editor">YAML 编辑器</string>
     <string name="opt_backup_sync">备份同步</string>
     <string name="opt_backup_sync_summary">本地与 WebDAV</string>
-    <string name="opt_on_demand">按需连接</string>
-    <string name="opt_on_demand_summary">信任 Wi-Fi 策略</string>
+    <string name="opt_on_demand">智能场景联动</string>
+    <string name="opt_on_demand_summary">按应用启停 · 切模式 · 全局热键与 Wi-Fi</string>
 
     <!-- Dashboard -->
     <string name="opt_status_running">运行中</string>
@@ -534,4 +534,106 @@
     <string name="opt_qr_manage_desc">从连接或日志添加的规则会自动置顶并立即重载生效，跨配置切换时也会保留。</string>
     <string name="opt_qr_manage_empty">暂无快捷分流规则，可在「连接」或「日志」中点击任意流量快速添加。</string>
     <string name="opt_qr_btn_new_rule">新增规则</string>
+
+    <!-- Accessibility Smart Scenes, Global Hotkeys, TV Overlay & Foreground App Awareness -->
+    <string name="opt_a11y_service_label">Clash Meta 智能场景与全局 HUD 助手</string>
+    <string name="opt_a11y_service_desc">可选增强服务：用于感知当前前台应用以实现按应用启停代理、按应用自动切换模式、TV 遥控器一键呼出 / 手机音量上下键呼出 Quick HUD 及免悬浮窗权限 TV 悬浮层。不读取任何屏幕文字内容。</string>
+
+    <string name="opt_a11y_tab_apps">应用场景</string>
+    <string name="opt_a11y_tab_hotkeys">热键与悬浮窗</string>
+    <string name="opt_a11y_tab_wifi">Wi-Fi 场景</string>
+
+    <string name="opt_a11y_status_title">无障碍智能场景引擎</string>
+    <string name="opt_a11y_status_active">运行中</string>
+    <string name="opt_a11y_status_inactive">未开启</string>
+    <string name="opt_a11y_status_desc_on">已实时感知前台应用切换与全局快捷键（零屏幕文字读取，超低功耗）。</string>
+    <string name="opt_a11y_status_desc_off">开启无障碍服务即可解锁：按应用启停、按应用切模式、TV/手机全局呼出 Quick HUD 及 TV 免权限悬浮窗。</string>
+    <string name="opt_a11y_current_fg_fmt">最近前台应用：%1$s</string>
+    <string name="opt_a11y_btn_open_settings">前往无障碍设置</string>
+    <string name="opt_a11y_btn_adb_guide">TV ADB 激活指令</string>
+    <string name="opt_a11y_settings_unavailable">当前固件隐藏了无障碍设置页，请点击右侧查看 ADB 激活指令。</string>
+    <string name="opt_a11y_adb_title">国行电视 / 受限固件 ADB 免设置激活</string>
+    <string name="opt_a11y_adb_desc">若国行索尼电视或机顶盒隐藏了第三方无障碍开关，只需开启「开发者选项 -> 网络/USB 调试」，在电脑或甲壳虫 ADB 中执行：</string>
+    <string name="opt_a11y_adb_copy">复制 ADB 命令</string>
+    <string name="opt_a11y_adb_copied">已复制 ADB 激活命令到剪贴板</string>
+
+    <!-- 1. Per-App Start / Stop -->
+    <string name="opt_a11y_autostart_title">按应用自动启停</string>
+    <string name="opt_a11y_autostart_desc">打开或离开指定应用时，自动启动、暂停或关闭代理服务</string>
+    <string name="opt_a11y_strategy_label">触发策略</string>
+    <string name="opt_a11y_strategy_whitelist">仅指定应用开启（离开自动停）</string>
+    <string name="opt_a11y_strategy_start_only">打开时自动唤醒</string>
+    <string name="opt_a11y_strategy_blacklist">进入指定应用暂停</string>
+    <string name="opt_a11y_strategy_whitelist_hint">打开列表内应用自动启动 Clash；切出到其他应用或桌面超过缓冲时间后自动停止。</string>
+    <string name="opt_a11y_strategy_start_only_hint">打开列表内应用时若未启动则自动开启 Clash，退出应用后保持运行不自动关闭。</string>
+    <string name="opt_a11y_strategy_blacklist_hint">打开列表内应用（如网银、国内直播）时自动暂停 Clash，离开后自动恢复连接。</string>
+    <string name="opt_a11y_delay_label">切出缓冲延迟（防止切应用频繁重启）</string>
+    <string name="opt_a11y_delay_sec_fmt">%1$d 秒</string>
+    <string name="opt_a11y_pick_apps_btn">选择目标应用 (%1$d)</string>
+    <string name="opt_a11y_autostart_empty">暂未添加目标应用，点击上方按钮从已安装应用中选择。</string>
+
+    <!-- 2. Per-App Mode Switching -->
+    <string name="opt_a11y_appmode_title">按应用自动切模式</string>
+    <string name="opt_a11y_appmode_desc">根据当前前台应用自动切换「规则 / 全局 / 直连」出站模式</string>
+    <string name="opt_a11y_fallback_label">离开规则应用后</string>
+    <string name="opt_a11y_fallback_restore">恢复原模式</string>
+    <string name="opt_a11y_add_mode_rule_btn">添加应用模式规则</string>
+    <string name="opt_a11y_appmode_empty">暂未配置应用专属模式，可为流媒体指定「全局」、为国内应用指定「直连」。</string>
+
+    <!-- 3 & 4. TV Remote Shortcut, Phone Volume Chord & TV Overlay -->
+    <string name="opt_a11y_tv_hotkey_title">TV 遥控器一键呼出 Quick HUD</string>
+    <string name="opt_a11y_tv_hotkey_desc">观影时无需退回桌面，直接叠加唤出悬浮面板切节点、测速与看连接，不中断播放</string>
+    <string name="opt_a11y_tv_preset_double_menu">双击菜单键</string>
+    <string name="opt_a11y_tv_preset_long_menu">长按菜单键</string>
+    <string name="opt_a11y_tv_preset_red">遥控红键</string>
+    <string name="opt_a11y_tv_preset_green">遥控绿键</string>
+    <string name="opt_a11y_tv_preset_yellow">遥控黄键</string>
+    <string name="opt_a11y_tv_preset_blue">遥控蓝键</string>
+    <string name="opt_a11y_tv_preset_info">信息 / 指南键</string>
+    <string name="opt_a11y_tv_preset_custom">自定义按键</string>
+    <string name="opt_a11y_record_key_btn">录制遥控器按键</string>
+    <string name="opt_a11y_custom_key_fmt">已绑定：%1$s（%2$s）</string>
+    <string name="opt_a11y_custom_single">单击触发</string>
+    <string name="opt_a11y_custom_double">双击触发</string>
+    <string name="opt_a11y_record_dialog_title">请按下遥控器按键</string>
+    <string name="opt_a11y_record_dialog_desc">请按一下您希望用来呼出 Quick HUD 的电视遥控器按键（方向键、确定键与返回键保留用于导航）。</string>
+    <string name="opt_a11y_record_captured_fmt">已捕获按键：%1$s（键值 %2$d）</string>
+
+    <string name="opt_a11y_phone_chord_title">手机音量「上 + 下」键呼出 Quick HUD</string>
+    <string name="opt_a11y_phone_chord_desc">在任意应用内同时按下音量上键与音量下键，立即弹出或收起 Quick HUD 悬浮窗</string>
+
+    <string name="opt_a11y_tv_overlay_title">TV 悬浮窗增强</string>
+    <string name="opt_a11y_prefer_overlay_title">无障碍免权限悬浮层</string>
+    <string name="opt_a11y_prefer_overlay_desc">优先使用无障碍最高层级渲染悬浮窗，彻底解决电视端无悬浮窗权限开关或被全屏遮挡问题</string>
+    <string name="opt_a11y_tv_mini_pin_title">收起后保留角落迷你网速角标</string>
+    <string name="opt_a11y_tv_mini_pin_desc">按返回键收起面板时缩为无焦点角落胶囊，实时展示网速与连接数且不影响遥控器操作底层播放器</string>
+    <string name="opt_a11y_corner_label">TV 悬浮窗默认停靠位置</string>
+    <string name="opt_a11y_corner_top_end">右上角</string>
+    <string name="opt_a11y_corner_bottom_end">右下角</string>
+    <string name="opt_a11y_corner_bottom_start">左下角</string>
+    <string name="opt_a11y_corner_top_start">左上角</string>
+    <string name="opt_a11y_corner_center">屏幕居中</string>
+
+    <!-- App Picker Dialog -->
+    <string name="opt_a11y_picker_title">选择应用</string>
+    <string name="opt_a11y_picker_search">搜索应用名称或包名…</string>
+    <string name="opt_a11y_picker_system">显示系统应用</string>
+    <string name="opt_a11y_picker_recent_badge">最近前台</string>
+    <string name="opt_a11y_picker_empty">未找到匹配的应用</string>
+
+    <!-- 5. Foreground-App-Aware Quick HUD & QuickRuleDialog -->
+    <string name="opt_a11y_fg_filter_chip">当前应用</string>
+    <string name="opt_a11y_fg_badge">当前</string>
+    <string name="opt_a11y_fg_card_title">感知应用：%1$s</string>
+    <string name="opt_a11y_fg_card_idle">暂无活跃连接 · 可快捷加规则或绑定场景</string>
+    <string name="opt_a11y_fg_card_active_fmt">%1$d 条活跃连接 · %2$s</string>
+    <string name="opt_a11y_fg_btn_add_rule">+ 应用规则</string>
+    <string name="opt_a11y_fg_btn_autostart_on">联动启停 ✓</string>
+    <string name="opt_a11y_fg_btn_autostart_off">+ 联动启停</string>
+    <string name="opt_a11y_fg_mode_follow">跟随全局</string>
+    <string name="opt_a11y_qr_fg_detected_fmt">当前感知应用：%1$s</string>
+    <string name="opt_a11y_qr_use_process">匹配此应用 (%1$s)</string>
+    <string name="opt_a11y_qr_recent_domains">%1$s 近期活跃域名</string>
+    <string name="opt_a11y_qhud_tap_rule_hint">点击任意连接或日志可快速添加分流规则</string>
+    <string name="opt_a11y_scene_mode_toast">已按应用切换至 %1$s 模式（%2$s）</string>
 </resources>

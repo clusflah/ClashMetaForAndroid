@@ -62,8 +62,8 @@
     <string name="opt_yaml_editor">YAML Editor</string>
     <string name="opt_backup_sync">Backup &amp; Sync</string>
     <string name="opt_backup_sync_summary">ZIP &amp; WebDAV</string>
-    <string name="opt_on_demand">On-Demand</string>
-    <string name="opt_on_demand_summary">Trusted Wi-Fi</string>
+    <string name="opt_on_demand">Smart Scenes</string>
+    <string name="opt_on_demand_summary">App scenes, shortcuts &amp; Wi-Fi</string>
 
     <!-- Dashboard -->
     <string name="opt_status_running">Running</string>
@@ -534,4 +534,106 @@
     <string name="opt_qr_manage_desc">Rules added from Connections or Logs are prepended with highest priority and reload automatically.</string>
     <string name="opt_qr_manage_empty">No custom quick rules yet. Tap any connection or traffic log to add one.</string>
     <string name="opt_qr_btn_new_rule">New Rule</string>
+
+    <!-- Accessibility Smart Scenes, Global Hotkeys, TV Overlay & Foreground App Awareness -->
+    <string name="opt_a11y_service_label">Clash Meta Smart Scene &amp; HUD Helper</string>
+    <string name="opt_a11y_service_desc">Optional helper for per-app proxy start/stop, per-app tunnel mode switching, TV remote / phone volume Quick HUD hotkeys, and permission-free TV floating HUD. Does NOT read screen text.</string>
+
+    <string name="opt_a11y_tab_apps">App Scenes</string>
+    <string name="opt_a11y_tab_hotkeys">HUD &amp; Hotkeys</string>
+    <string name="opt_a11y_tab_wifi">Wi-Fi Scene</string>
+
+    <string name="opt_a11y_status_title">Accessibility Scene Engine</string>
+    <string name="opt_a11y_status_active">ACTIVE</string>
+    <string name="opt_a11y_status_inactive">INACTIVE</string>
+    <string name="opt_a11y_status_desc_on">Monitoring foreground app changes &amp; global Quick HUD hotkeys (zero screen text access).</string>
+    <string name="opt_a11y_status_desc_off">Enable Accessibility Service to unlock per-app start/stop, per-app mode switching, global Quick HUD hotkeys &amp; TV permission-free overlay.</string>
+    <string name="opt_a11y_current_fg_fmt">Last Foreground App: %1$s</string>
+    <string name="opt_a11y_btn_open_settings">Accessibility Settings</string>
+    <string name="opt_a11y_btn_adb_guide">ADB Activation (TV)</string>
+    <string name="opt_a11y_settings_unavailable">System Accessibility page unavailable on this firmware. Use ADB Activation instead.</string>
+    <string name="opt_a11y_adb_title">TV / Restricted Firmware ADB Activation</string>
+    <string name="opt_a11y_adb_desc">On some Android TV / Sony Bravia CN firmwares where third-party Accessibility toggles are hidden, enable ADB Debugging and run:</string>
+    <string name="opt_a11y_adb_copy">Copy ADB Commands</string>
+    <string name="opt_a11y_adb_copied">ADB commands copied to clipboard</string>
+
+    <!-- 1. Per-App Start / Stop -->
+    <string name="opt_a11y_autostart_title">Per-App Auto Start / Stop</string>
+    <string name="opt_a11y_autostart_desc">Automatically start, pause, or stop Clash when entering or leaving selected apps</string>
+    <string name="opt_a11y_strategy_label">Trigger Policy</string>
+    <string name="opt_a11y_strategy_whitelist">Only Selected (Auto-Stop)</string>
+    <string name="opt_a11y_strategy_start_only">Wake on Selected</string>
+    <string name="opt_a11y_strategy_blacklist">Pause on Selected</string>
+    <string name="opt_a11y_strategy_whitelist_hint">Starts Clash on selected apps; stops automatically after leaving them for the grace period.</string>
+    <string name="opt_a11y_strategy_start_only_hint">Wakes Clash automatically when launching selected apps; stays running afterwards.</string>
+    <string name="opt_a11y_strategy_blacklist_hint">Pauses Clash while selected apps (e.g. banking / local TV) are active, and resumes when leaving.</string>
+    <string name="opt_a11y_delay_label">Stop / Restore Grace Delay</string>
+    <string name="opt_a11y_delay_sec_fmt">%1$ds</string>
+    <string name="opt_a11y_pick_apps_btn">Add Target Apps (%1$d)</string>
+    <string name="opt_a11y_autostart_empty">No target apps configured yet. Tap above to pick apps.</string>
+
+    <!-- 2. Per-App Mode Switching -->
+    <string name="opt_a11y_appmode_title">Per-App Mode Switching</string>
+    <string name="opt_a11y_appmode_desc">Switch between Rule, Global, and Direct automatically based on the foreground app</string>
+    <string name="opt_a11y_fallback_label">When Leaving Mapped Apps</string>
+    <string name="opt_a11y_fallback_restore">Restore Previous</string>
+    <string name="opt_a11y_add_mode_rule_btn">Add App Mode Rule</string>
+    <string name="opt_a11y_appmode_empty">No per-app mode rules yet. Assign apps to Rule, Global, or Direct.</string>
+
+    <!-- 3 & 4. TV Remote Shortcut, Phone Volume Chord & TV Overlay -->
+    <string name="opt_a11y_tv_hotkey_title">TV Remote 1-Key Quick HUD</string>
+    <string name="opt_a11y_tv_hotkey_desc">Summon or dismiss Quick HUD directly over video players without pausing playback</string>
+    <string name="opt_a11y_tv_preset_double_menu">Menu ×2</string>
+    <string name="opt_a11y_tv_preset_long_menu">Long Menu</string>
+    <string name="opt_a11y_tv_preset_red">Red Key</string>
+    <string name="opt_a11y_tv_preset_green">Green Key</string>
+    <string name="opt_a11y_tv_preset_yellow">Yellow Key</string>
+    <string name="opt_a11y_tv_preset_blue">Blue Key</string>
+    <string name="opt_a11y_tv_preset_info">Info / Guide</string>
+    <string name="opt_a11y_tv_preset_custom">Custom Key</string>
+    <string name="opt_a11y_record_key_btn">Record Remote Key</string>
+    <string name="opt_a11y_custom_key_fmt">Bound Key: %1$s (%2$s)</string>
+    <string name="opt_a11y_custom_single">Single Press</string>
+    <string name="opt_a11y_custom_double">Double Press</string>
+    <string name="opt_a11y_record_dialog_title">Press a Remote Button</string>
+    <string name="opt_a11y_record_dialog_desc">Press the button on your TV remote you want to bind to Quick HUD (D-Pad &amp; Back are reserved for navigation).</string>
+    <string name="opt_a11y_record_captured_fmt">Captured: %1$s (Code %2$d)</string>
+
+    <string name="opt_a11y_phone_chord_title">Phone Volume Up + Down Quick HUD</string>
+    <string name="opt_a11y_phone_chord_desc">Press Volume Up &amp; Volume Down together in any app to toggle floating Quick HUD</string>
+
+    <string name="opt_a11y_tv_overlay_title">TV Floating HUD Enhancements</string>
+    <string name="opt_a11y_prefer_overlay_title">Permission-Free Accessibility Overlay</string>
+    <string name="opt_a11y_prefer_overlay_desc">Renders Quick HUD via Accessibility layer (bypasses broken/hidden overlay permissions on Android TV)</string>
+    <string name="opt_a11y_tv_mini_pin_title">Keep Corner Mini Telemetry on Close</string>
+    <string name="opt_a11y_tv_mini_pin_desc">Pressing Back collapses Quick HUD into a non-intrusive live speed/node corner badge</string>
+    <string name="opt_a11y_corner_label">TV Overlay Dock Position</string>
+    <string name="opt_a11y_corner_top_end">Top Right</string>
+    <string name="opt_a11y_corner_bottom_end">Bottom Right</string>
+    <string name="opt_a11y_corner_bottom_start">Bottom Left</string>
+    <string name="opt_a11y_corner_top_start">Top Left</string>
+    <string name="opt_a11y_corner_center">Center</string>
+
+    <!-- App Picker Dialog -->
+    <string name="opt_a11y_picker_title">Select Application</string>
+    <string name="opt_a11y_picker_search">Search app name or package…</string>
+    <string name="opt_a11y_picker_system">System Apps</string>
+    <string name="opt_a11y_picker_recent_badge">RECENT</string>
+    <string name="opt_a11y_picker_empty">No matching apps found</string>
+
+    <!-- 5. Foreground-App-Aware Quick HUD & QuickRuleDialog -->
+    <string name="opt_a11y_fg_filter_chip">Current App</string>
+    <string name="opt_a11y_fg_badge">FG</string>
+    <string name="opt_a11y_fg_card_title">Foreground App: %1$s</string>
+    <string name="opt_a11y_fg_card_idle">No active traffic · Tap to add rule or scene</string>
+    <string name="opt_a11y_fg_card_active_fmt">%1$d active conn(s) · %2$s</string>
+    <string name="opt_a11y_fg_btn_add_rule">+ App Rule</string>
+    <string name="opt_a11y_fg_btn_autostart_on">Auto-Start ✓</string>
+    <string name="opt_a11y_fg_btn_autostart_off">+ Auto-Start</string>
+    <string name="opt_a11y_fg_mode_follow">Follow</string>
+    <string name="opt_a11y_qr_fg_detected_fmt">Detected App: %1$s</string>
+    <string name="opt_a11y_qr_use_process">Match App (%1$s)</string>
+    <string name="opt_a11y_qr_recent_domains">Recent Domains of %1$s</string>
+    <string name="opt_a11y_qhud_tap_rule_hint">Tap connection or log to quick-add rule</string>
+    <string name="opt_a11y_scene_mode_toast">App scene switched to %1$s (%2$s)</string>
 </resources>

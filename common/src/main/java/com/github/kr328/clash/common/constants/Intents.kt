@@ -34,6 +34,8 @@ object Intents {
     val ACTION_LOGCAT_STATE_CHANGED = "$packageName.intent.action.LOGCAT_STATE_CHANGED"
     val ACTION_QUICK_HUD_OVERLAY_CLOSE = "$packageName.intent.action.QUICK_HUD_OVERLAY_CLOSE"
     val ACTION_QUICK_HUD_OVERLAY_TOGGLE_MINI = "$packageName.intent.action.QUICK_HUD_OVERLAY_TOGGLE_MINI"
+    val ACTION_QUICK_HUD_OVERLAY_TOGGLE = "$packageName.intent.action.QUICK_HUD_OVERLAY_TOGGLE"
+    val ACTION_QUICK_HUD_OVERLAY_REBIND_A11Y = "$packageName.intent.action.QUICK_HUD_OVERLAY_REBIND_A11Y"
 
     const val EXTRA_STOP_REASON = "stop_reason"
     const val EXTRA_UUID = "uuid"
@@ -41,5 +43,6 @@ object Intents {
     const val EXTRA_HUD_MODE = "hud_mode"
     const val EXTRA_QUICK_HUD_TAB = "quick_hud_tab"
     const val EXTRA_QUICK_HUD_FORCE_DIALOG = "quick_hud_force_dialog"
+    const val EXTRA_QUICK_HUD_INTERACTIVE_FOCUS = "quick_hud_interactive_focus"
     const val EXTRA_LOGCAT_RUNNING = "logcat_running"
 }

@@ -62,8 +62,8 @@
     <string name="opt_yaml_editor">YAML 編輯器</string>
     <string name="opt_backup_sync">備份同步</string>
     <string name="opt_backup_sync_summary">本機與 WebDAV</string>
-    <string name="opt_on_demand">按需連線</string>
-    <string name="opt_on_demand_summary">信任 Wi-Fi 策略</string>
+    <string name="opt_on_demand">智慧場景聯動</string>
+    <string name="opt_on_demand_summary">按應用啟停 · 切模式 · 全域熱鍵與 Wi-Fi</string>
 
     <!-- Dashboard -->
     <string name="opt_status_running">執行中</string>
@@ -534,4 +534,106 @@
     <string name="opt_qr_manage_desc">從連線或日誌新增的規則會自動置頂並立即重載生效，切換設定檔時也會保留。</string>
     <string name="opt_qr_manage_empty">暫無快捷分流規則，可在「連線」或「日誌」中點擊任意流量快速新增。</string>
     <string name="opt_qr_btn_new_rule">新增規則</string>
+
+    <!-- Accessibility Smart Scenes, Global Hotkeys, TV Overlay & Foreground App Awareness -->
+    <string name="opt_a11y_service_label">Clash Meta 智慧場景與全域 HUD 助手</string>
+    <string name="opt_a11y_service_desc">可選增強服務：用於感知目前前景應用以實現按應用啟停代理、按應用自動切換模式、TV 遙控器一鍵呼出 / 手機音量上下鍵呼出 Quick HUD 及免懸浮視窗權限 TV 懸浮層。不讀取任何螢幕文字內容。</string>
+
+    <string name="opt_a11y_tab_apps">應用場景</string>
+    <string name="opt_a11y_tab_hotkeys">熱鍵與懸浮視窗</string>
+    <string name="opt_a11y_tab_wifi">Wi-Fi 場景</string>
+
+    <string name="opt_a11y_status_title">無障礙智慧場景引擎</string>
+    <string name="opt_a11y_status_active">執行中</string>
+    <string name="opt_a11y_status_inactive">未開啟</string>
+    <string name="opt_a11y_status_desc_on">已即時感知前景應用切換與全域快捷鍵（零螢幕文字讀取，超低功耗）。</string>
+    <string name="opt_a11y_status_desc_off">開啟無障礙服務即可解鎖：按應用啟停、按應用切模式、TV/手機全域呼出 Quick HUD 及 TV 免權限懸浮視窗。</string>
+    <string name="opt_a11y_current_fg_fmt">最近前景應用：%1$s</string>
+    <string name="opt_a11y_btn_open_settings">前往無障礙設定</string>
+    <string name="opt_a11y_btn_adb_guide">TV ADB 啟用指令</string>
+    <string name="opt_a11y_settings_unavailable">目前韌體隱藏了無障礙設定頁，請點擊右側查看 ADB 啟用指令。</string>
+    <string name="opt_a11y_adb_title">電視 / 受限韌體 ADB 免設定啟用</string>
+    <string name="opt_a11y_adb_desc">若索尼電視或機上盒隱藏了第三方無障礙開關，只需開啟「開發人員選項 -> 網路/USB 偵錯」，在電腦或 ADB 工具中執行：</string>
+    <string name="opt_a11y_adb_copy">複製 ADB 命令</string>
+    <string name="opt_a11y_adb_copied">已複製 ADB 啟用命令到剪貼簿</string>
+
+    <!-- 1. Per-App Start / Stop -->
+    <string name="opt_a11y_autostart_title">按應用自動啟停</string>
+    <string name="opt_a11y_autostart_desc">開啟或離開指定應用時，自動啟動、暫停或關閉代理服務</string>
+    <string name="opt_a11y_strategy_label">觸發策略</string>
+    <string name="opt_a11y_strategy_whitelist">僅指定應用開啟（離開自動停）</string>
+    <string name="opt_a11y_strategy_start_only">開啟時自動喚醒</string>
+    <string name="opt_a11y_strategy_blacklist">進入指定應用暫停</string>
+    <string name="opt_a11y_strategy_whitelist_hint">開啟清單內應用自動啟動 Clash；切出到其他應用或桌面超過緩衝時間後自動停止。</string>
+    <string name="opt_a11y_strategy_start_only_hint">開啟清單內應用時若未啟動則自動開啟 Clash，離開應用後保持執行不自動關閉。</string>
+    <string name="opt_a11y_strategy_blacklist_hint">開啟清單內應用（如網銀、本地直播）時自動暫停 Clash，離開後自動恢復連線。</string>
+    <string name="opt_a11y_delay_label">切出緩衝延遲（防止切應用頻繁重啟）</string>
+    <string name="opt_a11y_delay_sec_fmt">%1$d 秒</string>
+    <string name="opt_a11y_pick_apps_btn">選擇目標應用 (%1$d)</string>
+    <string name="opt_a11y_autostart_empty">暫未新增目標應用，點擊上方按鈕從已安裝應用中選擇。</string>
+
+    <!-- 2. Per-App Mode Switching -->
+    <string name="opt_a11y_appmode_title">按應用自動切模式</string>
+    <string name="opt_a11y_appmode_desc">根據目前前景應用自動切換「規則 / 全域 / 直連」出站模式</string>
+    <string name="opt_a11y_fallback_label">離開規則應用後</string>
+    <string name="opt_a11y_fallback_restore">恢復原模式</string>
+    <string name="opt_a11y_add_mode_rule_btn">新增應用模式規則</string>
+    <string name="opt_a11y_appmode_empty">暫未設定應用專屬模式，可為串流媒體指定「全域」、為本地應用指定「直連」。</string>
+
+    <!-- 3 & 4. TV Remote Shortcut, Phone Volume Chord & TV Overlay -->
+    <string name="opt_a11y_tv_hotkey_title">TV 遙控器一鍵呼出 Quick HUD</string>
+    <string name="opt_a11y_tv_hotkey_desc">觀影時無需退回桌面，直接疊加喚出懸浮面板切節點、測速與看連線，不中斷播放</string>
+    <string name="opt_a11y_tv_preset_double_menu">連按兩下選單鍵</string>
+    <string name="opt_a11y_tv_preset_long_menu">長按選單鍵</string>
+    <string name="opt_a11y_tv_preset_red">遙控紅鍵</string>
+    <string name="opt_a11y_tv_preset_green">遙控綠鍵</string>
+    <string name="opt_a11y_tv_preset_yellow">遙控黃鍵</string>
+    <string name="opt_a11y_tv_preset_blue">遙控藍鍵</string>
+    <string name="opt_a11y_tv_preset_info">資訊 / 指南鍵</string>
+    <string name="opt_a11y_tv_preset_custom">自訂按鍵</string>
+    <string name="opt_a11y_record_key_btn">錄製遙控器按鍵</string>
+    <string name="opt_a11y_custom_key_fmt">已綁定：%1$s（%2$s）</string>
+    <string name="opt_a11y_custom_single">單擊觸發</string>
+    <string name="opt_a11y_custom_double">雙擊觸發</string>
+    <string name="opt_a11y_record_dialog_title">請按下遙控器按鍵</string>
+    <string name="opt_a11y_record_dialog_desc">請按一下您希望用來呼出 Quick HUD 的電視遙控器按鍵（方向鍵、確定鍵與返回鍵保留用於導覽）。</string>
+    <string name="opt_a11y_record_captured_fmt">已擷取按鍵：%1$s（鍵值 %2$d）</string>
+
+    <string name="opt_a11y_phone_chord_title">手機音量「上 + 下」鍵呼出 Quick HUD</string>
+    <string name="opt_a11y_phone_chord_desc">在任意應用內同時按下音量上鍵與音量下鍵，立即彈出或收起 Quick HUD 懸浮視窗</string>
+
+    <string name="opt_a11y_tv_overlay_title">TV 懸浮視窗增強</string>
+    <string name="opt_a11y_prefer_overlay_title">無障礙免權限懸浮層</string>
+    <string name="opt_a11y_prefer_overlay_desc">優先使用無障礙最高層級渲染懸浮視窗，徹底解決電視端無懸浮視窗權限開關或被全螢幕遮擋問題</string>
+    <string name="opt_a11y_tv_mini_pin_title">收起後保留角落迷你網速角標</string>
+    <string name="opt_a11y_tv_mini_pin_desc">按返回鍵收起面板時縮為無焦點角落膠囊，即時展示網速與連線數且不影響遙控器操作底層播放器</string>
+    <string name="opt_a11y_corner_label">TV 懸浮視窗預設停靠位置</string>
+    <string name="opt_a11y_corner_top_end">右上角</string>
+    <string name="opt_a11y_corner_bottom_end">右下角</string>
+    <string name="opt_a11y_corner_bottom_start">左下角</string>
+    <string name="opt_a11y_corner_top_start">左上角</string>
+    <string name="opt_a11y_corner_center">螢幕置中</string>
+
+    <!-- App Picker Dialog -->
+    <string name="opt_a11y_picker_title">選擇應用</string>
+    <string name="opt_a11y_picker_search">搜尋應用名稱或套件名稱…</string>
+    <string name="opt_a11y_picker_system">顯示系統應用</string>
+    <string name="opt_a11y_picker_recent_badge">最近前景</string>
+    <string name="opt_a11y_picker_empty">未找到符合的應用</string>
+
+    <!-- 5. Foreground-App-Aware Quick HUD & QuickRuleDialog -->
+    <string name="opt_a11y_fg_filter_chip">目前應用</string>
+    <string name="opt_a11y_fg_badge">目前</string>
+    <string name="opt_a11y_fg_card_title">感知應用：%1$s</string>
+    <string name="opt_a11y_fg_card_idle">暫無活躍連線 · 可快捷加規則或綁定場景</string>
+    <string name="opt_a11y_fg_card_active_fmt">%1$d 條活躍連線 · %2$s</string>
+    <string name="opt_a11y_fg_btn_add_rule">+ 應用規則</string>
+    <string name="opt_a11y_fg_btn_autostart_on">聯動啟停 ✓</string>
+    <string name="opt_a11y_fg_btn_autostart_off">+ 聯動啟停</string>
+    <string name="opt_a11y_fg_mode_follow">跟隨全域</string>
+    <string name="opt_a11y_qr_fg_detected_fmt">目前感知應用：%1$s</string>
+    <string name="opt_a11y_qr_use_process">匹配此應用 (%1$s)</string>
+    <string name="opt_a11y_qr_recent_domains">%1$s 近期活躍網域</string>
+    <string name="opt_a11y_qhud_tap_rule_hint">點擊任意連線或日誌可快速新增分流規則</string>
+    <string name="opt_a11y_scene_mode_toast">已按應用切換至 %1$s 模式（%2$s）</string>
 </resources>

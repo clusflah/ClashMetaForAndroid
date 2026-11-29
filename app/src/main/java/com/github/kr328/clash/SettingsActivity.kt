@@ -173,7 +173,7 @@ private fun SettingsHubHudScreen(
                         onClick = onStartExtendedOverride
                     )
                     HudPreferenceRow(
-                        icon = Icons.Rounded.Wifi,
+                        icon = Icons.Rounded.AutoAwesomeMotion,
                         title = stringResource(DesignR.string.opt_on_demand),
                         subtitle = stringResource(DesignR.string.opt_on_demand_summary),
                         showDivider = true,

@@ -15,6 +15,7 @@ import android.widget.Toast
 import androidx.activity.compose.setContent
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -32,6 +33,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.*
@@ -47,6 +49,7 @@ import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
@@ -70,6 +73,7 @@ import com.github.kr328.clash.core.util.trafficDownload
 import com.github.kr328.clash.core.util.trafficUpload
 import com.github.kr328.clash.design.R as DesignR
 import com.github.kr328.clash.design.store.UiStore
+import com.github.kr328.clash.design.util.TvCompat
 import com.github.kr328.clash.remote.Broadcasts
 import com.github.kr328.clash.remote.Remote
 import com.github.kr328.clash.remote.StatusClient
@@ -83,6 +87,8 @@ import com.github.kr328.clash.service.util.sendOverrideChanged
 import com.github.kr328.clash.ui.BaseComposeActivity
 import com.github.kr328.clash.ui.HudDialogCard
 import com.github.kr328.clash.ui.theme.*
+import com.github.kr328.clash.util.ForegroundAppTracker
+import com.github.kr328.clash.util.OnDemandMonitor
 import com.github.kr328.clash.util.StartClashResult
 import com.github.kr328.clash.util.startClashServiceChecked
 import com.github.kr328.clash.util.stopClashService
@@ -124,12 +130,21 @@ internal fun QuickHudTab.toExtraKey(): String = when (this) {
     QuickHudTab.SHORTCUTS -> "shortcuts"
 }
 
-internal fun canDrawQuickHudOverlay(context: Context): Boolean {
+internal fun hasSystemOverlayPermission(context: Context): Boolean {
     return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
         runCatching { Settings.canDrawOverlays(context) }.getOrDefault(false)
     } else {
         true
     }
+}
+
+internal fun canDrawQuickHudOverlay(context: Context): Boolean {
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP_MR1 &&
+        CmfaAccessibilityService.isConnected
+    ) {
+        return true
+    }
+    return hasSystemOverlayPermission(context)
 }
 
 internal fun startQuickHudOverlay(context: Context, tab: String?): Boolean {
@@ -138,6 +153,7 @@ internal fun startQuickHudOverlay(context: Context, tab: String?): Boolean {
         if (!tab.isNullOrBlank()) {
             putExtra(Intents.EXTRA_QUICK_HUD_TAB, tab)
         }
+        putExtra(Intents.EXTRA_QUICK_HUD_INTERACTIVE_FOCUS, TvCompat.isTelevision(context))
     }
     return runCatching {
         context.startForegroundServiceCompat(intent)
@@ -178,6 +194,7 @@ class QuickHudController(
     private val scope: CoroutineScope,
     private val onLaunchActivity: (Intent) -> Unit,
     private val onDismiss: () -> Unit,
+    private val onInlineInputModeChanged: (() -> Unit)? = null,
 ) : Broadcasts.Observer {
 
     private val uiStore = UiStore(context)
@@ -195,8 +212,23 @@ class QuickHudController(
     var groupNames by mutableStateOf<List<String>>(emptyList())
     var selectedGroupIndex by mutableIntStateOf(0)
     var activeGroup by mutableStateOf<ProxyGroup?>(null)
+    var activeNodeDisplay by mutableStateOf("")
     var testingLatency by mutableStateOf(false)
     var inspectingProxy by mutableStateOf<Proxy?>(null)
+
+    // Inline Quick Rule creator & Foreground-App Awareness state
+    private var _inlineQuickRuleSeed by mutableStateOf<QuickRuleSeed?>(null)
+    var inlineQuickRuleSeed: QuickRuleSeed?
+        get() = _inlineQuickRuleSeed
+        set(value) {
+            val changed = (_inlineQuickRuleSeed == null) != (value == null)
+            _inlineQuickRuleSeed = value
+            if (changed) onInlineInputModeChanged?.invoke()
+        }
+
+    var onlyForegroundAppConns by mutableStateOf(false)
+    var onlyForegroundAppLogs by mutableStateOf(false)
+    var fgSceneStateVersion by mutableIntStateOf(0)
 
     // Connections state
     var connections by mutableStateOf<List<ConnectionInfo>>(emptyList())
@@ -231,7 +263,10 @@ class QuickHudController(
     }
 
     fun selectTab(tab: QuickHudTab) {
-        if (activeTab != tab) inspectingProxy = null
+        if (activeTab != tab) {
+            inspectingProxy = null
+            inlineQuickRuleSeed = null
+        }
         activeTab = tab
         if (tab == QuickHudTab.PROXIES) refreshProxies()
     }
@@ -474,7 +509,12 @@ class QuickHudController(
                     groupNames = names
                     val idx = selectedGroupIndex.coerceIn(0, (names.size - 1).coerceAtLeast(0))
                     selectedGroupIndex = idx
-                    activeGroup = names.getOrNull(idx)?.let { queryProxyGroup(it, uiStore.proxySort) }
+                    val grp = names.getOrNull(idx)?.let { queryProxyGroup(it, uiStore.proxySort) }
+                    activeGroup = grp
+                    val firstGrp = names.firstOrNull()?.let { first ->
+                        if (first == names.getOrNull(idx)) grp else queryProxyGroup(first, uiStore.proxySort)
+                    }
+                    activeNodeDisplay = firstGrp?.now.orEmpty()
                 }
             }
         }
@@ -496,7 +536,11 @@ class QuickHudController(
             runCatching {
                 val ok = withClash { patchSelector(gName, nodeName) }
                 if (ok) {
-                    activeGroup = withClash { queryProxyGroup(gName, uiStore.proxySort) }
+                    val grp = withClash { queryProxyGroup(gName, uiStore.proxySort) }
+                    activeGroup = grp
+                    if (selectedGroupIndex == 0) {
+                        activeNodeDisplay = grp.now
+                    }
                     context.sendBroadcastSelf(Intent(Intents.ACTION_HUD_REFRESH))
                 }
             }
@@ -654,6 +698,96 @@ class QuickHudController(
         onLaunchActivity(MainActivity::class.intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         onDismiss()
     }
+
+    fun openSmartScenesSettings() {
+        onLaunchActivity(OnDemandSettingsActivity::class.intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        onDismiss()
+    }
+
+    fun openRulesWithSeed(seed: QuickRuleSeed) {
+        val intent = Intent(context, RulesActivity::class.java).apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            putExtra(QuickRuleSeed.EXTRA_OPEN_ADD_RULE, true)
+            putExtra(QuickRuleSeed.EXTRA_HOST, seed.host)
+            putExtra(QuickRuleSeed.EXTRA_IP, seed.ip)
+            putExtra(QuickRuleSeed.EXTRA_PROCESS, seed.process)
+            putExtra(QuickRuleSeed.EXTRA_CURRENT_RULE, seed.currentRule)
+            putExtra(QuickRuleSeed.EXTRA_CURRENT_OUTBOUND, seed.currentOutbound)
+        }
+        onLaunchActivity(intent)
+        onDismiss()
+    }
+
+    fun doesConnMatchApp(conn: ConnectionInfo, pkg: String): Boolean {
+        if (pkg.isBlank()) return false
+        return conn.packageKey.equals(pkg, ignoreCase = true) ||
+            conn.process.contains(pkg, ignoreCase = true) ||
+            conn.processPath.contains(pkg, ignoreCase = true)
+    }
+
+    fun openQuickRuleForApp(pkg: String) {
+        val topConn = connections
+            .filter { doesConnMatchApp(it, pkg) }
+            .maxByOrNull { (connRates[it.id]?.totalBytesPerSec ?: 0L) * 1000L + it.download + it.upload }
+        val seed = if (topConn != null) {
+            QuickRuleSeed.fromConnection(topConn).copy(process = pkg)
+        } else {
+            QuickRuleSeed(process = pkg)
+        }
+        inlineQuickRuleSeed = seed
+    }
+
+    fun isAppInAutoStart(pkg: String): Boolean {
+        if (pkg.isBlank()) return false
+        return pkg in ServiceStore(context).appAutoStartPackages
+    }
+
+    fun toggleAppAutoStart(pkg: String) {
+        if (pkg.isBlank()) return
+        val store = ServiceStore(context)
+        val cur = store.appAutoStartPackages.toMutableSet()
+        if (pkg in cur) {
+            cur.remove(pkg)
+        } else {
+            cur.add(pkg)
+            if (!store.appAutoStartEnabled) {
+                store.appAutoStartEnabled = true
+            }
+        }
+        store.appAutoStartPackages = cur
+        fgSceneStateVersion++
+        OnDemandMonitor.evaluateCurrent(context)
+    }
+
+    fun getAppSceneMode(pkg: String): String? {
+        if (pkg.isBlank()) return null
+        return ServiceStore(context).appModeRules[pkg]
+    }
+
+    fun setAppSceneMode(pkg: String, mode: String?) {
+        if (pkg.isBlank()) return
+        val store = ServiceStore(context)
+        val rules = store.appModeRules.toMutableMap()
+        if (mode.isNullOrBlank()) {
+            rules.remove(pkg)
+        } else {
+            rules[pkg] = mode
+            if (!store.appModeSwitchEnabled) {
+                store.appModeSwitchEnabled = true
+            }
+            val parsed = when (mode) {
+                "Global" -> TunnelState.Mode.Global
+                "Direct" -> TunnelState.Mode.Direct
+                else -> TunnelState.Mode.Rule
+            }
+            if (isRunning) {
+                switchTunnelMode(parsed)
+            }
+        }
+        store.appModeRules = rules
+        fgSceneStateVersion++
+        OnDemandMonitor.evaluateCurrent(context)
+    }
 }
 
 /**
@@ -757,7 +891,12 @@ class QuickHudActivity : BaseComposeActivity() {
             }.getOrDefault(false)
             if (!launched) {
                 awaitingOverlayPermission = false
-                Toast.makeText(this, DesignR.string.opt_qhud_float_unsupported, Toast.LENGTH_SHORT).show()
+                if (TvCompat.isTelevision(this)) {
+                    startActivity(OnDemandSettingsActivity::class.intent)
+                    finish()
+                } else {
+                    Toast.makeText(this, DesignR.string.opt_qhud_float_unsupported, Toast.LENGTH_SHORT).show()
+                }
             }
         }
     }
@@ -813,10 +952,12 @@ private fun QuickHudModalFallbackScreen(
 internal fun QuickHudPodCard(
     controller: QuickHudController,
     isFloatingOverlay: Boolean,
+    isTvOverlay: Boolean = false,
     overlayAlpha: Float,
     contentHeightDp: Dp,
     onRequestFloatingMode: (() -> Unit)? = null,
     onCycleOpacity: (() -> Unit)? = null,
+    onCycleCornerDock: (() -> Unit)? = null,
     onMinimize: (() -> Unit)? = null,
     onDragStart: (() -> Unit)? = null,
     onDragMove: (() -> Unit)? = null,
@@ -824,8 +965,13 @@ internal fun QuickHudPodCard(
     onResizeMove: (() -> Unit)? = null,
     onDismiss: () -> Unit,
 ) {
+    val context = LocalContext.current
     val ext = LocalCmfaColors.current
     val accent = if (ext.isDark) ext.accentCyan else ext.techAccent
+    val fgPkg = ForegroundAppTracker.lastTargetAppPackage
+    val fgLabel = remember(fgPkg) {
+        if (fgPkg.isNotBlank()) ForegroundAppTracker.resolveAppLabel(context, fgPkg) else ""
+    }
     val cardPadding = if (isFloatingOverlay) {
         PaddingValues(horizontal = 12.dp, vertical = 10.dp)
     } else {
@@ -838,8 +984,8 @@ internal fun QuickHudPodCard(
         contentPadding = cardPadding,
         modifier = Modifier.graphicsLayer { alpha = overlayAlpha }
     ) {
-        // Optional subtle drag handle pill for Floating Overlay mode
-        if (isFloatingOverlay) {
+        // Optional subtle drag handle pill for Floating Overlay mode (on touch devices)
+        if (isFloatingOverlay && !isTvOverlay) {
             Box(
                 contentAlignment = Alignment.Center,
                 modifier = Modifier
@@ -872,7 +1018,7 @@ internal fun QuickHudPodCard(
             modifier = Modifier
                 .fillMaxWidth()
                 .then(
-                    if (isFloatingOverlay) {
+                    if (isFloatingOverlay && !isTvOverlay) {
                         Modifier.pointerInput(Unit) {
                             detectDragGestures(
                                 onDragStart = { onDragStart?.invoke() },
@@ -891,7 +1037,11 @@ internal fun QuickHudPodCard(
             )
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = stringResource(DesignR.string.opt_qhud_title),
+                    text = if (fgLabel.isNotBlank()) {
+                        "${stringResource(DesignR.string.opt_qhud_title)} · $fgLabel"
+                    } else {
+                        stringResource(DesignR.string.opt_qhud_title)
+                    },
                     style = MaterialTheme.typography.titleSmall.copy(
                         fontSize = if (isFloatingOverlay) 13.sp else 14.sp
                     ),
@@ -967,8 +1117,17 @@ internal fun QuickHudPodCard(
                 )
             }
 
-            // Floating overlay controls: Opacity cycle + Minimize to floating pill
+            // Floating overlay controls: Corner Dock cycle + Opacity cycle + Minimize to floating pill
             if (isFloatingOverlay) {
+                if (onCycleCornerDock != null) {
+                    QuickHudHeaderIconButton(
+                        icon = Icons.Rounded.OpenWith,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        highlighted = false,
+                        accent = accent,
+                        onClick = onCycleCornerDock
+                    )
+                }
                 if (onCycleOpacity != null) {
                     val translucent = overlayAlpha < 0.88f
                     QuickHudHeaderIconButton(
@@ -1033,8 +1192,22 @@ internal fun QuickHudPodCard(
 
         Spacer(Modifier.height(if (isFloatingOverlay) 7.dp else 10.dp))
 
-        // 4. Tab Content Area
-        if (!controller.isRunning && controller.activeTab != QuickHudTab.SHORTCUTS) {
+        // 4. Tab Content Area (with Inline QuickRule creator override)
+        val inlineRuleSeed = controller.inlineQuickRuleSeed
+        if (inlineRuleSeed != null) {
+            QuickRuleInlinePane(
+                seed = inlineRuleSeed,
+                contentHeightDp = contentHeightDp,
+                onBack = { controller.inlineQuickRuleSeed = null },
+                onOpenInRules = { seedToOpen ->
+                    controller.inlineQuickRuleSeed = null
+                    controller.openRulesWithSeed(seedToOpen)
+                },
+                onRuleAdded = {
+                    controller.inlineQuickRuleSeed = null
+                }
+            )
+        } else if (!controller.isRunning && controller.activeTab != QuickHudTab.SHORTCUTS) {
             Box(
                 contentAlignment = Alignment.Center,
                 modifier = Modifier
@@ -1084,18 +1257,36 @@ internal fun QuickHudPodCard(
                     connections = controller.connections,
                     connRates = controller.connRates,
                     filter = controller.connFilter,
+                    fgPkg = fgPkg,
+                    fgLabel = fgLabel,
+                    onlyFgApp = controller.onlyForegroundAppConns,
                     contentHeightDp = contentHeightDp,
                     accent = accent,
+                    onToggleOnlyFgApp = { controller.onlyForegroundAppConns = !controller.onlyForegroundAppConns },
                     onChangeFilter = { controller.connFilter = it },
+                    onQuickRuleFromConn = { conn ->
+                        controller.inlineQuickRuleSeed = QuickRuleSeed.fromConnection(conn)
+                    },
                     onCutSingle = controller::cutSingleConnection,
                     onCutAll = controller::cutAllConnections,
                 )
                 QuickHudTab.LOGS -> QuickHudLogsPane(
                     messages = controller.logMessages,
+                    connections = controller.connections,
+                    fgPkg = fgPkg,
+                    fgLabel = fgLabel,
+                    onlyFgApp = controller.onlyForegroundAppLogs,
                     paused = controller.logPaused,
                     recOn = controller.bgLogRecording,
                     contentHeightDp = contentHeightDp,
                     accent = accent,
+                    onToggleOnlyFgApp = { controller.onlyForegroundAppLogs = !controller.onlyForegroundAppLogs },
+                    onQuickRuleFromLog = { seed ->
+                        val enriched = if (seed.process.isBlank() && fgPkg.isNotBlank() && controller.onlyForegroundAppLogs) {
+                            seed.copy(process = fgPkg)
+                        } else seed
+                        controller.inlineQuickRuleSeed = enriched
+                    },
                     onToggleRec = controller::toggleBackgroundLogRecording,
                     onTogglePause = { controller.logPaused = !controller.logPaused },
                     onCopy = controller::copyRecentLogs,
@@ -1103,6 +1294,10 @@ internal fun QuickHudPodCard(
                     onFullscreen = controller::openFullLogs,
                 )
                 QuickHudTab.SHORTCUTS -> QuickHudShortcutsPane(
+                    controller = controller,
+                    fgPkg = fgPkg,
+                    fgLabel = fgLabel,
+                    contentHeightDp = contentHeightDp,
                     running = controller.isRunning,
                     connCount = controller.connections.size,
                     recOn = controller.bgLogRecording,
@@ -1118,7 +1313,7 @@ internal fun QuickHudPodCard(
         }
 
         // Bottom vertical resize handle in Floating Overlay mode (adjust height without blocking apps)
-        if (isFloatingOverlay && controller.activeTab != QuickHudTab.SHORTCUTS) {
+        if (isFloatingOverlay && !isTvOverlay && controller.activeTab != QuickHudTab.SHORTCUTS) {
             Box(
                 contentAlignment = Alignment.Center,
                 modifier = Modifier
@@ -1148,12 +1343,13 @@ internal fun QuickHudPodCard(
 
 /**
  * Ultra-compact draggable floating telemetry capsule when the overlay HUD is minimized.
- * Tap to expand right back into live logs/connections/nodes without leaving the foreground app.
+ * On TV (`showActiveNode = true`), also shows the active proxy node as a corner HUD telemetry badge.
  */
 @Composable
 internal fun QuickHudMiniCapsule(
     controller: QuickHudController,
     overlayAlpha: Float,
+    showActiveNode: Boolean = false,
     onExpand: () -> Unit,
     onDragStart: () -> Unit,
     onDragMove: () -> Unit,
@@ -1189,6 +1385,20 @@ internal fun QuickHudMiniCapsule(
             color = if (controller.isRunning) ext.success else MaterialTheme.colorScheme.outline,
             dotSize = 6.dp
         )
+        if (showActiveNode && controller.isRunning && controller.activeNodeDisplay.isNotBlank()) {
+            Text(
+                text = controller.activeNodeDisplay.take(12),
+                style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp),
+                fontWeight = FontWeight.Bold,
+                color = accent,
+                maxLines = 1,
+            )
+            Text(
+                text = "·",
+                style = HudMonoTextStyle.copy(fontSize = 10.5.sp),
+                color = MaterialTheme.colorScheme.outline,
+            )
+        }
         Text(
             text = "↑${controller.compactUp} ↓${controller.compactDown}",
             style = HudMonoTextStyle.copy(fontSize = 10.5.sp, fontWeight = FontWeight.Bold),
@@ -1563,27 +1773,55 @@ private fun QuickHudConnectionsPane(
     connections: List<ConnectionInfo>,
     connRates: Map<String, ConnRate>,
     filter: ConnProtoFilter,
+    fgPkg: String,
+    fgLabel: String,
+    onlyFgApp: Boolean,
     contentHeightDp: Dp,
     accent: Color,
+    onToggleOnlyFgApp: () -> Unit,
     onChangeFilter: (ConnProtoFilter) -> Unit,
+    onQuickRuleFromConn: (ConnectionInfo) -> Unit,
     onCutSingle: (String) -> Unit,
     onCutAll: () -> Unit,
 ) {
     val ext = LocalCmfaColors.current
-    val filtered = remember(connections, connRates, filter) {
+    val fgConnCount = remember(connections, fgPkg) {
+        if (fgPkg.isBlank()) 0
+        else connections.count { c ->
+            c.packageKey.equals(fgPkg, ignoreCase = true) ||
+                c.process.contains(fgPkg, ignoreCase = true) ||
+                c.processPath.contains(fgPkg, ignoreCase = true)
+        }
+    }
+
+    val filtered = remember(connections, connRates, filter, fgPkg, onlyFgApp) {
         connections
             .filter { c ->
-                when (filter) {
+                val protoOk = when (filter) {
                     ConnProtoFilter.ALL -> true
                     ConnProtoFilter.TCP -> c.network.equals("tcp", ignoreCase = true)
                     ConnProtoFilter.UDP -> c.network.equals("udp", ignoreCase = true)
                     ConnProtoFilter.DNS -> c.destinationPort == "53" || c.destinationPort == "853" ||
                         c.host.contains("dns", ignoreCase = true)
                 }
+                val appOk = if (onlyFgApp && fgPkg.isNotBlank()) {
+                    c.packageKey.equals(fgPkg, ignoreCase = true) ||
+                        c.process.contains(fgPkg, ignoreCase = true) ||
+                        c.processPath.contains(fgPkg, ignoreCase = true)
+                } else true
+                protoOk && appOk
             }
-            .sortedByDescending { c ->
-                (connRates[c.id]?.totalBytesPerSec ?: 0L) * 1000L + (c.download + c.upload)
-            }
+            .sortedWith(
+                compareByDescending<ConnectionInfo> { c ->
+                    if (fgPkg.isNotBlank() && (
+                            c.packageKey.equals(fgPkg, ignoreCase = true) ||
+                                c.process.contains(fgPkg, ignoreCase = true)
+                        )
+                    ) 1 else 0
+                }.thenByDescending { c ->
+                    (connRates[c.id]?.totalBytesPerSec ?: 0L) * 1000L + (c.download + c.upload)
+                }
+            )
     }
 
     Column(
@@ -1603,6 +1841,19 @@ private fun QuickHudConnectionsPane(
                     .weight(1f)
                     .horizontalScroll(rememberScrollState())
             ) {
+                if (fgPkg.isNotBlank()) {
+                    val chipText = if (fgConnCount > 0) {
+                        "${fgLabel.ifBlank { stringResource(DesignR.string.opt_a11y_fg_filter_chip) }} · $fgConnCount"
+                    } else {
+                        fgLabel.ifBlank { stringResource(DesignR.string.opt_a11y_fg_filter_chip) }
+                    }
+                    HudFilterPill(
+                        label = chipText,
+                        selected = onlyFgApp,
+                        accentColor = ext.success,
+                        onClick = onToggleOnlyFgApp
+                    )
+                }
                 ConnProtoFilter.values().forEach { pf ->
                     HudFilterPill(
                         label = pf.name,
@@ -1667,10 +1918,17 @@ private fun QuickHudConnectionsPane(
             ) {
                 items(filtered, key = { it.id }) { c ->
                     val rate = connRates[c.id]
+                    val isFgRow = fgPkg.isNotBlank() && (
+                        c.packageKey.equals(fgPkg, ignoreCase = true) ||
+                            c.process.contains(fgPkg, ignoreCase = true) ||
+                            c.processPath.contains(fgPkg, ignoreCase = true)
+                        )
                     QuickConnRow(
                         conn = c,
                         rate = rate,
+                        isForegroundApp = isFgRow,
                         accent = accent,
+                        onAddRule = { onQuickRuleFromConn(c) },
                         onCut = { onCutSingle(c.id) }
                     )
                 }
@@ -1683,7 +1941,9 @@ private fun QuickHudConnectionsPane(
 private fun QuickConnRow(
     conn: ConnectionInfo,
     rate: ConnRate?,
+    isForegroundApp: Boolean,
     accent: Color,
+    onAddRule: () -> Unit,
     onCut: () -> Unit,
 ) {
     val ext = LocalCmfaColors.current
@@ -1700,8 +1960,17 @@ private fun QuickConnRow(
         modifier = Modifier
             .fillMaxWidth()
             .clip(shape)
-            .background(ext.recessedSurface.copy(alpha = if (ext.isDark) 0.90f else 0.74f))
-            .border(0.8.dp, ext.cardBorder, shape)
+            .background(
+                if (isForegroundApp) ext.success.copy(alpha = if (ext.isDark) 0.11f else 0.08f)
+                else ext.recessedSurface.copy(alpha = if (ext.isDark) 0.90f else 0.74f)
+            )
+            .border(
+                0.8.dp,
+                if (isForegroundApp) ext.success.copy(alpha = 0.45f) else ext.cardBorder,
+                shape
+            )
+            .tvFocusHighlight(10)
+            .bouncyClickable(pressedScale = 0.98f, onClick = onAddRule)
             .padding(horizontal = 9.dp, vertical = 6.dp)
     ) {
         Column(
@@ -1719,6 +1988,9 @@ private fun QuickConnRow(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(4.dp)
             ) {
+                if (isForegroundApp) {
+                    HudTechBadge(text = stringResource(DesignR.string.opt_a11y_fg_badge), accent = ext.success)
+                }
                 HudTechBadge(text = conn.network.ifBlank { "TCP" }, accent = accent)
                 HudTechBadge(text = conn.outboundNode.take(12), accent = ext.accentViolet)
                 Text(
@@ -1762,10 +2034,16 @@ private fun QuickConnRow(
 @Composable
 private fun QuickHudLogsPane(
     messages: List<LogMessage>,
+    connections: List<ConnectionInfo>,
+    fgPkg: String,
+    fgLabel: String,
+    onlyFgApp: Boolean,
     paused: Boolean,
     recOn: Boolean,
     contentHeightDp: Dp,
     accent: Color,
+    onToggleOnlyFgApp: () -> Unit,
+    onQuickRuleFromLog: (QuickRuleSeed) -> Unit,
     onToggleRec: () -> Unit,
     onTogglePause: () -> Unit,
     onCopy: () -> Unit,
@@ -1776,9 +2054,36 @@ private fun QuickHudLogsPane(
     val listState = rememberLazyListState()
     val timeFmt = remember { SimpleDateFormat("HH:mm:ss", Locale.getDefault()) }
 
-    LaunchedEffect(messages.size, paused) {
-        if (!paused && messages.isNotEmpty()) {
-            runCatching { listState.scrollToItem(messages.lastIndex) }
+    val fgActiveHosts = remember(connections, fgPkg) {
+        if (fgPkg.isBlank()) emptySet()
+        else buildSet {
+            connections.forEach { c ->
+                if (c.packageKey.equals(fgPkg, ignoreCase = true) ||
+                    c.process.contains(fgPkg, ignoreCase = true)
+                ) {
+                    c.host.takeIf { it.isNotBlank() }?.let { add(it.lowercase(Locale.ROOT)) }
+                    c.sniffHost.takeIf { it.isNotBlank() }?.let { add(it.lowercase(Locale.ROOT)) }
+                    c.destinationIP.takeIf { it.isNotBlank() }?.let { add(it) }
+                }
+            }
+        }
+    }
+
+    val displayedMessages = remember(messages, onlyFgApp, fgPkg, fgActiveHosts) {
+        if (!onlyFgApp || fgPkg.isBlank()) {
+            messages
+        } else {
+            messages.filter { msg ->
+                val raw = msg.message
+                raw.contains(fgPkg, ignoreCase = true) ||
+                    fgActiveHosts.any { token -> raw.contains(token, ignoreCase = true) }
+            }
+        }
+    }
+
+    LaunchedEffect(displayedMessages.size, paused) {
+        if (!paused && displayedMessages.isNotEmpty()) {
+            runCatching { listState.scrollToItem(displayedMessages.lastIndex) }
         }
     }
 
@@ -1795,6 +2100,15 @@ private fun QuickHudLogsPane(
                 .fillMaxWidth()
                 .horizontalScroll(rememberScrollState())
         ) {
+            if (fgPkg.isNotBlank()) {
+                HudFilterPill(
+                    label = fgLabel.ifBlank { stringResource(DesignR.string.opt_a11y_fg_filter_chip) },
+                    selected = onlyFgApp,
+                    accentColor = ext.success,
+                    onClick = onToggleOnlyFgApp
+                )
+            }
+
             val recColor = if (recOn) ext.success else accent
             Row(
                 verticalAlignment = Alignment.CenterVertically,
@@ -1845,7 +2159,7 @@ private fun QuickHudLogsPane(
                 .border(0.9.dp, Color.White.copy(alpha = 0.10f), RoundedCornerShape(12.dp))
                 .padding(horizontal = 9.dp, vertical = 7.dp)
         ) {
-            if (messages.isEmpty()) {
+            if (displayedMessages.isEmpty()) {
                 Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
                     Text(
                         text = stringResource(DesignR.string.opt_qhud_log_empty),
@@ -1859,7 +2173,7 @@ private fun QuickHudLogsPane(
                     verticalArrangement = Arrangement.spacedBy(3.5.dp),
                     modifier = Modifier.fillMaxSize()
                 ) {
-                    items(messages) { msg ->
+                    items(displayedMessages) { msg ->
                         val lvlColor = when (msg.level) {
                             LogMessage.Level.Error -> Color(0xFFFB7185)
                             LogMessage.Level.Warning -> Color(0xFFFBBF24)
@@ -1867,6 +2181,7 @@ private fun QuickHudLogsPane(
                             else -> Color(0xFF38BDF8)
                         }
                         val ts = remember(msg.time) { timeFmt.format(msg.time ?: Date()) }
+                        val parsedSeed = remember(msg.message) { extractQuickRuleSeedFromLog(msg.message) }
                         Text(
                             text = buildAnnotatedString {
                                 pushStyle(SpanStyle(color = Color(0xFF64748B)))
@@ -1881,6 +2196,15 @@ private fun QuickHudLogsPane(
                             },
                             style = HudMonoTextStyle.copy(fontSize = 10.sp, lineHeight = 14.sp),
                             color = Color(0xFFE2E8F0),
+                            modifier = if (parsedSeed != null) {
+                                Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(4.dp))
+                                    .tvFocusHighlight(4)
+                                    .bouncyClickable(pressedScale = 0.99f) {
+                                        onQuickRuleFromLog(parsedSeed)
+                                    }
+                            } else Modifier.fillMaxWidth()
                         )
                     }
                 }
@@ -1924,6 +2248,10 @@ private fun SmallLogToolChip(
 
 @Composable
 private fun QuickHudShortcutsPane(
+    controller: QuickHudController,
+    fgPkg: String,
+    fgLabel: String,
+    contentHeightDp: Dp,
     running: Boolean,
     connCount: Int,
     recOn: Boolean,
@@ -1935,12 +2263,131 @@ private fun QuickHudShortcutsPane(
     onOpenDiagnostics: () -> Unit,
     onOpenDashboard: () -> Unit,
 ) {
+    val context = LocalContext.current
     val ext = LocalCmfaColors.current
 
     Column(
         verticalArrangement = Arrangement.spacedBy(7.dp),
-        modifier = Modifier.fillMaxWidth()
+        modifier = Modifier
+            .fillMaxWidth()
+            .then(
+                if (fgPkg.isNotBlank()) {
+                    Modifier
+                        .heightIn(max = contentHeightDp.coerceAtLeast(220.dp))
+                        .verticalScroll(rememberScrollState())
+                } else Modifier
+            )
     ) {
+        // Foreground-App Context Console Pod (when Accessibility detected an external app)
+        if (fgPkg.isNotBlank()) {
+            val fgIcon = remember(fgPkg) { ForegroundAppTracker.resolveAppIcon(context, fgPkg) }
+            val fgConns = remember(controller.connections, fgPkg) {
+                controller.connections.filter { controller.doesConnMatchApp(it, fgPkg) }
+            }
+            val topRoute = remember(fgConns) {
+                fgConns.firstOrNull()?.outboundNode.orEmpty()
+            }
+            val inAutoStart = remember(fgPkg, controller.fgSceneStateVersion) {
+                controller.isAppInAutoStart(fgPkg)
+            }
+            val assignedMode = remember(fgPkg, controller.fgSceneStateVersion) {
+                controller.getAppSceneMode(fgPkg)
+            }
+            val podShape = RoundedCornerShape(13.dp)
+
+            Column(
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(podShape)
+                    .background(accent.copy(alpha = if (ext.isDark) 0.11f else 0.08f))
+                    .border(0.9.dp, accent.copy(alpha = 0.42f), podShape)
+                    .padding(10.dp)
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    if (fgIcon != null) {
+                        Image(
+                            bitmap = fgIcon,
+                            contentDescription = null,
+                            modifier = Modifier
+                                .size(26.dp)
+                                .clip(RoundedCornerShape(6.dp))
+                        )
+                    } else {
+                        HudIconBadge(icon = Icons.Rounded.Apps, tint = accent)
+                    }
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = stringResource(DesignR.string.opt_a11y_fg_card_title, fgLabel.ifBlank { fgPkg }),
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Text(
+                            text = if (fgConns.isNotEmpty()) {
+                                stringResource(
+                                    DesignR.string.opt_a11y_fg_card_active_fmt,
+                                    fgConns.size,
+                                    topRoute.ifBlank { "DIRECT" }
+                                )
+                            } else {
+                                stringResource(DesignR.string.opt_a11y_fg_card_idle)
+                            },
+                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    HudFilterPill(
+                        label = stringResource(DesignR.string.opt_a11y_fg_btn_add_rule),
+                        selected = true,
+                        accentColor = accent,
+                        onClick = { controller.openQuickRuleForApp(fgPkg) }
+                    )
+                    HudFilterPill(
+                        label = stringResource(
+                            if (inAutoStart) DesignR.string.opt_a11y_fg_btn_autostart_on
+                            else DesignR.string.opt_a11y_fg_btn_autostart_off
+                        ),
+                        selected = inAutoStart,
+                        accentColor = ext.success,
+                        onClick = { controller.toggleAppAutoStart(fgPkg) }
+                    )
+                }
+
+                // Per-App Scene Mode quick-bind strip (Follow | Rule | Global | Direct)
+                val modeChoices = listOf(
+                    null to stringResource(DesignR.string.opt_a11y_fg_mode_follow),
+                    "Rule" to stringResource(DesignR.string.opt_mode_rule),
+                    "Global" to stringResource(DesignR.string.opt_mode_global),
+                    "Direct" to stringResource(DesignR.string.opt_mode_direct),
+                )
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    modeChoices.forEach { (modeKey, modeText) ->
+                        val isSel = (modeKey == null && assignedMode == null) ||
+                            (modeKey != null && assignedMode.equals(modeKey, ignoreCase = true))
+                        HudFilterPill(
+                            label = modeText,
+                            selected = isSel,
+                            accentColor = if (modeKey == "Direct") ext.success else ext.accentViolet,
+                            onClick = { controller.setAppSceneMode(fgPkg, modeKey) },
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                }
+            }
+        }
+
         Row(
             horizontalArrangement = Arrangement.spacedBy(7.dp),
             modifier = Modifier.fillMaxWidth()
@@ -1984,12 +2431,12 @@ private fun QuickHudShortcutsPane(
                 modifier = Modifier.weight(1f)
             )
             ShortcutBentoActionTile(
-                icon = Icons.Rounded.Shield,
-                title = stringResource(DesignR.string.opt_qhud_sc_diag_title),
-                subtitle = stringResource(DesignR.string.opt_qhud_sc_diag_sub),
+                icon = Icons.Rounded.AutoAwesomeMotion,
+                title = stringResource(DesignR.string.opt_on_demand),
+                subtitle = stringResource(DesignR.string.opt_on_demand_summary),
                 tint = accent,
                 enabled = true,
-                onClick = onOpenDiagnostics,
+                onClick = controller::openSmartScenesSettings,
                 modifier = Modifier.weight(1f)
             )
         }

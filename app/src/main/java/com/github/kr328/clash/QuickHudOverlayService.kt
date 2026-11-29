@@ -10,6 +10,7 @@ import android.os.Build
 import android.os.IBinder
 import android.view.ContextThemeWrapper
 import android.view.Gravity
+import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.WindowManager
 import android.widget.FrameLayout
@@ -40,7 +41,9 @@ import com.github.kr328.clash.common.compat.pendingIntentFlags
 import com.github.kr328.clash.common.compat.startForegroundCompat
 import com.github.kr328.clash.common.constants.Intents
 import com.github.kr328.clash.design.R as DesignR
+import com.github.kr328.clash.design.util.TvCompat
 import com.github.kr328.clash.remote.Remote
+import com.github.kr328.clash.service.store.ServiceStore
 import com.github.kr328.clash.ui.theme.CmfaTheme
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.MainScope
@@ -49,11 +52,12 @@ import java.util.Locale
 import kotlin.math.roundToInt
 
 /**
- * True non-blocking system floating overlay hosting the Quick HUD Control Pod.
- *
- * Uses [WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE] + [WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL]
- * so all touches outside the floating card pass directly through to apps underneath, allowing the
- * user to operate browsers/apps while observing real-time Clash logs and active connections.
+ * Dual-backend floating Quick HUD Overlay supporting:
+ * 1. Permission-free [WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY] via [CmfaAccessibilityService]
+ *    (works on Android TV / Sony Bravia / Android Go without SYSTEM_ALERT_WINDOW)
+ * 2. Standard [WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY]
+ * 3. Seamless TV D-Pad interactive focus takeover when expanded + non-focusable corner mini badge when collapsed,
+ *    so underlying video players never pause!
  */
 class QuickHudOverlayService : Service(), CoroutineScope by MainScope() {
 
@@ -62,31 +66,39 @@ class QuickHudOverlayService : Service(), CoroutineScope by MainScope() {
     private var layoutParams: WindowManager.LayoutParams? = null
     private var lifecycleOwner: OverlayComposeOwner? = null
     private var controller: QuickHudController? = null
+    private var usingAccessibilityOverlay = false
 
     private var isMinimized by mutableStateOf(false)
+    private var interactiveDpadFocus by mutableStateOf(false)
     private var overlayAlpha by mutableFloatStateOf(0.94f)
-    private var contentHeightDp by mutableFloatStateOf(190f)
+    private var contentHeightDp by mutableFloatStateOf(205f)
+    private var tvCorner by mutableStateOf("top_end")
 
-    // Saved expanded position so minimizing/expanding restores gracefully
+    // Saved expanded / mini positions
     private var expandedX: Int = 0
     private var expandedY: Int = 0
     private var miniX: Int = 0
     private var miniY: Int = 0
     private var miniPositionInitialized = false
+    private var customDraggedExpanded = false
 
-    // Raw screen-coordinate drag/resize anchor state (prevents WindowManager coordinate feedback jitter)
+    // Raw screen-coordinate drag/resize anchor state
     private var dragStartRawX = 0f
     private var dragStartRawY = 0f
     private var dragStartWinX = 0
     private var dragStartWinY = 0
     private var resizeStartRawY = 0f
-    private var resizeStartHeightDp = 190f
+    private var resizeStartHeightDp = 205f
 
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onCreate() {
         super.onCreate()
         running = true
+        tvCorner = ServiceStore(this).tvOverlayCorner
+        if (TvCompat.isTelevision(this)) {
+            contentHeightDp = 240f
+        }
         Remote.acquireOverlayBinding()
         createNotificationChannel()
         showForegroundNotification()
@@ -98,9 +110,48 @@ class QuickHudOverlayService : Service(), CoroutineScope by MainScope() {
                 stopSelf()
                 return START_NOT_STICKY
             }
+
             Intents.ACTION_QUICK_HUD_OVERLAY_TOGGLE_MINI -> {
                 if (overlayRoot != null) {
                     setMinimizedState(!isMinimized)
+                }
+                return START_NOT_STICKY
+            }
+
+            Intents.ACTION_QUICK_HUD_OVERLAY_REBIND_A11Y -> {
+                if (usingAccessibilityOverlay && !CmfaAccessibilityService.isConnected) {
+                    val currentTab = controller?.activeTab ?: QuickHudTab.PROXIES
+                    detachOverlayWindow()
+                    if (!hasSystemOverlayPermission(this) || !attachOverlayWindow(currentTab)) {
+                        stopSelf()
+                    }
+                }
+                return START_NOT_STICKY
+            }
+
+            Intents.ACTION_QUICK_HUD_OVERLAY_TOGGLE -> {
+                val wantFocus = intent.getBooleanExtra(
+                    Intents.EXTRA_QUICK_HUD_INTERACTIVE_FOCUS,
+                    TvCompat.isTelevision(this)
+                )
+                if (!canDrawQuickHudOverlay(this)) {
+                    fallbackToDialogActivity(intent.getStringExtra(Intents.EXTRA_QUICK_HUD_TAB))
+                    stopSelf()
+                    return START_NOT_STICKY
+                }
+
+                if (overlayRoot == null) {
+                    interactiveDpadFocus = wantFocus
+                    val tab = parseQuickHudTab(intent.getStringExtra(Intents.EXTRA_QUICK_HUD_TAB))
+                    if (!attachOverlayWindow(tab)) {
+                        fallbackToDialogActivity(tab.toExtraKey())
+                        stopSelf()
+                    }
+                } else if (isMinimized) {
+                    interactiveDpadFocus = wantFocus
+                    setMinimizedState(false)
+                } else {
+                    handleDismissOrCollapse()
                 }
                 return START_NOT_STICKY
             }
@@ -111,6 +162,12 @@ class QuickHudOverlayService : Service(), CoroutineScope by MainScope() {
             stopSelf()
             return START_NOT_STICKY
         }
+
+        val wantFocus = intent?.getBooleanExtra(
+            Intents.EXTRA_QUICK_HUD_INTERACTIVE_FOCUS,
+            TvCompat.isTelevision(this)
+        ) ?: TvCompat.isTelevision(this)
+        interactiveDpadFocus = wantFocus
 
         val tab = parseQuickHudTab(intent?.getStringExtra(Intents.EXTRA_QUICK_HUD_TAB))
         if (overlayRoot == null) {
@@ -123,6 +180,8 @@ class QuickHudOverlayService : Service(), CoroutineScope by MainScope() {
             controller?.selectTab(tab)
             if (isMinimized) {
                 setMinimizedState(false)
+            } else {
+                syncWindowFocusFlags()
             }
         }
         return START_NOT_STICKY
@@ -150,9 +209,24 @@ class QuickHudOverlayService : Service(), CoroutineScope by MainScope() {
         super.onDestroy()
     }
 
+    private fun handleDismissOrCollapse() {
+        val store = ServiceStore(this)
+        if (TvCompat.isTelevision(this) && store.tvCloseToMiniCapsule && !isMinimized) {
+            setMinimizedState(true)
+        } else {
+            stopSelf()
+        }
+    }
+
     private fun attachOverlayWindow(initialTab: QuickHudTab): Boolean {
-        val wm = getSystemService<WindowManager>() ?: return false
-        windowManager = wm
+        val store = ServiceStore(this)
+        tvCorner = store.tvOverlayCorner
+
+        // Resolve WindowManager & Window Type: prefer Accessibility Overlay when connected
+        val a11yInstance = CmfaAccessibilityService.instance
+        val tryA11yFirst = Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP_MR1 &&
+            a11yInstance != null &&
+            (store.preferAccessibilityOverlay || !hasSystemOverlayPermission(this))
 
         val themedCtx = buildThemedUiContext()
         val owner = OverlayComposeOwner().apply {
@@ -166,12 +240,27 @@ class QuickHudOverlayService : Service(), CoroutineScope by MainScope() {
             onLaunchActivity = { actIntent ->
                 runCatching { startActivity(actIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
             },
-            onDismiss = { stopSelf() }
+            onDismiss = { handleDismissOrCollapse() },
+            onInlineInputModeChanged = {
+                syncWindowFocusFlags()
+            }
         )
         controller = ctrl
         ctrl.start(initialTab)
 
-        val root = OverlayRootLayout(themedCtx)
+        val root = OverlayRootLayout(
+            context = themedCtx,
+            onBackPressed = ::handleOverlayBackKey,
+            onCycleTabByKey = ::cycleTabByDirection,
+            onOutsideTouch = {
+                if (interactiveDpadFocus && !TvCompat.isTelevision(this) && ctrl.inlineQuickRuleSeed == null) {
+                    interactiveDpadFocus = false
+                    syncWindowFocusFlags()
+                }
+            }
+        )
+
+        val isTvDevice = TvCompat.isTelevision(this)
         val composeView = ComposeView(themedCtx).apply {
             setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnLifecycleDestroyed(owner))
             setContent {
@@ -180,6 +269,7 @@ class QuickHudOverlayService : Service(), CoroutineScope by MainScope() {
                         QuickHudMiniCapsule(
                             controller = ctrl,
                             overlayAlpha = overlayAlpha,
+                            showActiveNode = isTvDevice,
                             onExpand = { setMinimizedState(false) },
                             onDragStart = { beginDrag(root) },
                             onDragMove = { continueDrag(root) },
@@ -188,15 +278,17 @@ class QuickHudOverlayService : Service(), CoroutineScope by MainScope() {
                         QuickHudPodCard(
                             controller = ctrl,
                             isFloatingOverlay = true,
+                            isTvOverlay = isTvDevice,
                             overlayAlpha = overlayAlpha,
                             contentHeightDp = contentHeightDp.dp,
                             onCycleOpacity = ::cycleOpacity,
+                            onCycleCornerDock = ::cycleCornerDock,
                             onMinimize = { setMinimizedState(true) },
                             onDragStart = { beginDrag(root) },
                             onDragMove = { continueDrag(root) },
                             onResizeStart = { beginResize(root) },
                             onResizeMove = { continueResize(root) },
-                            onDismiss = { stopSelf() },
+                            onDismiss = { handleDismissOrCollapse() },
                         )
                     }
                 }
@@ -214,36 +306,67 @@ class QuickHudOverlayService : Service(), CoroutineScope by MainScope() {
             )
         )
 
-        val dm = resources.displayMetrics
         val expandedWidth = computeExpandedWidthPx()
-        expandedX = ((dm.widthPixels - expandedWidth) / 2).coerceAtLeast(0)
-        expandedY = getStatusBarHeightPx() + (10 * dm.density).roundToInt()
+        val (initX, initY) = computeDockedExpandedPosition(expandedWidth)
+        expandedX = initX
+        expandedY = initY
 
-        val windowType = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
-        } else {
-            @Suppress("DEPRECATION")
-            WindowManager.LayoutParams.TYPE_PHONE
+        val baseFlags = computeWindowFlags(minimized = isMinimized, ctrl = ctrl)
+
+        var added = false
+        if (tryA11yFirst) {
+            val a11yWm = a11yInstance?.getSystemService<WindowManager>()
+            if (a11yWm != null) {
+                val a11yParams = WindowManager.LayoutParams(
+                    expandedWidth,
+                    WindowManager.LayoutParams.WRAP_CONTENT,
+                    WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+                    baseFlags,
+                    PixelFormat.TRANSLUCENT
+                ).apply {
+                    gravity = Gravity.TOP or Gravity.START
+                    x = expandedX
+                    y = expandedY
+                }
+                added = runCatching {
+                    a11yWm.addView(root, a11yParams)
+                    windowManager = a11yWm
+                    layoutParams = a11yParams
+                    usingAccessibilityOverlay = true
+                    true
+                }.getOrDefault(false)
+            }
         }
 
-        val params = WindowManager.LayoutParams(
-            expandedWidth,
-            WindowManager.LayoutParams.WRAP_CONTENT,
-            windowType,
-            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
-                WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
-                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
-            PixelFormat.TRANSLUCENT
-        ).apply {
-            gravity = Gravity.TOP or Gravity.START
-            x = expandedX
-            y = expandedY
+        if (!added && hasSystemOverlayPermission(this)) {
+            val sysWm = getSystemService<WindowManager>()
+            if (sysWm != null) {
+                val sysType = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
+                } else {
+                    @Suppress("DEPRECATION")
+                    WindowManager.LayoutParams.TYPE_PHONE
+                }
+                val sysParams = WindowManager.LayoutParams(
+                    expandedWidth,
+                    WindowManager.LayoutParams.WRAP_CONTENT,
+                    sysType,
+                    baseFlags,
+                    PixelFormat.TRANSLUCENT
+                ).apply {
+                    gravity = Gravity.TOP or Gravity.START
+                    x = expandedX
+                    y = expandedY
+                }
+                added = runCatching {
+                    sysWm.addView(root, sysParams)
+                    windowManager = sysWm
+                    layoutParams = sysParams
+                    usingAccessibilityOverlay = false
+                    true
+                }.getOrDefault(false)
+            }
         }
-
-        val added = runCatching {
-            wm.addView(root, params)
-            true
-        }.getOrDefault(false)
 
         if (!added) {
             owner.performDestroy()
@@ -254,9 +377,130 @@ class QuickHudOverlayService : Service(), CoroutineScope by MainScope() {
         }
 
         overlayRoot = root
-        layoutParams = params
         owner.performResume()
+        if (shouldOverlayBeFocusable(isMinimized, ctrl)) {
+            root.post { root.requestFocus() }
+        }
         return true
+    }
+
+    private fun shouldOverlayBeFocusable(minimized: Boolean, ctrl: QuickHudController?): Boolean {
+        if (minimized) return false
+        if (interactiveDpadFocus || TvCompat.isTelevision(this)) return true
+        return ctrl?.inlineQuickRuleSeed != null
+    }
+
+    private fun computeWindowFlags(minimized: Boolean, ctrl: QuickHudController?): Int {
+        return if (shouldOverlayBeFocusable(minimized, ctrl)) {
+            WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
+                WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH or
+                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
+        } else {
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
+                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
+        }
+    }
+
+    private fun syncWindowFocusFlags() {
+        val lp = layoutParams ?: return
+        val root = overlayRoot ?: return
+        val desiredFlags = computeWindowFlags(isMinimized, controller)
+        if (lp.flags != desiredFlags) {
+            lp.flags = desiredFlags
+            runCatching { windowManager?.updateViewLayout(root, lp) }
+            if (shouldOverlayBeFocusable(isMinimized, controller)) {
+                root.post { root.requestFocus() }
+            }
+        }
+    }
+
+    private fun handleOverlayBackKey(): Boolean {
+        val ctrl = controller
+        if (ctrl != null) {
+            if (ctrl.inlineQuickRuleSeed != null) {
+                ctrl.inlineQuickRuleSeed = null
+                syncWindowFocusFlags()
+                return true
+            }
+            if (ctrl.inspectingProxy != null) {
+                ctrl.inspectingProxy = null
+                return true
+            }
+        }
+        handleDismissOrCollapse()
+        return true
+    }
+
+    private fun cycleTabByDirection(delta: Int) {
+        val ctrl = controller ?: return
+        val tabs = QuickHudTab.values()
+        val nextIdx = (ctrl.activeTab.ordinal + delta + tabs.size) % tabs.size
+        ctrl.selectTab(tabs[nextIdx])
+    }
+
+    private fun cycleCornerDock() {
+        val order = listOf("top_end", "bottom_end", "bottom_start", "top_start", "center")
+        val next = order[(order.indexOf(tvCorner).coerceAtLeast(0) + 1) % order.size]
+        tvCorner = next
+        ServiceStore(this).tvOverlayCorner = next
+        customDraggedExpanded = false
+
+        val lp = layoutParams ?: return
+        val root = overlayRoot ?: return
+        if (!isMinimized) {
+            val (tx, ty) = computeDockedExpandedPosition(lp.width.takeIf { it > 0 } ?: computeExpandedWidthPx())
+            clampAndApplyWindowPosition(tx, ty, root, lp)
+        }
+    }
+
+    private fun computeDockedExpandedPosition(expandedWidth: Int): Pair<Int, Int> {
+        val dm = resources.displayMetrics
+        val isTv = TvCompat.isTelevision(this)
+        val marginH = ((if (isTv) 24 else 12) * dm.density).roundToInt()
+        val marginTop = if (isTv) (22 * dm.density).roundToInt() else getStatusBarHeightPx() + (10 * dm.density).roundToInt()
+        val marginBottom = ((if (isTv) 28 else 24) * dm.density).roundToInt()
+        val estimatedHeight = ((contentHeightDp + 165f) * dm.density).roundToInt()
+
+        if (!isTv && !customDraggedExpanded && tvCorner == "top_end") {
+            // Keep centered top default on handheld phones unless user clicks dock button
+            val cx = ((dm.widthPixels - expandedWidth) / 2).coerceAtLeast(0)
+            return cx to marginTop
+        }
+
+        return when (tvCorner) {
+            "top_start" -> marginH to marginTop
+            "bottom_end" -> (dm.widthPixels - expandedWidth - marginH).coerceAtLeast(0) to
+                (dm.heightPixels - estimatedHeight - marginBottom).coerceAtLeast(marginTop)
+            "bottom_start" -> marginH to
+                (dm.heightPixels - estimatedHeight - marginBottom).coerceAtLeast(marginTop)
+            "center" -> ((dm.widthPixels - expandedWidth) / 2).coerceAtLeast(0) to
+                ((dm.heightPixels - estimatedHeight) / 2).coerceAtLeast(marginTop)
+            else -> (dm.widthPixels - expandedWidth - marginH).coerceAtLeast(0) to marginTop
+        }
+    }
+
+    private fun computeDockedMiniPosition(): Pair<Int, Int> {
+        val dm = resources.displayMetrics
+        val isTv = TvCompat.isTelevision(this)
+        val marginH = ((if (isTv) 24 else 12) * dm.density).roundToInt()
+        val marginTop = if (isTv) (20 * dm.density).roundToInt() else getStatusBarHeightPx() + (8 * dm.density).roundToInt()
+        val marginBottom = ((if (isTv) 24 else 20) * dm.density).roundToInt()
+        val estMiniWidth = ((if (isTv) 230 else 150) * dm.density).roundToInt()
+        val estMiniHeight = (38 * dm.density).roundToInt()
+
+        if (!isTv && !miniPositionInitialized) {
+            return marginH to expandedY.coerceAtLeast(marginTop)
+        }
+
+        return when (tvCorner) {
+            "top_start" -> marginH to marginTop
+            "bottom_end" -> (dm.widthPixels - estMiniWidth - marginH).coerceAtLeast(0) to
+                (dm.heightPixels - estMiniHeight - marginBottom).coerceAtLeast(marginTop)
+            "bottom_start" -> marginH to
+                (dm.heightPixels - estMiniHeight - marginBottom).coerceAtLeast(marginTop)
+            else -> (dm.widthPixels - estMiniWidth - marginH).coerceAtLeast(0) to marginTop
+        }
     }
 
     private fun detachOverlayWindow() {
@@ -266,6 +510,8 @@ class QuickHudOverlayService : Service(), CoroutineScope by MainScope() {
         if (root != null) {
             runCatching { windowManager?.removeViewImmediate(root) }
         }
+        windowManager = null
+        usingAccessibilityOverlay = false
         lifecycleOwner?.performDestroy()
         lifecycleOwner = null
     }
@@ -282,16 +528,18 @@ class QuickHudOverlayService : Service(), CoroutineScope by MainScope() {
         if (isMinimized == minimized) return
         val lp = layoutParams ?: return
         val root = overlayRoot ?: return
-        val dm = resources.displayMetrics
 
         if (minimized) {
             expandedX = lp.x
             expandedY = lp.y
+            controller?.inlineQuickRuleSeed = null
             isMinimized = true
             lp.width = WindowManager.LayoutParams.WRAP_CONTENT
-            if (!miniPositionInitialized) {
-                miniX = (12 * dm.density).roundToInt()
-                miniY = expandedY.coerceAtLeast(getStatusBarHeightPx() + (8 * dm.density).roundToInt())
+            lp.flags = computeWindowFlags(minimized = true, ctrl = controller)
+            if (!miniPositionInitialized || TvCompat.isTelevision(this)) {
+                val (mx, my) = computeDockedMiniPosition()
+                miniX = mx
+                miniY = my
                 miniPositionInitialized = true
             }
             clampAndApplyWindowPosition(miniX, miniY, root, lp)
@@ -300,7 +548,11 @@ class QuickHudOverlayService : Service(), CoroutineScope by MainScope() {
             miniY = lp.y
             isMinimized = false
             lp.width = computeExpandedWidthPx()
+            lp.flags = computeWindowFlags(minimized = false, ctrl = controller)
             clampAndApplyWindowPosition(expandedX, expandedY, root, lp)
+            if (shouldOverlayBeFocusable(false, controller)) {
+                root.post { root.requestFocus() }
+            }
         }
     }
 
@@ -314,6 +566,7 @@ class QuickHudOverlayService : Service(), CoroutineScope by MainScope() {
 
     private fun continueDrag(root: OverlayRootLayout) {
         val lp = layoutParams ?: return
+        if (!isMinimized) customDraggedExpanded = true
         val nextX = dragStartWinX + (root.lastRawX - dragStartRawX).roundToInt()
         val nextY = dragStartWinY + (root.lastRawY - dragStartRawY).roundToInt()
         clampAndApplyWindowPosition(nextX, nextY, root, lp)
@@ -327,8 +580,8 @@ class QuickHudOverlayService : Service(), CoroutineScope by MainScope() {
     private fun continueResize(root: OverlayRootLayout) {
         val density = resources.displayMetrics.density.coerceAtLeast(1f)
         val deltaDp = (root.lastRawY - resizeStartRawY) / density
-        val maxContentDp = ((resources.displayMetrics.heightPixels / density) * 0.52f).coerceIn(220f, 440f)
-        contentHeightDp = (resizeStartHeightDp + deltaDp).coerceIn(120f, maxContentDp)
+        val maxContentDp = ((resources.displayMetrics.heightPixels / density) * 0.56f).coerceIn(220f, 460f)
+        contentHeightDp = (resizeStartHeightDp + deltaDp).coerceIn(130f, maxContentDp)
     }
 
     private fun clampAndApplyWindowPosition(
@@ -341,8 +594,8 @@ class QuickHudOverlayService : Service(), CoroutineScope by MainScope() {
         val viewW = if (lp.width > 0) lp.width else root.width.coerceAtLeast((140 * dm.density).roundToInt())
         val viewH = root.height.coerceAtLeast((44 * dm.density).roundToInt())
         val maxX = (dm.widthPixels - viewW).coerceAtLeast(0)
-        val minY = getStatusBarHeightPx() / 2
-        val maxY = (dm.heightPixels - viewH - (16 * dm.density).roundToInt()).coerceAtLeast(minY)
+        val minY = if (TvCompat.isTelevision(this)) (12 * dm.density).roundToInt() else getStatusBarHeightPx() / 2
+        val maxY = (dm.heightPixels - viewH - (14 * dm.density).roundToInt()).coerceAtLeast(minY)
 
         lp.x = targetX.coerceIn(0, maxX)
         lp.y = targetY.coerceIn(minY, maxY)
@@ -358,7 +611,12 @@ class QuickHudOverlayService : Service(), CoroutineScope by MainScope() {
 
     private fun computeExpandedWidthPx(): Int {
         val dm = resources.displayMetrics
-        val maxDp = if (dm.widthPixels / dm.density >= 600f) 440f else 370f
+        val widthDp = dm.widthPixels / dm.density
+        val maxDp = when {
+            TvCompat.isTelevision(this) || widthDp >= 840f -> 490f
+            widthDp >= 600f -> 440f
+            else -> 374f
+        }
         val desired = (dm.widthPixels * 0.90f).roundToInt()
         return desired.coerceAtMost((maxDp * dm.density).roundToInt())
     }
@@ -455,16 +713,55 @@ class QuickHudOverlayService : Service(), CoroutineScope by MainScope() {
         startForegroundCompat(R.id.nf_quick_hud_overlay, notification)
     }
 
-    private class OverlayRootLayout(context: Context) : FrameLayout(context) {
+    private class OverlayRootLayout(
+        context: Context,
+        private val onBackPressed: () -> Boolean,
+        private val onCycleTabByKey: (Int) -> Unit,
+        private val onOutsideTouch: () -> Unit,
+    ) : FrameLayout(context) {
         var lastRawX: Float = 0f
             private set
         var lastRawY: Float = 0f
             private set
 
+        init {
+            isFocusable = true
+            isFocusableInTouchMode = true
+        }
+
         override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
+            if (ev.actionMasked == MotionEvent.ACTION_OUTSIDE) {
+                onOutsideTouch()
+                return false
+            }
             lastRawX = ev.rawX
             lastRawY = ev.rawY
             return super.dispatchTouchEvent(ev)
+        }
+
+        override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+            if (TvCompat.isDpadKey(event.keyCode)) {
+                TvCompat.dpadSessionActive = true
+            }
+            if (event.keyCode == KeyEvent.KEYCODE_BACK || event.keyCode == KeyEvent.KEYCODE_ESCAPE) {
+                if (event.action == KeyEvent.ACTION_UP && !event.isCanceled) {
+                    if (onBackPressed()) return true
+                }
+                return true
+            }
+            if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
+                when (event.keyCode) {
+                    KeyEvent.KEYCODE_BUTTON_L1, KeyEvent.KEYCODE_CHANNEL_DOWN -> {
+                        onCycleTabByKey(-1)
+                        return true
+                    }
+                    KeyEvent.KEYCODE_BUTTON_R1, KeyEvent.KEYCODE_CHANNEL_UP -> {
+                        onCycleTabByKey(1)
+                        return true
+                    }
+                }
+            }
+            return super.dispatchKeyEvent(event)
         }
     }
 
