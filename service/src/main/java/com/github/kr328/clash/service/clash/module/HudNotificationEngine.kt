@@ -250,10 +250,10 @@ class HudNotificationEngine(private val service: Service) {
                         pickedGroup = gName
                         pickedNode = grp.now
                         val directLeaf = grp.proxies.firstOrNull { it.name == grp.now }
-                        pickedDelay = if (directLeaf != null && !directLeaf.isGroup && directLeaf.delay in 1 until 65535) {
-                            directLeaf.delay
-                        } else {
-                            resolveLeafDelayInProcess(grp.now, 0)
+                        pickedDelay = when {
+                            directLeaf == null -> 0
+                            !directLeaf.isGroup -> if (directLeaf.delay in 1 until 65535) directLeaf.delay else 0
+                            else -> resolveLeafDelayInProcess(directLeaf.name, 0)
                         }
                         if (grp.type == "Selector") break
                     }
@@ -274,11 +274,11 @@ class HudNotificationEngine(private val service: Service) {
         if (depth > 4 || targetName.isBlank()) return 0
         val sub = runCatching { Clash.queryGroup(targetName, ProxySort.Default) }.getOrNull()
         if (sub != null && sub.proxies.isNotEmpty() && sub.now.isNotBlank() && sub.now != targetName) {
-            val matched = sub.proxies.firstOrNull { it.name == sub.now }
-            if (matched != null && !matched.isGroup && matched.delay in 1 until 65535) {
-                return matched.delay
+            val matched = sub.proxies.firstOrNull { it.name == sub.now } ?: return 0
+            if (!matched.isGroup) {
+                return if (matched.delay in 1 until 65535) matched.delay else 0
             }
-            return resolveLeafDelayInProcess(sub.now, depth + 1)
+            return resolveLeafDelayInProcess(matched.name, depth + 1)
         }
         return 0
     }

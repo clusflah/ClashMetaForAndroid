@@ -16,6 +16,7 @@ data class ExtendedOverride(
     var preferMrsBinary: Boolean = false,
     var dnsTemplate: String = "",
     var mergeYaml: String = "",
+    var quickRules: List<String> = emptyList(),
 ) : Parcelable {
     override fun writeToParcel(parcel: Parcel, flags: Int) {
         Parcelizer.encodeToParcel(serializer(), parcel, this)

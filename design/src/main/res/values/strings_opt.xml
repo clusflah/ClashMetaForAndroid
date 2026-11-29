@@ -506,4 +506,32 @@
     <string name="opt_chain_pick_search_hint">Search node name, protocol or server…</string>
     <string name="opt_chain_pick_show_groups">Include Policy Groups</string>
     <string name="opt_chain_pick_empty">No selectable nodes found. Import a subscription or add a single node first.</string>
+
+    <!-- Quick Add Routing Rules from Connections / Logs -->
+    <string name="opt_qr_dialog_title">Add Routing Rule</string>
+    <string name="opt_qr_current_match">Current Rule</string>
+    <string name="opt_qr_current_outbound">Current Route</string>
+    <string name="opt_qr_rule_type">Match Type</string>
+    <string name="opt_qr_type_suffix">Domain Suffix</string>
+    <string name="opt_qr_type_domain">Exact Domain</string>
+    <string name="opt_qr_type_keyword">Keyword</string>
+    <string name="opt_qr_type_ip">IPv4 CIDR</string>
+    <string name="opt_qr_type_ip6">IPv6 CIDR</string>
+    <string name="opt_qr_type_process">App Process</string>
+    <string name="opt_qr_payload_label">Match Target</string>
+    <string name="opt_qr_no_resolve">Append no-resolve (skip DNS lookup)</string>
+    <string name="opt_qr_target_policy">Target Policy / Group</string>
+    <string name="opt_qr_preview_label">Rule Preview (Prepended to Top)</string>
+    <string name="opt_qr_copy_log">Copy Log</string>
+    <string name="opt_qr_open_in_rules">Open in Rules</string>
+    <string name="opt_qr_saving">Applying…</string>
+    <string name="opt_qr_btn_add_apply">Add &amp; Apply</string>
+    <string name="opt_qr_added_toast">Rule added: %1$s</string>
+    <string name="opt_qr_add_failed">Failed to save rule</string>
+    <string name="opt_qr_deleted_toast">Custom rule removed</string>
+    <string name="opt_qr_log_badge">Rule</string>
+    <string name="opt_qr_manage_title">Custom Quick Rules (%1$d)</string>
+    <string name="opt_qr_manage_desc">Rules added from Connections or Logs are prepended with highest priority and reload automatically.</string>
+    <string name="opt_qr_manage_empty">No custom quick rules yet. Tap any connection or traffic log to add one.</string>
+    <string name="opt_qr_btn_new_rule">New Rule</string>
 </resources>

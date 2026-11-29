@@ -506,4 +506,32 @@
     <string name="opt_chain_pick_search_hint">搜索节点名称、协议或服务器地址…</string>
     <string name="opt_chain_pick_show_groups">包含策略组</string>
     <string name="opt_chain_pick_empty">暂无可选节点，请先导入订阅或添加单个节点。</string>
+
+    <!-- Quick Add Routing Rules from Connections / Logs -->
+    <string name="opt_qr_dialog_title">添加分流规则</string>
+    <string name="opt_qr_current_match">当前命中</string>
+    <string name="opt_qr_current_outbound">当前出口</string>
+    <string name="opt_qr_rule_type">匹配类型</string>
+    <string name="opt_qr_type_suffix">域名后缀</string>
+    <string name="opt_qr_type_domain">完整域名</string>
+    <string name="opt_qr_type_keyword">关键词</string>
+    <string name="opt_qr_type_ip">IPv4 段</string>
+    <string name="opt_qr_type_ip6">IPv6 段</string>
+    <string name="opt_qr_type_process">应用进程</string>
+    <string name="opt_qr_payload_label">匹配目标</string>
+    <string name="opt_qr_no_resolve">附加 no-resolve（跳过 DNS 解析）</string>
+    <string name="opt_qr_target_policy">目标策略 / 出口组</string>
+    <string name="opt_qr_preview_label">规则预览（将置顶生效）</string>
+    <string name="opt_qr_copy_log">复制日志</string>
+    <string name="opt_qr_open_in_rules">在分流规则中打开</string>
+    <string name="opt_qr_saving">应用中…</string>
+    <string name="opt_qr_btn_add_apply">添加并生效</string>
+    <string name="opt_qr_added_toast">已添加规则：%1$s</string>
+    <string name="opt_qr_add_failed">保存规则失败</string>
+    <string name="opt_qr_deleted_toast">已删除自定义规则</string>
+    <string name="opt_qr_log_badge">规则</string>
+    <string name="opt_qr_manage_title">快捷分流规则 (%1$d)</string>
+    <string name="opt_qr_manage_desc">从连接或日志添加的规则会自动置顶并立即重载生效，跨配置切换时也会保留。</string>
+    <string name="opt_qr_manage_empty">暂无快捷分流规则，可在「连接」或「日志」中点击任意流量快速添加。</string>
+    <string name="opt_qr_btn_new_rule">新增规则</string>
 </resources>

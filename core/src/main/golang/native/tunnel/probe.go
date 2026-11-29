@@ -22,8 +22,17 @@ var (
 	reProbeNfCountry    = regexp.MustCompile(`"countryCode"\s*:\s*"([A-Z]{2})"`)
 	reProbeDpAkamai     = regexp.MustCompile(`"akamaiRegion"\s*:\s*"([A-Z]{2})"`)
 	reProbeDpLocale     = regexp.MustCompile(`"locale"\s*:\s*"[a-z]{2}-([a-zA-Z]{2})"`)
+	reProbeDpSupported  = regexp.MustCompile(`"inSupportedLocation"\s*:\s*(true|false)`)
+	reProbeDpCountry    = regexp.MustCompile(`"countryCode"\s*:\s*"([A-Z]{2})"`)
+	reProbeDpAsn        = regexp.MustCompile(`"asn"\s*:\s*(\d+)`)
 	reProbeGmCountry3   = regexp.MustCompile(`,2,1,200,"([A-Z]{3})"`)
 	reProbeTtRegion     = regexp.MustCompile(`"region"\s*:\s*"([A-Z]{2})"`)
+)
+
+const (
+	disneyGraphqlURL  = "https://disney.api.edge.bamgrid.com/graph/v1/device/graphql"
+	disneyGraphqlAuth = "ZGlzbmV5JmJyb3dzZXImMS4wLjA.Cu56AgSfBTDag5NiRA81oLHkDZfu5L3CKadnefEAY84"
+	disneyGraphqlBody = `{"query":"mutation registerDevice($input: RegisterDeviceInput!) { registerDevice(registerDevice: $input) { grant { grantType assertion } } }","variables":{"input":{"applicationRuntime":"chrome","attributes":{"browserName":"chrome","browserVersion":"131.0.0.0","manufacturer":"apple","model":null,"operatingSystem":"macintosh","operatingSystemVersion":"10.15.7","osDeviceIds":[]},"deviceFamily":"browser","deviceLanguage":"en","deviceProfile":"macosx"}}}`
 )
 
 type ProxyDetail struct {
@@ -175,14 +184,27 @@ func ProbeProxyHttp(proxyName, rawUrl, userAgent string, timeoutMs int, followRe
 		}
 	}
 
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, rawUrl, nil)
+	var req *http.Request
+	var err error
+	isDisneyGraphql := strings.HasPrefix(rawUrl, disneyGraphqlURL)
+	if isDisneyGraphql {
+		req, err = http.NewRequestWithContext(ctx, http.MethodPost, rawUrl, strings.NewReader(disneyGraphqlBody))
+	} else {
+		req, err = http.NewRequestWithContext(ctx, http.MethodGet, rawUrl, nil)
+	}
 	if err != nil {
 		return &ProxyHttpProbeResult{OK: false, Error: err.Error()}
 	}
 	if strings.TrimSpace(userAgent) != "" {
 		req.Header.Set("User-Agent", userAgent)
 	}
-	req.Header.Set("Accept", "text/html,application/xhtml+xml,application/xml;q=0.9,application/json,*/*;q=0.8")
+	if isDisneyGraphql {
+		req.Header.Set("Authorization", disneyGraphqlAuth)
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("Accept", "application/json")
+	} else {
+		req.Header.Set("Accept", "text/html,application/xhtml+xml,application/xml;q=0.9,application/json,*/*;q=0.8")
+	}
 	req.Header.Set("Accept-Language", "en-US,en;q=0.9")
 
 	start := time.Now()
@@ -214,6 +236,7 @@ func ProbeProxyHttp(proxyName, rawUrl, userAgent string, timeoutMs int, followRe
 	needsDeepScan := strings.Contains(host, "youtube.com") ||
 		strings.Contains(host, "netflix.com") ||
 		strings.Contains(host, "disneyplus.com") ||
+		strings.Contains(host, "bamgrid.com") ||
 		strings.Contains(host, "gemini.google.com") ||
 		strings.Contains(host, "tiktok.com")
 	if needsDeepScan {
@@ -270,22 +293,39 @@ func extractProbeHints(host string, headers http.Header, bodyBytes []byte) map[s
 			hints["nf_country"] = strings.ToUpper(m[1])
 		}
 
+	case strings.Contains(host, "bamgrid.com"):
+		if m := reProbeDpSupported.FindStringSubmatch(body); len(m) > 1 {
+			hints["dp_supported"] = strings.ToLower(m[1])
+		}
+		if m := reProbeDpCountry.FindStringSubmatch(body); len(m) > 1 {
+			hints["dp_region"] = strings.ToUpper(m[1])
+		}
+		if m := reProbeDpAsn.FindStringSubmatch(body); len(m) > 1 {
+			hints["dp_asn"] = m[1]
+		}
+
 	case strings.Contains(host, "disneyplus.com"):
-		if m := reProbeDpAkamai.FindStringSubmatch(body); len(m) > 1 {
+		if physLoc := strings.TrimSpace(headers.Get("Physical-Location")); len(physLoc) == 2 {
+			hints["dp_region"] = strings.ToUpper(physLoc)
+		} else if m := reProbeDpAkamai.FindStringSubmatch(body); len(m) > 1 {
 			hints["dp_region"] = strings.ToUpper(m[1])
 		} else if m := reProbeDpLocale.FindStringSubmatch(body); len(m) > 1 {
 			hints["dp_region"] = strings.ToUpper(m[1])
 		}
 		lower := strings.ToLower(body)
-		if strings.Contains(lower, "/welcome/unavailable") ||
-			strings.Contains(lower, "not available in your region") ||
-			strings.Contains(lower, "sorry, disney+ is not available") {
+		// NOTE: Do NOT match bare "/welcome/unavailable" because unlocked Disney+ pages
+		// embed `l.startsWith("/welcome/unavailable")` inside inline redirect JS!
+		if strings.Contains(lower, "sorry, disney+ is not available") ||
+			strings.Contains(lower, "disney+ is not available in your region") ||
+			strings.Contains(lower, "href=\"https://www.disneyplus.com/welcome/unavailable\"") {
 			hints["dp_unavailable"] = "1"
 		}
 
 	case strings.Contains(host, "gemini.google.com"):
 		if strings.Contains(body, "45631641,null,true") {
 			hints["gm_ok"] = "1"
+		} else if strings.Contains(body, "45631641,null,false") {
+			hints["gm_ok"] = "0"
 		}
 		if m := reProbeGmCountry3.FindStringSubmatch(body); len(m) > 1 {
 			hints["gm_country3"] = strings.ToUpper(m[1])

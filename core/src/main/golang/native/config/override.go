@@ -33,6 +33,9 @@ type ExtendedOverride struct {
 	PreferMrsBinary       bool     `json:"preferMrsBinary,omitempty"`
 	DnsTemplate           string   `json:"dnsTemplate,omitempty"`
 	MergeYaml             string   `json:"mergeYaml,omitempty"`
+	// QuickRules are user rules added from Connections / Logs. They are always applied
+	// (independent of Enabled) at the very top of the rule list after validation.
+	QuickRules []string `json:"quickRules,omitempty"`
 }
 
 func overridePersistPath() string {

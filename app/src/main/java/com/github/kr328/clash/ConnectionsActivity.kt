@@ -91,6 +91,7 @@ class ConnectionsActivity : BaseComposeActivity() {
     private var searchQuery by mutableStateOf("")
     private var appLabelCache = mutableStateMapOf<String, String>()
     private var appIconCache = mutableStateMapOf<String, ImageBitmap?>()
+    private var quickRuleTarget by mutableStateOf<Pair<QuickRuleSeed, String>?>(null)
 
     private var prevBytesById: Map<String, Pair<Long, Long>> = emptyMap()
     private var prevSampleTimeMs: Long = 0L
@@ -138,8 +139,28 @@ class ConnectionsActivity : BaseComposeActivity() {
                             runCatching { withClash { closeAllConnections() } }
                             refreshOnce()
                         }
+                    },
+                    onAddRule = { conn ->
+                        val seed = QuickRuleSeed.fromConnection(conn)
+                        if (seed.hasAnyTarget) {
+                            quickRuleTarget = seed to conn.id
+                        }
                     }
                 )
+
+                quickRuleTarget?.let { (seed, connId) ->
+                    QuickRuleAddDialog(
+                        seed = seed,
+                        showJumpToRules = true,
+                        onDismiss = { quickRuleTarget = null },
+                        onRuleAdded = {
+                            launch {
+                                runCatching { withClash { closeConnection(connId) } }
+                                refreshOnce()
+                            }
+                        }
+                    )
+                }
             }
         }
 
@@ -239,6 +260,7 @@ private fun ConnectionsScreen(
     onCloseConnection: (String) -> Unit,
     onCloseAppConnections: (List<String>) -> Unit,
     onCloseAll: () -> Unit,
+    onAddRule: (ConnectionInfo) -> Unit,
 ) {
     val ext = LocalCmfaColors.current
     val unknownLabel = stringResource(DesignR.string.opt_conn_system_unknown)
@@ -625,6 +647,7 @@ private fun ConnectionsScreen(
                                                         conn = conn,
                                                         rate = connRates[conn.id],
                                                         appLabel = null,
+                                                        onAddRule = { onAddRule(conn) },
                                                         onClose = { onCloseConnection(conn.id) }
                                                     )
                                                 }
@@ -673,6 +696,7 @@ private fun ConnectionsScreen(
                                                 conn = conn,
                                                 rate = connRates[conn.id],
                                                 appLabel = label,
+                                                onAddRule = { onAddRule(conn) },
                                                 onClose = { onCloseConnection(conn.id) }
                                             )
                                         }
@@ -800,6 +824,7 @@ private fun ConnectionRowItem(
     conn: ConnectionInfo,
     rate: ConnRate?,
     appLabel: String?,
+    onAddRule: () -> Unit,
     onClose: () -> Unit,
 ) {
     val ext = LocalCmfaColors.current
@@ -812,7 +837,10 @@ private fun ConnectionRowItem(
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         modifier = Modifier
             .fillMaxWidth()
-            .padding(vertical = 3.dp)
+            .clip(RoundedCornerShape(8.dp))
+            .tvFocusHighlight(8)
+            .bouncyClickable(pressedScale = 0.985f, onClick = onAddRule)
+            .padding(vertical = 3.dp, horizontal = 2.dp)
     ) {
         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
             Row(
@@ -876,6 +904,23 @@ private fun ConnectionRowItem(
                 color = ext.accentViolet,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis
+            )
+        }
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier
+                .size(26.dp)
+                .clip(CircleShape)
+                .background(ext.accentCyan.copy(alpha = if (ext.isDark) 0.14f else 0.10f))
+                .border(0.6.dp, ext.accentCyan.copy(alpha = 0.35f), CircleShape)
+                .tvFocusHighlight(13)
+                .bouncyClickable(pressedScale = 0.90f, onClick = onAddRule)
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.AddModerator,
+                contentDescription = stringResource(DesignR.string.opt_qr_dialog_title),
+                tint = ext.accentCyan,
+                modifier = Modifier.size(13.5.dp)
             )
         }
         SubtleCloseButton(

@@ -73,6 +73,7 @@ class LogcatActivity : BaseComposeActivity() {
     private var searchQuery by mutableStateOf("")
     private var selectedLevel by mutableStateOf<LogMessage.Level?>(null)
     private var autoScroll by mutableStateOf(true)
+    private var quickRuleLogTarget by mutableStateOf<Pair<QuickRuleSeed, LogMessage>?>(null)
 
     private val exportLauncher = registerForActivityResult(
         ActivityResultContracts.CreateDocument("text/plain")
@@ -133,6 +134,9 @@ class LogcatActivity : BaseComposeActivity() {
                         getSystemService<ClipboardManager>()?.setPrimaryClip(data)
                         Toast.makeText(this, DesignR.string.copied, Toast.LENGTH_SHORT).show()
                     },
+                    onAddRuleFromLog = { msg, seed ->
+                        quickRuleLogTarget = seed to msg
+                    },
                     onStopStreaming = {
                         stopService(LogcatService::class.intent)
                         startActivity(LogsActivity::class.intent)
@@ -152,6 +156,19 @@ class LogcatActivity : BaseComposeActivity() {
                         }
                     }
                 )
+
+                quickRuleLogTarget?.let { (seed, rawMsg) ->
+                    QuickRuleAddDialog(
+                        seed = seed,
+                        showJumpToRules = true,
+                        onCopyRawLog = {
+                            val data = ClipData.newPlainText("log_message", rawMsg.message)
+                            getSystemService<ClipboardManager>()?.setPrimaryClip(data)
+                            Toast.makeText(this@LogcatActivity, DesignR.string.copied, Toast.LENGTH_SHORT).show()
+                        },
+                        onDismiss = { quickRuleLogTarget = null }
+                    )
+                }
             }
         }
 
@@ -289,6 +306,7 @@ private fun LogcatScreen(
     onSelectLevel: (LogMessage.Level?) -> Unit,
     onToggleAutoScroll: () -> Unit,
     onCopyMessage: (LogMessage) -> Unit,
+    onAddRuleFromLog: (LogMessage, QuickRuleSeed) -> Unit,
     onStopStreaming: () -> Unit,
     onExport: () -> Unit,
     onDelete: () -> Unit,
@@ -481,12 +499,18 @@ private fun LogcatScreen(
                                     else -> Color(0xFF94A3B8) to "LOG"
                                 }
                                 val highlighted = remember(msg.message) { highlightLogSyntax(msg.message) }
+                                val logRuleSeed = remember(msg.message) { extractQuickRuleSeedFromLog(msg.message) }
 
                                 Column(
                                     modifier = Modifier
                                         .fillMaxWidth()
+                                        .tvFocusHighlight(6)
                                         .bouncyClickable(pressedScale = 0.99f, haptic = false) {
-                                            onCopyMessage(msg)
+                                            if (logRuleSeed != null) {
+                                                onAddRuleFromLog(msg, logRuleSeed)
+                                            } else {
+                                                onCopyMessage(msg)
+                                            }
                                         }
                                         .padding(horizontal = 10.dp, vertical = 6.dp)
                                 ) {
@@ -512,6 +536,33 @@ private fun LogcatScreen(
                                                 .background(levelColor.copy(alpha = 0.14f))
                                                 .padding(horizontal = 4.dp, vertical = 0.5.dp)
                                         )
+                                        Spacer(Modifier.weight(1f))
+                                        if (logRuleSeed != null) {
+                                            Row(
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(3.dp),
+                                                modifier = Modifier
+                                                    .clip(RoundedCornerShape(4.dp))
+                                                    .background(ext.accentCyan.copy(alpha = 0.14f))
+                                                    .border(0.6.dp, ext.accentCyan.copy(alpha = 0.38f), RoundedCornerShape(4.dp))
+                                                    .padding(horizontal = 5.dp, vertical = 1.dp)
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Rounded.Add,
+                                                    contentDescription = null,
+                                                    tint = ext.accentCyan,
+                                                    modifier = Modifier.size(10.dp)
+                                                )
+                                                Text(
+                                                    text = stringResource(DesignR.string.opt_qr_log_badge),
+                                                    style = HudMonoTextStyle.copy(
+                                                        fontSize = 9.sp,
+                                                        fontWeight = FontWeight.SemiBold
+                                                    ),
+                                                    color = ext.accentCyan,
+                                                )
+                                            }
+                                        }
                                     }
                                     Spacer(Modifier.height(3.dp))
                                     Text(

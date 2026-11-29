@@ -2,6 +2,7 @@ package com.github.kr328.clash
 
 import android.content.ClipData
 import android.content.ClipboardManager
+import android.content.Intent
 import android.os.Bundle
 import android.view.KeyEvent
 import android.widget.Toast
@@ -98,11 +99,16 @@ class RulesActivity : BaseComposeActivity() {
     private var matchNetwork by mutableStateOf("TCP")
     private var matchingInProgress by mutableStateOf(false)
     private var matchResult by mutableStateOf<RuleMatchResult?>(null)
+    private var quickRules by mutableStateOf<List<String>>(emptyList())
+    private var quickRuleSeed by mutableStateOf<QuickRuleSeed?>(null)
+    private var showQuickRulesManager by mutableStateOf(false)
 
     private var backendSearchJob: Job? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+
+        QuickRuleSeed.fromIntent(intent)?.let { quickRuleSeed = it }
 
         setContent {
             CmfaTheme {
@@ -118,8 +124,16 @@ class RulesActivity : BaseComposeActivity() {
                     matchNetwork = matchNetwork,
                     matchingInProgress = matchingInProgress,
                     matchResult = matchResult,
+                    quickRulesCount = quickRules.size,
                     onBack = { finish() },
                     onRefresh = { reloadRules(searchQuery) },
+                    onOpenQuickRules = {
+                        if (quickRules.isEmpty()) {
+                            quickRuleSeed = QuickRuleSeed()
+                        } else {
+                            showQuickRulesManager = true
+                        }
+                    },
                     onOpenRemote = {
                         launch {
                             RemoteInputController.showRemoteConsole(
@@ -210,9 +224,53 @@ class RulesActivity : BaseComposeActivity() {
                         }
                     )
                 }
+
+                if (showQuickRulesManager) {
+                    QuickRulesManageDialog(
+                        rules = quickRules,
+                        onAddNew = {
+                            showQuickRulesManager = false
+                            quickRuleSeed = QuickRuleSeed()
+                        },
+                        onDeleteRule = { line ->
+                            launch {
+                                val ok = QuickRuleStore.removeQuickRule(line)
+                                if (ok) {
+                                    quickRules = QuickRuleStore.loadQuickRules()
+                                    Toast.makeText(
+                                        this@RulesActivity,
+                                        DesignR.string.opt_qr_deleted_toast,
+                                        Toast.LENGTH_SHORT
+                                    ).show()
+                                    delay(450)
+                                    reloadRules(searchQuery)
+                                }
+                            }
+                        },
+                        onDismiss = { showQuickRulesManager = false }
+                    )
+                }
+
+                quickRuleSeed?.let { seed ->
+                    QuickRuleAddDialog(
+                        seed = seed,
+                        showJumpToRules = false,
+                        onDismiss = { quickRuleSeed = null },
+                        onRuleAdded = {
+                            launch {
+                                quickRules = QuickRuleStore.loadQuickRules()
+                                delay(450)
+                                reloadRules(searchQuery)
+                            }
+                        }
+                    )
+                }
             }
         }
 
+        launch {
+            quickRules = QuickRuleStore.loadQuickRules()
+        }
         reloadRules("")
 
         // Gentle live hit-counter refresh when viewing live rules
@@ -240,8 +298,21 @@ class RulesActivity : BaseComposeActivity() {
         return super.onKeyDown(keyCode, event)
     }
 
-    override fun onProfileLoaded() = reloadRules(searchQuery)
-    override fun onProfileChanged() = reloadRules(searchQuery)
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        QuickRuleSeed.fromIntent(intent)?.let { quickRuleSeed = it }
+    }
+
+    override fun onProfileLoaded() {
+        launch { quickRules = QuickRuleStore.loadQuickRules() }
+        reloadRules(searchQuery)
+    }
+
+    override fun onProfileChanged() {
+        launch { quickRules = QuickRuleStore.loadQuickRules() }
+        reloadRules(searchQuery)
+    }
 
     private fun reloadRules(filterForLargeSet: String) {
         launch {
@@ -343,8 +414,10 @@ private fun RulesScreen(
     matchNetwork: String,
     matchingInProgress: Boolean,
     matchResult: RuleMatchResult?,
+    quickRulesCount: Int,
     onBack: () -> Unit,
     onRefresh: () -> Unit,
+    onOpenQuickRules: () -> Unit,
     onOpenRemote: () -> Unit,
     onSelectTab: (Int) -> Unit,
     onSearchChange: (String) -> Unit,
@@ -436,6 +509,27 @@ private fun RulesScreen(
                         }
                     },
                     actions = {
+                        IconButton(onClick = onOpenQuickRules, modifier = Modifier.tvFocusHighlight(24)) {
+                            BadgedBox(
+                                badge = {
+                                    if (quickRulesCount > 0) {
+                                        Badge(containerColor = ext.accentCyan) {
+                                            Text(
+                                                text = quickRulesCount.toString(),
+                                                style = HudMonoTextStyle.copy(fontSize = 9.sp, fontWeight = FontWeight.Bold),
+                                                color = Color(0xFF031720)
+                                            )
+                                        }
+                                    }
+                                }
+                            ) {
+                                Icon(
+                                    Icons.Rounded.AddModerator,
+                                    contentDescription = stringResource(DesignR.string.opt_qr_dialog_title),
+                                    tint = ext.accentCyan
+                                )
+                            }
+                        }
                         IconButton(onClick = onOpenRemote, modifier = Modifier.tvFocusHighlight(24)) {
                             Icon(
                                 Icons.Rounded.QrCode2,

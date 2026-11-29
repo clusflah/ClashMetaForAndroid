@@ -142,6 +142,7 @@ private data class ExitIpContext(
     val exitIpv4: String = "",
     val exitIpv6: String = "",
     val countryCode: String = "",
+    val asnNumber: String = "",
     val isStaticExitIp: Boolean = false,
     val cfWarp: Boolean = false,
 )
@@ -369,6 +370,7 @@ suspend fun runNodeDeepProbe(
                 exitIpv4 = exitIpv4,
                 exitIpv6 = exitIpv6,
                 countryCode = merged.countryCode,
+                asnNumber = merged.asn.replace("AS", "", ignoreCase = true).trim(),
                 isStaticExitIp = isStatic,
                 cfWarp = cfWarp,
             )
@@ -416,62 +418,96 @@ suspend fun runNodeDeepProbe(
                 timeoutMs = 6000
             )
         }
-        val lic = licensedDeferred.await()
+        val lic1 = licensedDeferred.await()
+        // Fallback second non-original title (Breaking Bad) if 81280792 is regionally unlicensed
+        val lic2 = if (lic1.ok && lic1.statusCode != 200) {
+            probeHttp(proxyName, "https://www.netflix.com/title/70143836", timeoutMs = 7000)
+        } else null
         val orig = origDeferred.await()
         val fast = fastDeferred.await()
         val exitCtx = ipJob.await()
 
-        val (fastIp, fastCc) = parseFastComClient(fast)
-        val detectedRegion = normalizeRegionCode(extractNetflixRegion(lic) ?: extractNetflixRegion(orig))
-            .ifBlank { fastCc }
+        val fastInfo = parseFastComClient(fast)
+        val detectedRegion = normalizeRegionCode(
+            extractNetflixRegion(lic1)
+                ?: lic2?.let { extractNetflixRegion(it) }
+                ?: extractNetflixRegion(orig)
+        ).ifBlank { fastInfo.countryCode }
         val method = resolveUnlockMethod(
             detectedRegion = detectedRegion,
-            observedIp = fastIp,
+            observedIp = fastInfo.ip,
+            observedAsn = fastInfo.asnNumber,
             observedWarp = false,
             ctx = exitCtx,
-            extraRegionHint = fastCc,
+            extraRegionHint = fastInfo.countryCode,
         )
+        val licOk = lic1.statusCode == 200 || lic2?.statusCode == 200
         when {
-            !lic.ok && !orig.ok -> updateUnlock("netflix", UnlockStatus.FAILED)
-            lic.statusCode == 200 -> updateUnlock("netflix", UnlockStatus.FULL, detectedRegion, method)
+            !lic1.ok && !orig.ok && (lic2 == null || !lic2.ok) -> updateUnlock("netflix", UnlockStatus.FAILED)
+            licOk -> updateUnlock("netflix", UnlockStatus.FULL, detectedRegion, method)
             orig.statusCode == 200 -> updateUnlock("netflix", UnlockStatus.ORIGINALS, detectedRegion, method)
             else -> updateUnlock("netflix", UnlockStatus.BLOCKED, detectedRegion)
         }
     }
 
     val disneyJob = async(Dispatchers.IO) {
-        val r = probeHttp(proxyName, "https://www.disneyplus.com/", timeoutMs = 8000)
-        if (!r.ok) {
-            updateUnlock("disney", UnlockStatus.FAILED)
-        } else {
-            val exitCtx = ipJob.await()
-            val lowerUrl = r.finalUrl.lowercase(Locale.ROOT)
-            val lowerBody = r.body.lowercase(Locale.ROOT)
-            val blocked = r.statusCode == 403 ||
-                lowerUrl.contains("/unavailable") ||
-                r.hints["dp_unavailable"] == "1" ||
-                lowerBody.contains("not available in your region") ||
-                lowerBody.contains("sorry, disney+ is not available")
-            val urlRegion = REGEX_DISNEY_LOCALE.find(r.finalUrl)
-                ?.groupValues?.getOrNull(1)
-                ?.substringAfter('-')
-                .orEmpty()
-            val detectedRegion = normalizeRegionCode(r.hints["dp_region"])
-                .ifBlank { normalizeRegionCode(urlRegion) }
-            val region = detectedRegion.ifBlank { exitCtx.countryCode }
-            val method = resolveUnlockMethod(
-                detectedRegion = detectedRegion,
-                observedIp = "",
-                observedWarp = false,
-                ctx = exitCtx,
+        val gqlDeferred = async {
+            probeHttp(
+                proxyName,
+                "https://disney.api.edge.bamgrid.com/graph/v1/device/graphql",
+                timeoutMs = 8000,
+                followRedirects = false
             )
-            if (blocked) {
-                updateUnlock("disney", UnlockStatus.BLOCKED, detectedRegion.ifBlank { region })
-            } else if (r.statusCode in 200..399) {
-                updateUnlock("disney", UnlockStatus.FULL, region, method)
-            } else {
-                updateUnlock("disney", UnlockStatus.BLOCKED, region)
-            }
+        }
+        val webDeferred = async {
+            probeHttp(proxyName, "https://www.disneyplus.com/", timeoutMs = 8000)
+        }
+        val gql = gqlDeferred.await()
+        val web = webDeferred.await()
+        val exitCtx = ipJob.await()
+
+        if (!gql.ok && !web.ok) {
+            updateUnlock("disney", UnlockStatus.FAILED)
+            return@async
+        }
+
+        val gqlSupported = gql.hints["dp_supported"] // "true" | "false" | null
+        val gqlRegion = normalizeRegionCode(gql.hints["dp_region"])
+        val gqlAsn = gql.hints["dp_asn"].orEmpty().trim()
+
+        val lowerUrl = web.finalUrl.lowercase(Locale.ROOT)
+        val lowerBody = web.body.lowercase(Locale.ROOT)
+        val webUnavailable = web.ok && (
+            web.statusCode == 403 ||
+                lowerUrl.contains("/unavailable") ||
+                web.hints["dp_unavailable"] == "1" ||
+                lowerBody.contains("sorry, disney+ is not available") ||
+                lowerBody.contains("disney+ is not available in your region")
+            )
+        val urlRegion = REGEX_DISNEY_LOCALE.find(web.finalUrl)
+            ?.groupValues?.getOrNull(1)
+            ?.substringAfter('-')
+            .orEmpty()
+        val webRegion = normalizeRegionCode(web.hints["dp_region"])
+            .ifBlank { normalizeRegionCode(urlRegion) }
+
+        val detectedRegion = gqlRegion.ifBlank { webRegion }
+        val region = detectedRegion.ifBlank { exitCtx.countryCode }
+        val method = resolveUnlockMethod(
+            detectedRegion = detectedRegion,
+            observedIp = "",
+            observedAsn = gqlAsn,
+            observedWarp = false,
+            ctx = exitCtx,
+        )
+
+        when {
+            gql.ok && gql.statusCode == 403 -> updateUnlock("disney", UnlockStatus.BLOCKED, region)
+            gqlSupported == "false" -> updateUnlock("disney", UnlockStatus.BLOCKED, region)
+            gqlSupported == "true" && !webUnavailable -> updateUnlock("disney", UnlockStatus.FULL, region, method)
+            webUnavailable -> updateUnlock("disney", UnlockStatus.BLOCKED, region)
+            web.ok && web.statusCode in 200..399 -> updateUnlock("disney", UnlockStatus.FULL, region, method)
+            else -> updateUnlock("disney", UnlockStatus.BLOCKED, region)
         }
     }
 
@@ -505,10 +541,12 @@ suspend fun runNodeDeepProbe(
 
     val chatgptJob = async(Dispatchers.IO) {
         val traceDef = async { probeHttp(proxyName, "https://chatgpt.com/cdn-cgi/trace", timeoutMs = 6500) }
+        val iosDef = async { probeHttp(proxyName, "https://ios.chat.openai.com/public-api/mobile/server_status/v1", timeoutMs = 6500) }
         val apiDef = async { probeHttp(proxyName, "https://api.openai.com/v1/models", timeoutMs = 6500) }
         val webDef = async { probeHttp(proxyName, "https://chatgpt.com/", timeoutMs = 6500) }
 
         val trace = traceDef.await()
+        val ios = iosDef.await()
         val api = apiDef.await()
         val web = webDef.await()
         val exitCtx = ipJob.await()
@@ -527,16 +565,21 @@ suspend fun runNodeDeepProbe(
             ctx = exitCtx,
         )
         val geoBlocked = loc in AI_BLOCKED_REGIONS ||
+            ios.body.contains("unsupported_country", ignoreCase = true) ||
             api.body.contains("unsupported_country", ignoreCase = true) ||
             web.body.contains("unsupported_country", ignoreCase = true) ||
             web.body.contains("OpenAI's services are not available in your country", ignoreCase = true)
+        val iosNormal = ios.ok && ios.statusCode == 200 && ios.body.contains("normal", ignoreCase = true)
+        val webCfChallenge = web.ok && web.statusCode == 403 &&
+            web.hints["cf_mitigated"]?.equals("challenge", ignoreCase = true) == true
 
         when {
-            !trace.ok && !api.ok && !web.ok -> updateUnlock("chatgpt", UnlockStatus.FAILED)
+            !trace.ok && !ios.ok && !api.ok && !web.ok -> updateUnlock("chatgpt", UnlockStatus.FAILED)
             geoBlocked -> updateUnlock("chatgpt", UnlockStatus.BLOCKED, loc)
             web.ok && web.statusCode == 200 -> updateUnlock("chatgpt", UnlockStatus.FULL, loc, method)
-            api.ok && api.statusCode == 401 -> updateUnlock("chatgpt", UnlockStatus.PARTIAL, loc, method)
-            web.ok && web.statusCode == 403 -> updateUnlock("chatgpt", UnlockStatus.PARTIAL, loc, method)
+            iosNormal && webCfChallenge -> updateUnlock("chatgpt", UnlockStatus.FULL, loc, method)
+            iosNormal || (api.ok && api.statusCode == 401) -> updateUnlock("chatgpt", UnlockStatus.PARTIAL, loc, method)
+            webCfChallenge -> updateUnlock("chatgpt", UnlockStatus.PARTIAL, loc, method)
             else -> updateUnlock("chatgpt", UnlockStatus.BLOCKED, loc)
         }
     }
@@ -556,7 +599,9 @@ suspend fun runNodeDeepProbe(
                 ctx = exitCtx,
             )
             val lowerUrl = r.finalUrl.lowercase(Locale.ROOT)
-            val blocked = lowerUrl.contains("/faq") ||
+            val explicitNotSupported = r.hints["gm_ok"] == "0" || r.body.contains("45631641,null,false")
+            val blocked = explicitNotSupported ||
+                lowerUrl.contains("/faq") ||
                 r.hints["gm_unavailable"] == "1" ||
                 r.body.contains("isn't currently supported in your country", ignoreCase = true) ||
                 r.body.contains("not available in your country", ignoreCase = true) ||
@@ -565,7 +610,7 @@ suspend fun runNodeDeepProbe(
             when {
                 blocked -> updateUnlock("gemini", UnlockStatus.BLOCKED, gmCc)
                 supportedFlag -> updateUnlock("gemini", UnlockStatus.FULL, gmCc, method)
-                r.statusCode == 200 && gmCc.isNotBlank() && gmCc !in AI_BLOCKED_REGIONS ->
+                r.statusCode == 200 && detectedGmCc.isNotBlank() && detectedGmCc !in AI_BLOCKED_REGIONS ->
                     updateUnlock("gemini", UnlockStatus.FULL, gmCc, method)
                 else -> updateUnlock("gemini", UnlockStatus.BLOCKED, gmCc)
             }
@@ -613,8 +658,7 @@ suspend fun runNodeDeepProbe(
     }
 
     val tiktokJob = async(Dispatchers.IO) {
-        val first = probeHttp(proxyName, "https://www.tiktok.com/", timeoutMs = 8000)
-        var r = first
+        var r = probeHttp(proxyName, "https://www.tiktok.com/", timeoutMs = 8000)
         var region = normalizeRegionCode(r.hints["tt_region"])
             .ifBlank { normalizeRegionCode(REGEX_TIKTOK_REGION.find(r.body)?.groupValues?.getOrNull(1)) }
         if (r.ok && r.statusCode == 200 && region.isBlank()) {
@@ -623,6 +667,14 @@ suspend fun runNodeDeepProbe(
                 r = explore
                 region = normalizeRegionCode(explore.hints["tt_region"])
                     .ifBlank { normalizeRegionCode(REGEX_TIKTOK_REGION.find(explore.body)?.groupValues?.getOrNull(1)) }
+            }
+        }
+        if (r.ok && r.statusCode == 200 && region.isBlank()) {
+            val login = probeHttp(proxyName, "https://www.tiktok.com/login", timeoutMs = 6500)
+            if (login.ok) {
+                r = login
+                region = normalizeRegionCode(login.hints["tt_region"])
+                    .ifBlank { normalizeRegionCode(REGEX_TIKTOK_REGION.find(login.body)?.groupValues?.getOrNull(1)) }
             }
         }
         if (!r.ok) {
@@ -639,8 +691,8 @@ suspend fun runNodeDeepProbe(
             when {
                 r.statusCode == 403 || effectiveRegion in TIKTOK_BLOCKED_REGIONS ->
                     updateUnlock("tiktok", UnlockStatus.BLOCKED, effectiveRegion)
-                region.isNotBlank() || r.statusCode == 200 ->
-                    updateUnlock("tiktok", UnlockStatus.FULL, effectiveRegion, method)
+                region.isNotBlank() ->
+                    updateUnlock("tiktok", UnlockStatus.FULL, region, method)
                 else -> updateUnlock("tiktok", UnlockStatus.BLOCKED, effectiveRegion)
             }
         }
@@ -898,16 +950,23 @@ private fun mergeIpIntel(
     )
 }
 
-private fun parseFastComClient(res: ProxyHttpProbePayload): Pair<String, String> {
-    if (!res.ok || res.statusCode != 200 || !res.body.trim().startsWith("{")) return "" to ""
+private data class FastComClientInfo(
+    val ip: String = "",
+    val countryCode: String = "",
+    val asnNumber: String = "",
+)
+
+private fun parseFastComClient(res: ProxyHttpProbePayload): FastComClientInfo {
+    if (!res.ok || res.statusCode != 200 || !res.body.trim().startsWith("{")) return FastComClientInfo()
     return runCatching {
         val obj = JSONObject(res.body)
-        val client = obj.optJSONObject("client") ?: return "" to ""
+        val client = obj.optJSONObject("client") ?: return FastComClientInfo()
         val ip = client.optCleanString("ip")
+        val asn = client.optCleanString("asn").replace("AS", "", ignoreCase = true).trim()
         val locObj = client.optJSONObject("location")
         val cc = normalizeRegionCode(locObj?.optCleanString("country"))
-        ip to cc
-    }.getOrDefault("" to "")
+        FastComClientInfo(ip = ip, countryCode = cc, asnNumber = asn)
+    }.getOrDefault(FastComClientInfo())
 }
 
 private fun sameIpv6Prefix(ipA: String, ipB: String): Boolean {
@@ -945,24 +1004,30 @@ private fun resolveUnlockMethod(
     observedIp: String,
     observedWarp: Boolean,
     ctx: ExitIpContext,
+    observedAsn: String = "",
     extraRegionHint: String = "",
 ): UnlockMethod {
     val exitCc = normalizeRegionCode(ctx.countryCode)
     val svcCc = normalizeRegionCode(detectedRegion)
     val extraCc = normalizeRegionCode(extraRegionHint)
+    val cleanObsAsn = observedAsn.replace("AS", "", ignoreCase = true).trim()
 
     // 1. Service routed through Cloudflare WARP while general exit is not WARP
     if (observedWarp && !ctx.cfWarp) return UnlockMethod.DNS
 
-    // 2. Service sees a different exit IP (same-family check on static exit nodes) -> SmartDNS / SNI Proxy / outbound routing
+    // 2. Service sees a different exit IP or ASN on static exit nodes -> SmartDNS / SNI Proxy / outbound routing
     if (isDifferentFromExitIp(observedIp, ctx)) return UnlockMethod.DNS
+    if (ctx.isStaticExitIp && ctx.asnNumber.isNotBlank() && cleanObsAsn.isNotBlank() && cleanObsAsn != ctx.asnNumber) {
+        return UnlockMethod.DNS
+    }
 
     // 3. Service region differs from node exit country -> cross-region DNS / routing unlock
     if (exitCc.isNotBlank() && svcCc.isNotBlank() && svcCc != exitCc) return UnlockMethod.DNS
     if (exitCc.isNotBlank() && extraCc.isNotBlank() && extraCc != exitCc) return UnlockMethod.DNS
 
-    // 4. Positive confirmation of native unlock: matching observed IP or matching directly-detected region
+    // 4. Positive confirmation of native unlock: matching observed IP, ASN, or directly-detected region
     if (isSameAsExitIp(observedIp, ctx)) return UnlockMethod.NATIVE
+    if (ctx.asnNumber.isNotBlank() && cleanObsAsn.isNotBlank() && cleanObsAsn == ctx.asnNumber) return UnlockMethod.NATIVE
     if (exitCc.isNotBlank() && svcCc.isNotBlank() && svcCc == exitCc) return UnlockMethod.NATIVE
 
     return UnlockMethod.UNKNOWN

@@ -43,6 +43,7 @@ class ExtendedOverrideActivity : BaseComposeActivity() {
     private var prependRulesText by mutableStateOf("")
     private var appendRulesText by mutableStateOf("")
     private var mergeYaml by mutableStateOf("")
+    private var quickRules by mutableStateOf<List<String>>(emptyList())
     private var yamlError by mutableStateOf<String?>(null)
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -60,6 +61,7 @@ class ExtendedOverrideActivity : BaseComposeActivity() {
             prependRulesText = current.prependRules.joinToString("\n")
             appendRulesText = current.appendRules.joinToString("\n")
             mergeYaml = current.mergeYaml
+            quickRules = current.quickRules
         }
 
         setContent {
@@ -123,6 +125,7 @@ class ExtendedOverrideActivity : BaseComposeActivity() {
                                 preferMrsBinary = preferMrs,
                                 dnsTemplate = dnsTemplate,
                                 mergeYaml = mergeYaml,
+                                quickRules = quickRules,
                             )
                             runCatching {
                                 withClash { patchExtendedOverride(payload) }

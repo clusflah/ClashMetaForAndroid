@@ -28,6 +28,7 @@ var processors = []processor{
 	patchListeners,
 	patchProviders,
 	patchCustomTopology,
+	patchQuickRules, // must after patchCustomTopology so chain groups can be referenced as targets
 	validConfig,
 }
 
@@ -318,6 +319,72 @@ func patchProviders(cfg *config.RawConfig, profileDir string) error {
 	})
 
 	return nil
+}
+
+func patchQuickRules(cfg *config.RawConfig, _ string) error {
+	ext := ParseExtendedOverride()
+	if len(ext.QuickRules) == 0 {
+		return nil
+	}
+	clean := cleanRuleLines(ext.QuickRules)
+	if len(clean) == 0 {
+		return nil
+	}
+
+	knownTargets := map[string]struct{}{
+		"DIRECT":      {},
+		"REJECT":      {},
+		"REJECT-DROP": {},
+		"PASS":        {},
+		"COMPATIBLE":  {},
+	}
+	for _, p := range cfg.Proxy {
+		if name, ok := p["name"].(string); ok && name != "" {
+			knownTargets[name] = struct{}{}
+		}
+	}
+	for _, g := range cfg.ProxyGroup {
+		if name, ok := g["name"].(string); ok && name != "" {
+			knownTargets[name] = struct{}{}
+		}
+	}
+	hasProviders := len(cfg.ProxyProvider) > 0
+
+	valid := make([]string, 0, len(clean))
+	for _, line := range clean {
+		target := extractRuleTarget(line)
+		if target == "" {
+			log.Warnln("Skip malformed quick rule: %s", line)
+			continue
+		}
+		if _, ok := knownTargets[target]; !ok && !hasProviders {
+			log.Warnln("Skip quick rule with unknown target %q: %s", target, line)
+			continue
+		}
+		valid = append(valid, line)
+	}
+	if len(valid) > 0 {
+		cfg.Rule = append(valid, cfg.Rule...)
+	}
+	return nil
+}
+
+func extractRuleTarget(rule string) string {
+	parts := strings.Split(rule, ",")
+	if len(parts) < 2 {
+		return ""
+	}
+	// Strip optional trailing modifiers such as no-resolve, src, etc.
+	end := len(parts) - 1
+	for end >= 2 {
+		p := strings.ToLower(strings.TrimSpace(parts[end]))
+		if p == "no-resolve" || p == "src" {
+			end--
+			continue
+		}
+		break
+	}
+	return strings.TrimSpace(parts[end])
 }
 
 func validConfig(cfg *config.RawConfig, _ string) error {
