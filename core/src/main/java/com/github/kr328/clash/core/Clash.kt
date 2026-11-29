@@ -281,6 +281,52 @@ object Clash {
         return Bridge.nativeValidateYaml(content)
     }
 
+    fun queryRulesJson(profilePath: String = "", filterQuery: String = ""): String {
+        return Bridge.nativeQueryRules(profilePath, filterQuery)
+    }
+
+    fun setRuleDisabled(index: Int, disabled: Boolean): Boolean {
+        return Bridge.nativeSetRuleDisabled(index, disabled)
+    }
+
+    fun matchRuleJson(
+        target: String,
+        network: String = "TCP",
+        port: Int = 443,
+        profilePath: String = "",
+    ): String {
+        return Bridge.nativeMatchRule(target, network, port, profilePath)
+    }
+
+    fun queryCustomTopology(): CustomTopology {
+        return try {
+            LenientJson.decodeFromString(
+                CustomTopology.serializer(),
+                Bridge.nativeReadCustomTopology()
+            )
+        } catch (_: Exception) {
+            CustomTopology()
+        }
+    }
+
+    fun patchCustomTopology(topology: CustomTopology) {
+        Bridge.nativeWriteCustomTopology(
+            LenientJson.encodeToString(CustomTopology.serializer(), topology)
+        )
+    }
+
+    fun clearCustomTopology() {
+        Bridge.nativeClearCustomTopology()
+    }
+
+    fun parseCustomNodesJson(rawInput: String, customName: String = ""): String {
+        return Bridge.nativeParseCustomNodes(rawInput, customName)
+    }
+
+    fun querySelectableNodesJson(profilePath: String = ""): String {
+        return Bridge.nativeQuerySelectableNodes(profilePath)
+    }
+
     fun queryConfiguration(): UiConfiguration {
         return LenientJson.decodeFromString(
             UiConfiguration.serializer(),

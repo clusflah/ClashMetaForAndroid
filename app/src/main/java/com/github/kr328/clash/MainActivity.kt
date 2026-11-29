@@ -58,7 +58,9 @@ import com.github.kr328.clash.common.util.intent
 import com.github.kr328.clash.core.Clash
 import com.github.kr328.clash.core.bridge.Bridge
 import com.github.kr328.clash.core.model.ConnectionInfo
+import com.github.kr328.clash.core.model.CustomTopology
 import com.github.kr328.clash.core.model.ProxySort
+import com.github.kr328.clash.core.model.RulesSnapshot
 import com.github.kr328.clash.core.model.TunnelState
 import com.github.kr328.clash.core.util.trafficDownload
 import com.github.kr328.clash.core.util.trafficTotal
@@ -101,6 +103,10 @@ data class DashboardState(
     val hasProviders: Boolean = false,
     val pureProxyEndpoint: String? = null,
     val onDemandTrustedCount: Int = 0,
+    val rulesTotalCount: Int = 0,
+    val rulesTotalHits: Long = 0L,
+    val customNodesCount: Int = 0,
+    val customChainsCount: Int = 0,
 )
 
 class MainActivity : BaseComposeActivity() {
@@ -160,6 +166,8 @@ class MainActivity : BaseComposeActivity() {
                     onSwitchMode = ::switchMode,
                     onOpenProxies = { startActivity(ProxyActivity::class.intent) },
                     onOpenProfiles = { startActivity(ProfilesActivity::class.intent) },
+                    onOpenRules = { startActivity(RulesActivity::class.intent) },
+                    onOpenWorkshop = { startActivity(NodeWorkshopActivity::class.intent) },
                     onOpenConnections = { startActivity(ConnectionsActivity::class.intent) },
                     onOpenDiagnostics = { startActivity(NetworkDiagnosticsActivity::class.intent) },
                     onOpenProviders = { startActivity(ProvidersActivity::class.intent) },
@@ -563,6 +571,15 @@ class MainActivity : BaseComposeActivity() {
                 }.getOrDefault(state.activeConnectionsCount)
             } else 0
 
+            val topo = runCatching { withClash { queryCustomTopology() } }
+                .getOrDefault(CustomTopology())
+            val rulesSnap = if (running) {
+                runCatching {
+                    val raw = withClash { queryRulesJson("") }
+                    connJson.decodeFromString(RulesSnapshot.serializer(), raw)
+                }.getOrNull()
+            } else null
+
             state = state.copy(
                 running = running,
                 profileName = profileName,
@@ -573,6 +590,10 @@ class MainActivity : BaseComposeActivity() {
                 activeNodeDelay = activeDelay,
                 activeConnectionsCount = connCount,
                 onDemandTrustedCount = onDemandCount,
+                rulesTotalCount = rulesSnap?.totalCount ?: 0,
+                rulesTotalHits = rulesSnap?.totalHits ?: 0L,
+                customNodesCount = topo.nodes.size,
+                customChainsCount = topo.chains.size,
             )
             runCatching { ClashAppWidgetProvider.requestUpdate(this@MainActivity) }
         }
@@ -745,6 +766,8 @@ private fun MainDashboardScreen(
     onSwitchMode: (TunnelState.Mode) -> Unit,
     onOpenProxies: () -> Unit,
     onOpenProfiles: () -> Unit,
+    onOpenRules: () -> Unit,
+    onOpenWorkshop: () -> Unit,
     onOpenConnections: () -> Unit,
     onOpenDiagnostics: () -> Unit,
     onOpenProviders: () -> Unit,
@@ -769,6 +792,40 @@ private fun MainDashboardScreen(
                 subtitle = state.profileName ?: stringResource(DesignR.string.opt_tile_profiles_empty),
                 icon = Icons.Rounded.Description,
                 onClick = onOpenProfiles
+            )
+        )
+        add(
+            SecondaryToolTile(
+                id = "rules",
+                title = stringResource(DesignR.string.opt_rules_title),
+                subtitle = if (state.running && state.rulesTotalCount > 0) {
+                    stringResource(
+                        DesignR.string.opt_rules_summary_live,
+                        state.rulesTotalCount,
+                        state.rulesTotalHits
+                    )
+                } else {
+                    stringResource(DesignR.string.opt_rules_summary)
+                },
+                icon = Icons.Rounded.AltRoute,
+                onClick = onOpenRules
+            )
+        )
+        add(
+            SecondaryToolTile(
+                id = "workshop",
+                title = stringResource(DesignR.string.opt_workshop_title),
+                subtitle = if (state.customNodesCount > 0 || state.customChainsCount > 0) {
+                    stringResource(
+                        DesignR.string.opt_workshop_summary_counts,
+                        state.customNodesCount,
+                        state.customChainsCount
+                    )
+                } else {
+                    stringResource(DesignR.string.opt_workshop_summary)
+                },
+                icon = Icons.Rounded.Hub,
+                onClick = onOpenWorkshop
             )
         )
         add(

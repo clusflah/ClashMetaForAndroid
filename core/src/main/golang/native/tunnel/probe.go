@@ -101,7 +101,7 @@ func QueryProxyDetail(name string) *ProxyDetail {
 		MPTCP:        info.MPTCP,
 		SMUX:         info.SMUX,
 		ProviderName: info.ProviderName,
-		DialerProxy:  info.DialerProxy,
+		DialerProxy:  strings.TrimPrefix(info.DialerProxy, "__chain_front__"),
 		IsGroup:      isGroup,
 		Now:          nowName,
 		LeafName:     leaf.Name(),

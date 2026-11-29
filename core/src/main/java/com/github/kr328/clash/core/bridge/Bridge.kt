@@ -63,6 +63,19 @@ object Bridge {
     external fun nativeWriteExtendedOverride(content: String)
     external fun nativeClearExtendedOverride()
     external fun nativeValidateYaml(content: String): String
+    external fun nativeQueryRules(profilePath: String, filterQuery: String): String
+    external fun nativeSetRuleDisabled(index: Int, disabled: Boolean): Boolean
+    external fun nativeMatchRule(
+        target: String,
+        network: String,
+        port: Int,
+        profilePath: String,
+    ): String
+    external fun nativeReadCustomTopology(): String
+    external fun nativeWriteCustomTopology(content: String)
+    external fun nativeClearCustomTopology()
+    external fun nativeParseCustomNodes(rawInput: String, customName: String): String
+    external fun nativeQuerySelectableNodes(profilePath: String): String
     external fun nativeQueryConfiguration(): String
     external fun nativeSubscribeLogcat(callback: LogcatInterface)
     external fun nativeCoreVersion(): String

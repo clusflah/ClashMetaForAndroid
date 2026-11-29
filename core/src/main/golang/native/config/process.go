@@ -27,6 +27,7 @@ var processors = []processor{
 	patchTun,
 	patchListeners,
 	patchProviders,
+	patchCustomTopology,
 	validConfig,
 }
 

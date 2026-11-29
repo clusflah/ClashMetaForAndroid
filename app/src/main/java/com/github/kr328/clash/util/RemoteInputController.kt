@@ -723,6 +723,119 @@ object RemoteInputController {
                 return LanRemoteInputServer.ActionResult(true, "已在电视端弹出更新检测与下载窗口")
             }
 
+            override suspend fun queryTopologyJson(): String {
+                val topo = CustomTopologyHelper.queryTopology()
+                val selectable = CustomTopologyHelper.querySelectableNodes()
+                val nodesArr = org.json.JSONArray()
+                topo.nodes.forEach { n ->
+                    nodesArr.put(
+                        org.json.JSONObject()
+                            .put("id", n.id)
+                            .put("name", n.name)
+                            .put("type", n.type)
+                            .put("server", n.server)
+                            .put("port", n.port)
+                            .put("enabled", n.enabled)
+                    )
+                }
+                val chainsArr = org.json.JSONArray()
+                topo.chains.forEach { c ->
+                    chainsArr.put(
+                        org.json.JSONObject()
+                            .put("id", c.id)
+                            .put("name", c.name)
+                            .put("frontNode", c.frontNode)
+                            .put("landingNode", c.landingNode)
+                            .put("enabled", c.enabled)
+                    )
+                }
+                val selArr = org.json.JSONArray()
+                selectable.forEach { s ->
+                    selArr.put(
+                        org.json.JSONObject()
+                            .put("name", s.name)
+                            .put("type", s.type)
+                            .put("server", s.server)
+                            .put("delay", s.delay)
+                            .put("isGroup", s.isGroup)
+                            .put("isCustom", s.isCustom)
+                    )
+                }
+                return org.json.JSONObject()
+                    .put("ok", true)
+                    .put("nodes", nodesArr)
+                    .put("chains", chainsArr)
+                    .put("selectable", selArr)
+                    .toString()
+            }
+
+            override suspend fun onAddCustomNode(
+                rawInput: String,
+                customName: String,
+            ): LanRemoteInputServer.ActionResult {
+                return try {
+                    val added = CustomTopologyHelper.importNodesFromText(activity, rawInput, customName)
+                    onImported()
+                    onChanged()
+                    val names = added.joinToString(", ") { it.name }.take(60)
+                    val msg = "已推送 ${added.size} 个单节点：$names"
+                    dialogProvider()?.updateStatus(msg, highlightSuccess = true)
+                    if (autoCloseOnFirstSuccess) {
+                        scheduleDelayedDismiss(dialogProvider())
+                    }
+                    LanRemoteInputServer.ActionResult(true, msg, names)
+                } catch (e: Exception) {
+                    val err = e.message ?: e.toString()
+                    dialogProvider()?.updateStatus("节点解析失败：$err", highlightError = true)
+                    LanRemoteInputServer.ActionResult(false, err)
+                }
+            }
+
+            override suspend fun onDeleteCustomNode(id: String): LanRemoteInputServer.ActionResult {
+                return try {
+                    CustomTopologyHelper.deleteCustomNode(id)
+                    onChanged()
+                    LanRemoteInputServer.ActionResult(true, "已删除该单节点")
+                } catch (e: Exception) {
+                    LanRemoteInputServer.ActionResult(false, e.message ?: e.toString())
+                }
+            }
+
+            override suspend fun onCreateChain(
+                frontNode: String,
+                landingNode: String,
+                customName: String,
+                autoSelect: Boolean,
+            ): LanRemoteInputServer.ActionResult {
+                return try {
+                    val created = CustomTopologyHelper.createProxyChain(
+                        context = activity,
+                        frontNode = frontNode,
+                        landingNode = landingNode,
+                        customName = customName,
+                        autoSelect = autoSelect,
+                    )
+                    onChanged()
+                    val msg = "已创建并启用链式代理：${created.name}"
+                    dialogProvider()?.updateStatus(msg, highlightSuccess = true)
+                    LanRemoteInputServer.ActionResult(true, msg, created.name)
+                } catch (e: Exception) {
+                    val err = e.message ?: e.toString()
+                    dialogProvider()?.updateStatus("创建链式代理失败：$err", highlightError = true)
+                    LanRemoteInputServer.ActionResult(false, err)
+                }
+            }
+
+            override suspend fun onDeleteChain(id: String): LanRemoteInputServer.ActionResult {
+                return try {
+                    CustomTopologyHelper.deleteProxyChain(id)
+                    onChanged()
+                    LanRemoteInputServer.ActionResult(true, "已移除链式代理")
+                } catch (e: Exception) {
+                    LanRemoteInputServer.ActionResult(false, e.message ?: e.toString())
+                }
+            }
+
             override suspend fun onImportUrl(
                 submission: LanRemoteInputServer.UrlSubmission
             ): LanRemoteInputServer.ActionResult {

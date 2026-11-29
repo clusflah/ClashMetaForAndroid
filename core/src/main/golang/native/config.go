@@ -147,3 +147,23 @@ func verityPublicKeys(publicKeys C.c_string) C.int {
 
 	return 1
 }
+
+//export readCustomTopology
+func readCustomTopology() *C.char {
+	return C.CString(config.ReadCustomTopology())
+}
+
+//export writeCustomTopology
+func writeCustomTopology(content C.c_string) {
+	config.WriteCustomTopology(C.GoString(content))
+}
+
+//export clearCustomTopology
+func clearCustomTopology() {
+	config.ClearCustomTopology()
+}
+
+//export parseCustomNodes
+func parseCustomNodes(rawInput C.c_string, customName C.c_string) *C.char {
+	return marshalJson(config.ParseCustomNodesInput(C.GoString(rawInput), C.GoString(customName)))
+}

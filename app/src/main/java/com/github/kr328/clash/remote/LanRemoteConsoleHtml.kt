@@ -285,6 +285,7 @@ body {
   <div id="tabsBar" class="tabs">
     <button type="button" class="tab" data-tab="control" id="tabControlBtn" onclick="switchTab('control')">遥控</button>
     <button type="button" class="tab" data-tab="proxies" id="tabProxiesBtn" onclick="switchTab('proxies')">节点测速</button>
+    <button type="button" class="tab" data-tab="nodes" id="tabNodesBtn" onclick="switchTab('nodes')">单节点/链式</button>
     <button type="button" class="tab" data-tab="apps" id="tabAppsBtn" onclick="switchTab('apps')">分应用</button>
     <button type="button" class="tab" data-tab="url" id="tabUrlBtn" onclick="switchTab('url')">订阅</button>
     <button type="button" class="tab" data-tab="file" id="tabFileBtn" onclick="switchTab('file')">文件</button>
@@ -391,6 +392,50 @@ body {
       </div>
       <div id="proxyGroupMeta" class="hint" style="margin-bottom:8px"></div>
       <div id="proxyGrid" class="proxy-grid"></div>
+    </div>
+  </div>
+
+  <!-- 2.5 单节点推送与前置/落地链式代理面板 -->
+  <div id="panelNodes" class="hidden">
+    <div class="card">
+      <div class="card-title">
+        <span>添加单个节点到电视</span>
+        <button type="button" class="mini-btn" onclick="loadTopology()">刷新</button>
+      </div>
+      <div class="field">
+        <label for="singleNodeInput">节点分享链接 / 快捷格式 / YAML 片段</label>
+        <textarea id="singleNodeInput" rows="3" placeholder="支持 vless:// vmess:// ss:// trojan:// hy2:// tuic:// socks5:// wg:// 或 ip:端口:账号:密码"></textarea>
+        <div class="hint">添加后自动注入电视当前订阅策略组（订阅更新不会覆盖）；若电视尚无订阅，将自动创建自建配置。</div>
+      </div>
+      <div class="field">
+        <label for="singleNodeName">自定义节点名称（可选）</label>
+        <input type="text" id="singleNodeName" placeholder="例如：美国原生家宽Socks5">
+      </div>
+      <button type="button" class="btn" id="btnAddSingleNode" onclick="submitSingleNode()">推送单节点到电视</button>
+      <div id="customNodesListBox" style="margin-top:12px"></div>
+    </div>
+
+    <div class="card">
+      <div class="card-title"><span>链式代理（前置中转 ➔ 落地出口）</span></div>
+      <div class="hint" style="margin-bottom:10px">流量先经由「前置节点」中转过墙，再从「落地节点」作为最终 IP 访问目标（基于 Mihomo dialer-proxy）。</div>
+      <div class="field">
+        <label for="chainFrontSelect">① 前置节点（第一跳中转）</label>
+        <select id="chainFrontSelect"></select>
+      </div>
+      <div class="field">
+        <label for="chainLandingSelect">② 落地节点（第二跳最终出口 IP）</label>
+        <select id="chainLandingSelect"></select>
+      </div>
+      <div class="field">
+        <label for="chainNameInput">链式节点名称（可选，留空自动生成）</label>
+        <input type="text" id="chainNameInput" placeholder="例如：⛓️ 香港IEPL ➔ 美国家宽">
+      </div>
+      <label class="check-row">
+        <input type="checkbox" id="chainAutoSelect" checked>
+        <span>创建后立即在电视主策略组切换使用该链式节点</span>
+      </label>
+      <button type="button" class="btn" id="btnCreateChain" onclick="submitChainProxy()">生成并启用链式代理</button>
+      <div id="chainsListBox" style="margin-top:12px"></div>
     </div>
   </div>
 
@@ -569,6 +614,7 @@ function switchTab(tab) {
   const panels = {
     control: 'panelControl',
     proxies: 'panelProxies',
+    nodes: 'panelNodes',
     apps: 'panelApps',
     url: 'panelUrl',
     file: 'panelFile',
@@ -578,6 +624,7 @@ function switchTab(tab) {
     document.getElementById(panels[k]).classList.toggle('hidden', k !== tab);
   });
   if (tab === 'proxies') loadProxies(false);
+  if (tab === 'nodes') loadTopology();
   if (tab === 'apps' && !appsLoaded) loadApps();
 }
 
@@ -1344,7 +1391,166 @@ function renderProfiles(list) {
 async function refreshAll() {
   await loadInfo(false);
   if (currentTab === 'proxies') await loadProxies(false);
+  if (currentTab === 'nodes') await loadTopology();
   if (currentTab === 'apps') await loadApps();
+}
+
+async function loadTopology() {
+  try {
+    const resp = await fetch('/api/topology');
+    const data = await resp.json();
+    if (!data.ok) return;
+    const selectable = data.selectable || [];
+    const frontSel = document.getElementById('chainFrontSelect');
+    const landSel = document.getElementById('chainLandingSelect');
+    const prevFront = frontSel.value;
+    const prevLand = landSel.value;
+    frontSel.innerHTML = '';
+    landSel.innerHTML = '';
+    selectable.forEach(s => {
+      const label = (s.isGroup ? '[组] ' : '') + (s.isCustom ? '[自建] ' : '') + s.name + ' (' + s.type + (s.delay > 0 && s.delay < 65535 ? ' · ' + s.delay + 'ms' : '') + ')';
+      const optF = document.createElement('option');
+      optF.value = s.name;
+      optF.textContent = label;
+      frontSel.appendChild(optF);
+      if (!s.isGroup) {
+        const optL = document.createElement('option');
+        optL.value = s.name;
+        optL.textContent = label;
+        landSel.appendChild(optL);
+      }
+    });
+    if (prevFront) frontSel.value = prevFront;
+    if (prevLand) landSel.value = prevLand;
+
+    const nodesBox = document.getElementById('customNodesListBox');
+    const nodes = data.nodes || [];
+    nodesBox.innerHTML = '';
+    nodes.forEach(n => {
+      const row = document.createElement('div');
+      row.className = 'prof-item';
+      const meta = document.createElement('div');
+      meta.className = 'prof-meta';
+      meta.innerHTML = '<div class="prof-name"></div><div class="prof-src"></div>';
+      meta.children[0].textContent = n.name + ' [' + n.type + ']';
+      meta.children[1].textContent = (n.server || '') + (n.port ? ':' + n.port : '');
+      const delBtn = document.createElement('button');
+      delBtn.className = 'mini-btn';
+      delBtn.textContent = '删除';
+      delBtn.onclick = () => deleteCustomNode(n.id);
+      row.appendChild(meta);
+      row.appendChild(delBtn);
+      nodesBox.appendChild(row);
+    });
+
+    const chainsBox = document.getElementById('chainsListBox');
+    const chains = data.chains || [];
+    chainsBox.innerHTML = '';
+    chains.forEach(c => {
+      const row = document.createElement('div');
+      row.className = 'prof-item';
+      const meta = document.createElement('div');
+      meta.className = 'prof-meta';
+      meta.innerHTML = '<div class="prof-name"></div><div class="prof-src"></div>';
+      meta.children[0].textContent = c.name;
+      meta.children[1].textContent = c.frontNode + ' ➔ ' + c.landingNode;
+      const delBtn = document.createElement('button');
+      delBtn.className = 'mini-btn';
+      delBtn.textContent = '删除';
+      delBtn.onclick = () => deleteChainProxy(c.id);
+      row.appendChild(meta);
+      row.appendChild(delBtn);
+      chainsBox.appendChild(row);
+    });
+  } catch (_) {}
+}
+
+async function submitSingleNode() {
+  clearBanner();
+  const rawInput = document.getElementById('singleNodeInput').value.trim();
+  const customName = document.getElementById('singleNodeName').value.trim();
+  if (!rawInput) {
+    showBanner('请先输入或粘贴节点链接/配置', false);
+    return;
+  }
+  const btn = document.getElementById('btnAddSingleNode');
+  btn.disabled = true;
+  try {
+    const resp = await fetch('/api/custom-nodes/add', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ rawInput, customName })
+    });
+    const data = await resp.json();
+    if (!resp.ok || !data.ok) {
+      showBanner(data.error || '添加节点失败', false);
+    } else {
+      document.getElementById('singleNodeInput').value = '';
+      document.getElementById('singleNodeName').value = '';
+      showBanner('✅ ' + (data.message || '节点已添加'), true);
+      await loadTopology();
+      await loadInfo(false);
+    }
+  } catch (e) {
+    showBanner('请求失败：' + e.message, false);
+  } finally {
+    btn.disabled = false;
+  }
+}
+
+async function deleteCustomNode(id) {
+  await fetch('/api/custom-nodes/delete', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ id })
+  });
+  await loadTopology();
+}
+
+async function submitChainProxy() {
+  clearBanner();
+  const frontNode = document.getElementById('chainFrontSelect').value;
+  const landingNode = document.getElementById('chainLandingSelect').value;
+  const customName = document.getElementById('chainNameInput').value.trim();
+  const autoSelect = document.getElementById('chainAutoSelect').checked;
+  if (!frontNode || !landingNode) {
+    showBanner('请先选择前置节点和落地节点', false);
+    return;
+  }
+  if (frontNode === landingNode) {
+    showBanner('前置节点与落地节点不能相同', false);
+    return;
+  }
+  const btn = document.getElementById('btnCreateChain');
+  btn.disabled = true;
+  try {
+    const resp = await fetch('/api/chains/create', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ frontNode, landingNode, customName, autoSelect })
+    });
+    const data = await resp.json();
+    if (!resp.ok || !data.ok) {
+      showBanner(data.error || '创建链式代理失败', false);
+    } else {
+      document.getElementById('chainNameInput').value = '';
+      showBanner('✅ ' + (data.message || '链式代理已生效'), true);
+      await loadTopology();
+    }
+  } catch (e) {
+    showBanner('请求失败：' + e.message, false);
+  } finally {
+    btn.disabled = false;
+  }
+}
+
+async function deleteChainProxy(id) {
+  await fetch('/api/chains/delete', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ id })
+  });
+  await loadTopology();
 }
 
 async function loadInfo(isInitial) {
@@ -1394,6 +1600,7 @@ async function loadInfo(isInitial) {
         const cur = info.currentProfile;
         document.getElementById('tabControlBtn').classList.add('hidden');
         document.getElementById('tabProxiesBtn').classList.add('hidden');
+        document.getElementById('tabNodesBtn').classList.add('hidden');
         document.getElementById('tabAppsBtn').classList.add('hidden');
         document.getElementById('tabListBtn').classList.add('hidden');
         document.getElementById('urlReplaceWrap').classList.add('hidden');

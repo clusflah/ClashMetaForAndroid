@@ -9,6 +9,7 @@ import com.github.kr328.clash.service.data.SelectionDao
 import com.github.kr328.clash.service.remote.IClashManager
 import com.github.kr328.clash.service.remote.ILogObserver
 import com.github.kr328.clash.service.store.ServiceStore
+import com.github.kr328.clash.service.util.importedDir
 import com.github.kr328.clash.service.util.sendOverrideChanged
 import kotlinx.coroutines.*
 import kotlinx.coroutines.channels.ReceiveChannel
@@ -118,6 +119,55 @@ class ClashManager(private val context: Context) : IClashManager,
 
     override fun validateYaml(content: String): String {
         return Clash.validateYaml(content)
+    }
+
+    private fun resolveActiveProfileDir(): String {
+        val activeUuid = store.activeProfile ?: return ""
+        val dir = context.importedDir.resolve(activeUuid.toString())
+        return if (dir.exists()) dir.absolutePath else ""
+    }
+
+    override suspend fun queryRulesJson(filterQuery: String): String = withContext(Dispatchers.IO) {
+        Clash.queryRulesJson(resolveActiveProfileDir(), filterQuery)
+    }
+
+    override fun setRuleDisabled(index: Int, disabled: Boolean): Boolean {
+        return Clash.setRuleDisabled(index, disabled)
+    }
+
+    override suspend fun matchRuleJson(
+        target: String,
+        network: String,
+        port: Int,
+    ): String = withContext(Dispatchers.IO) {
+        Clash.matchRuleJson(target, network, port, resolveActiveProfileDir())
+    }
+
+    override fun queryCustomTopology(): CustomTopology {
+        return Clash.queryCustomTopology()
+    }
+
+    override fun patchCustomTopology(topology: CustomTopology) {
+        Clash.patchCustomTopology(topology)
+
+        context.sendOverrideChanged()
+    }
+
+    override fun clearCustomTopology() {
+        Clash.clearCustomTopology()
+
+        context.sendOverrideChanged()
+    }
+
+    override suspend fun parseCustomNodesJson(
+        rawInput: String,
+        customName: String,
+    ): String = withContext(Dispatchers.IO) {
+        Clash.parseCustomNodesJson(rawInput, customName)
+    }
+
+    override suspend fun querySelectableNodesJson(): String = withContext(Dispatchers.IO) {
+        Clash.querySelectableNodesJson(resolveActiveProfileDir())
     }
 
     override suspend fun healthCheck(group: String) {

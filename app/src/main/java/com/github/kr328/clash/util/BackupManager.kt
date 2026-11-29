@@ -3,6 +3,7 @@ package com.github.kr328.clash.util
 import android.content.Context
 import com.github.kr328.clash.core.Clash
 import com.github.kr328.clash.core.model.ConfigurationOverride
+import com.github.kr328.clash.core.model.CustomTopology
 import com.github.kr328.clash.core.model.ExtendedOverride
 import com.github.kr328.clash.core.model.ProxySort
 import com.github.kr328.clash.design.R as DesignR
@@ -91,6 +92,10 @@ object BackupManager {
             withClash { queryExtendedOverride() }
         }.getOrDefault(ExtendedOverride())
 
+        val customTopology = runCatching {
+            withClash { queryCustomTopology() }
+        }.getOrDefault(CustomTopology())
+
         val entries = profiles.map { p ->
             BackupProfileEntry(
                 id = p.uuid.toString(),
@@ -141,6 +146,7 @@ object BackupManager {
                 writeZipText(zos, "manifest.json", json.encodeToString(manifest))
                 writeZipText(zos, "override_persist.json", json.encodeToString(persistOverride))
                 writeZipText(zos, "override_extended.json", json.encodeToString(extendedOverride))
+                writeZipText(zos, "custom_topology.json", json.encodeToString(customTopology))
 
                 for (p in profiles) {
                     val docUri = filesClient.buildDocumentUri("${p.uuid}/config.yaml")
@@ -222,6 +228,12 @@ object BackupManager {
             runCatching {
                 val ext = json.decodeFromString(ExtendedOverride.serializer(), bytes.decodeToString())
                 withClash { patchExtendedOverride(ext) }
+            }
+        }
+        zipContents["custom_topology.json"]?.let { bytes ->
+            runCatching {
+                val topo = json.decodeFromString(CustomTopology.serializer(), bytes.decodeToString())
+                withClash { patchCustomTopology(topo) }
             }
         }
 

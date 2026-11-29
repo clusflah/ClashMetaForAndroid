@@ -156,6 +156,25 @@ class LanRemoteInputServer(
 
         suspend fun onTriggerTvUpdate(): ActionResult =
             ActionResult(false, "当前模式不支持触发电视更新")
+
+        suspend fun queryTopologyJson(): String =
+            """{"ok":true,"nodes":[],"chains":[],"selectable":[]}"""
+
+        suspend fun onAddCustomNode(rawInput: String, customName: String): ActionResult =
+            ActionResult(false, "当前模式不支持添加单节点")
+
+        suspend fun onDeleteCustomNode(id: String): ActionResult =
+            ActionResult(false, "当前模式不支持删除单节点")
+
+        suspend fun onCreateChain(
+            frontNode: String,
+            landingNode: String,
+            customName: String,
+            autoSelect: Boolean,
+        ): ActionResult = ActionResult(false, "当前模式不支持创建链式代理")
+
+        suspend fun onDeleteChain(id: String): ActionResult =
+            ActionResult(false, "当前模式不支持删除链式代理")
     }
 
     data class ServerState(
@@ -379,6 +398,12 @@ class LanRemoteInputServer(
                     )
                     return
                 }
+
+                "/api/topology" -> {
+                    val raw = handler.queryTopologyJson()
+                    writeResponse(output, 200, "application/json; charset=utf-8", raw.toByteArray(Charsets.UTF_8))
+                    return
+                }
             }
         }
 
@@ -477,6 +502,34 @@ class LanRemoteInputServer(
 
                 "/api/trigger-tv-update" -> {
                     writeActionResult(output, handler.onTriggerTvUpdate())
+                }
+
+                "/api/custom-nodes/add" -> {
+                    val rawInput = json.optString("rawInput", "").trim()
+                    val customName = json.optString("customName", "").trim()
+                    if (rawInput.isEmpty()) {
+                        writeJson(output, 400, JSONObject().put("ok", false).put("error", "请先粘贴节点分享链接或配置"))
+                        return
+                    }
+                    writeActionResult(output, handler.onAddCustomNode(rawInput, customName))
+                }
+
+                "/api/custom-nodes/delete" -> {
+                    val id = json.optString("id", "").trim()
+                    writeActionResult(output, handler.onDeleteCustomNode(id))
+                }
+
+                "/api/chains/create" -> {
+                    val front = json.optString("frontNode", "").trim()
+                    val landing = json.optString("landingNode", "").trim()
+                    val name = json.optString("customName", "").trim()
+                    val autoSelect = json.optBoolean("autoSelect", true)
+                    writeActionResult(output, handler.onCreateChain(front, landing, name, autoSelect))
+                }
+
+                "/api/chains/delete" -> {
+                    val id = json.optString("id", "").trim()
+                    writeActionResult(output, handler.onDeleteChain(id))
                 }
 
                 "/api/import-url" -> {

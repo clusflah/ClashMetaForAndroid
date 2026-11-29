@@ -215,6 +215,9 @@ func convertProxies(proxies []C.Proxy, uiSubtitlePattern *regexp2.Regexp) []*Pro
 
 	for _, p := range proxies {
 		name := p.Name()
+		if strings.HasPrefix(name, "__chain_front__") {
+			continue
+		}
 		title := name
 		subtitle := p.Type().String()
 
@@ -255,6 +258,9 @@ func collectProviders(providers []provider.ProxyProvider, uiSubtitlePattern *reg
 	for _, p := range providers {
 		for _, px := range p.Proxies() {
 			name := px.Name()
+			if strings.HasPrefix(name, "__chain_front__") {
+				continue
+			}
 			title := name
 			subtitle := px.Type().String()
 

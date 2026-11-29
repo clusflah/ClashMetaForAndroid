@@ -13,6 +13,7 @@ class NewProfileDesign(context: Context) : Design<NewProfileDesign.Request>(cont
         data class OpenDetail(val provider: ProfileProvider.External) : Request()
         data class LaunchScanner(val provider: ProfileProvider.QR) : Request()
         object LaunchRemoteInput : Request()
+        object LaunchSingleNode : Request()
     }
 
     private val binding = DesignNewProfileBinding
@@ -43,6 +44,7 @@ class NewProfileDesign(context: Context) : Design<NewProfileDesign.Request>(cont
         when (provider) {
             is ProfileProvider.QR -> requests.trySend(Request.LaunchScanner(provider))
             is ProfileProvider.RemoteInput -> requests.trySend(Request.LaunchRemoteInput)
+            is ProfileProvider.SingleNode -> requests.trySend(Request.LaunchSingleNode)
             else -> requests.trySend(Request.Create(provider))
         }
     }

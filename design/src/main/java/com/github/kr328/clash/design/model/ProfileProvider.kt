@@ -43,6 +43,15 @@ sealed class ProfileProvider {
             get() = context.getDrawableCompat(R.drawable.ic_baseline_phonelink)
     }
 
+    class SingleNode(private val context: Context) : ProfileProvider() {
+        override val name: String
+            get() = context.getString(R.string.opt_node_add_title)
+        override val summary: String
+            get() = context.getString(R.string.opt_workshop_summary)
+        override val icon: Drawable?
+            get() = context.getDrawableCompat(R.drawable.ic_baseline_add)
+    }
+
     class External(
         override val name: String,
         override val summary: String,

@@ -244,6 +244,16 @@
             android:exported="false"
             android:label="@string/opt_on_demand" />
         <activity
+            android:name=".RulesActivity"
+            android:configChanges="uiMode|keyboard|keyboardHidden|navigation"
+            android:exported="false"
+            android:label="@string/opt_rules_title" />
+        <activity
+            android:name=".NodeWorkshopActivity"
+            android:configChanges="uiMode|keyboard|keyboardHidden|navigation"
+            android:exported="false"
+            android:label="@string/opt_workshop_title" />
+        <activity
             android:name=".QuickHudActivity"
             android:configChanges="uiMode|keyboard|keyboardHidden|navigation|orientation|screenSize"
             android:excludeFromRecents="true"

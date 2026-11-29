@@ -16,6 +16,7 @@ import com.github.kr328.clash.design.model.ProfileProvider
 import com.github.kr328.clash.design.util.TvCompat
 import com.github.kr328.clash.design.util.showExceptionToast
 import com.github.kr328.clash.service.model.Profile
+import com.github.kr328.clash.util.CustomTopologyHelper
 import com.github.kr328.clash.util.RemoteInputController
 import com.github.kr328.clash.util.withProfile
 import io.github.g00fy2.quickie.QRResult
@@ -63,7 +64,8 @@ class NewProfileActivity : BaseActivity<NewProfileDesign>() {
                                         create(Profile.Type.Url, name)
 
                                     is ProfileProvider.QR,
-                                    is ProfileProvider.RemoteInput -> null
+                                    is ProfileProvider.RemoteInput,
+                                    is ProfileProvider.SingleNode -> null
 
                                     is ProfileProvider.External -> {
                                         val data = p.get()
@@ -109,6 +111,14 @@ class NewProfileActivity : BaseActivity<NewProfileDesign>() {
                                 autoCloseOnFirstSuccess = true
                             )
                             if (imported) finish()
+                        }
+
+                        NewProfileDesign.Request.LaunchSingleNode -> {
+                            startActivity(
+                                Intent(self, NodeWorkshopActivity::class.java)
+                                    .putExtra(NodeWorkshopActivity.EXTRA_INITIAL_TAB, "nodes")
+                            )
+                            finish()
                         }
                     }
                 }
@@ -180,6 +190,7 @@ class NewProfileActivity : BaseActivity<NewProfileDesign>() {
             val builtIn = if (TvCompat.isTelevision(self)) {
                 listOf(
                     ProfileProvider.RemoteInput(self),
+                    ProfileProvider.SingleNode(self),
                     ProfileProvider.Url(self),
                     ProfileProvider.File(self),
                 )
@@ -187,6 +198,7 @@ class NewProfileActivity : BaseActivity<NewProfileDesign>() {
                 listOf(
                     ProfileProvider.File(self),
                     ProfileProvider.Url(self),
+                    ProfileProvider.SingleNode(self),
                     ProfileProvider.QR(self),
                     ProfileProvider.RemoteInput(self),
                 )
@@ -214,6 +226,29 @@ class NewProfileActivity : BaseActivity<NewProfileDesign>() {
     }
 
     private suspend fun createProfileByQrCode(url: String) {
+        val trimmed = url.trim()
+        val lower = trimmed.lowercase(Locale.US)
+        val isNodeShareUri = listOf(
+            "vless://", "vmess://", "ss://", "ssr://", "trojan://",
+            "hy2://", "hysteria2://", "hysteria://", "tuic://",
+            "socks5://", "socks://", "anytls://", "wg://", "wireguard://"
+        ).any { lower.startsWith(it) }
+
+        if (isNodeShareUri) {
+            try {
+                val added = CustomTopologyHelper.importNodesFromText(self, trimmed)
+                android.widget.Toast.makeText(
+                    self,
+                    getString(R.string.opt_node_added_toast, added.size, added.firstOrNull()?.name.orEmpty()),
+                    android.widget.Toast.LENGTH_LONG
+                ).show()
+                finish()
+            } catch (e: Exception) {
+                design?.showExceptionToast(e.message ?: e.toString())
+            }
+            return
+        }
+
         withProfile {
             launchProperties(
                 create(

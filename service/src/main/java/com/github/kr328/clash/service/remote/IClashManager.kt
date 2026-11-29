@@ -39,5 +39,15 @@ interface IClashManager {
     fun clearExtendedOverride()
     fun validateYaml(content: String): String
 
+    suspend fun queryRulesJson(filterQuery: String): String
+    fun setRuleDisabled(index: Int, disabled: Boolean): Boolean
+    suspend fun matchRuleJson(target: String, network: String, port: Int): String
+
+    fun queryCustomTopology(): CustomTopology
+    fun patchCustomTopology(topology: CustomTopology)
+    fun clearCustomTopology()
+    suspend fun parseCustomNodesJson(rawInput: String, customName: String): String
+    suspend fun querySelectableNodesJson(): String
+
     fun setLogObserver(observer: ILogObserver?)
 }

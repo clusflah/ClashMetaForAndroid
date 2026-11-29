@@ -1201,6 +1201,89 @@ private fun NodeInspectorBody(
             }
         }
 
+        // Chain Proxy Quick Assignment Row (Set as Front / Set as Landing)
+        val navCtx = LocalContext.current
+        if (navCtx !is NodeWorkshopActivity) {
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.Center,
+                    modifier = Modifier
+                        .weight(1f)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(ext.recessedSurface)
+                        .border(0.8.dp, ext.accentCyan.copy(alpha = 0.45f), RoundedCornerShape(10.dp))
+                        .tvFocusHighlight(10)
+                        .bouncyClickable(pressedScale = 0.96f) {
+                            onClose()
+                            navCtx.startActivity(
+                                android.content.Intent(navCtx, NodeWorkshopActivity::class.java)
+                                    .putExtra(NodeWorkshopActivity.EXTRA_INITIAL_TAB, "chain")
+                                    .putExtra(NodeWorkshopActivity.EXTRA_PREFILL_FRONT, report.proxyName)
+                            )
+                        }
+                        .padding(vertical = 8.dp, horizontal = 8.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.FlightTakeoff,
+                        contentDescription = null,
+                        tint = ext.accentCyan,
+                        modifier = Modifier.size(14.dp)
+                    )
+                    Spacer(Modifier.width(5.dp))
+                    Text(
+                        text = stringResource(DesignR.string.opt_ni_set_front),
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = ext.accentCyan,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+
+                if (report.detail?.isGroup != true) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.Center,
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(ext.recessedSurface)
+                            .border(0.8.dp, ext.accentViolet.copy(alpha = 0.45f), RoundedCornerShape(10.dp))
+                            .tvFocusHighlight(10)
+                            .bouncyClickable(pressedScale = 0.96f) {
+                                onClose()
+                                navCtx.startActivity(
+                                    android.content.Intent(navCtx, NodeWorkshopActivity::class.java)
+                                        .putExtra(NodeWorkshopActivity.EXTRA_INITIAL_TAB, "chain")
+                                        .putExtra(NodeWorkshopActivity.EXTRA_PREFILL_LANDING, report.proxyName)
+                                )
+                            }
+                            .padding(vertical = 8.dp, horizontal = 8.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.FlightLand,
+                            contentDescription = null,
+                            tint = ext.accentViolet,
+                            modifier = Modifier.size(14.dp)
+                        )
+                        Spacer(Modifier.width(5.dp))
+                        Text(
+                            text = stringResource(DesignR.string.opt_ni_set_landing),
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            color = ext.accentViolet,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+            }
+        }
+
         // Bottom Action Bar (Switch to this node)
         if (canSelect && onSelectNode != null) {
             Row(

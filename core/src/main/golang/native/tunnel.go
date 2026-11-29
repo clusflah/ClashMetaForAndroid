@@ -7,6 +7,7 @@ import (
 	"unsafe"
 
 	"cfa/native/app"
+	"cfa/native/config"
 	"cfa/native/tunnel"
 )
 
@@ -150,4 +151,41 @@ func probeProxyHttp(
 			followRedirects != 0,
 		),
 	)
+}
+
+//export queryRules
+func queryRules(profilePath C.c_string, filterQuery C.c_string) *C.char {
+	q := C.GoString(filterQuery)
+	if live := tunnel.QueryLiveRules(q); live != nil {
+		return marshalJson(live)
+	}
+	return marshalJson(config.PreviewOfflineRules(C.GoString(profilePath), q))
+}
+
+//export setRuleDisabled
+func setRuleDisabled(index C.int, disabled C.int) C.int {
+	if tunnel.SetRuleDisabled(int(index), disabled != 0) {
+		return 1
+	}
+	return 0
+}
+
+//export matchRule
+func matchRule(target C.c_string, network C.c_string, port C.int, profilePath C.c_string) *C.char {
+	t := C.GoString(target)
+	n := C.GoString(network)
+	p := int(port)
+	if live := tunnel.MatchLiveRules(t, n, p); live != nil {
+		return marshalJson(live)
+	}
+	return marshalJson(config.MatchOfflineRules(C.GoString(profilePath), t, n, p))
+}
+
+//export querySelectableNodes
+func querySelectableNodes(profilePath C.c_string) *C.char {
+	customNames, chainNames := config.CustomAndChainNameSets()
+	if live := tunnel.QueryLiveSelectableNodes(customNames, chainNames); len(live) > 0 {
+		return marshalJson(live)
+	}
+	return marshalJson(config.QueryOfflineSelectableNodes(C.GoString(profilePath)))
 }

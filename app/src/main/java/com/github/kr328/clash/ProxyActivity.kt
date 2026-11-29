@@ -1,5 +1,6 @@
 package com.github.kr328.clash
 
+import android.content.Intent
 import android.os.Bundle
 import android.view.KeyEvent
 import androidx.activity.compose.setContent
@@ -60,6 +61,8 @@ class ProxyActivity : BaseComposeActivity() {
     private var favorites by mutableStateOf<Set<String>>(emptySet())
     private var testingGroup by mutableStateOf<String?>(null)
     private var inspectingNode by mutableStateOf<Pair<String, Proxy>?>(null)
+    private var customNodeNames by mutableStateOf<Set<String>>(emptySet())
+    private var chainNodeNames by mutableStateOf<Set<String>>(emptySet())
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -77,8 +80,22 @@ class ProxyActivity : BaseComposeActivity() {
                     sortMode = sortMode,
                     hideTimeout = hideTimeout,
                     favorites = favorites,
+                    customNodeNames = customNodeNames,
+                    chainNodeNames = chainNodeNames,
                     testingGroup = testingGroup,
                     onBack = { finish() },
+                    onOpenAddNode = {
+                        startActivity(
+                            Intent(this@ProxyActivity, NodeWorkshopActivity::class.java)
+                                .putExtra(NodeWorkshopActivity.EXTRA_INITIAL_TAB, "nodes")
+                        )
+                    },
+                    onOpenChainBuilder = {
+                        startActivity(
+                            Intent(this@ProxyActivity, NodeWorkshopActivity::class.java)
+                                .putExtra(NodeWorkshopActivity.EXTRA_INITIAL_TAB, "chain")
+                        )
+                    },
                     onSelectTab = { idx ->
                         selectedTabIndex = idx
                         groupNames.getOrNull(idx)?.let {
@@ -150,12 +167,22 @@ class ProxyActivity : BaseComposeActivity() {
         return super.onKeyDown(keyCode, event)
     }
 
+    override fun onStart() {
+        super.onStart()
+        loadGroups()
+    }
+
     override fun onProfileLoaded() {
         loadGroups()
     }
 
     private fun loadGroups() {
         launch {
+            runCatching {
+                val topo = withClash { queryCustomTopology() }
+                customNodeNames = topo.nodes.filter { it.enabled }.map { it.name }.toSet()
+                chainNodeNames = topo.chains.filter { it.enabled }.map { it.name }.toSet()
+            }
             val names = runCatching {
                 withClash { queryProxyGroupNames(uiStore.proxyExcludeNotSelectable) }
             }.getOrDefault(emptyList())
@@ -216,8 +243,12 @@ private fun ProxyManagerScreen(
     sortMode: ProxySort,
     hideTimeout: Boolean,
     favorites: Set<String>,
+    customNodeNames: Set<String>,
+    chainNodeNames: Set<String>,
     testingGroup: String?,
     onBack: () -> Unit,
+    onOpenAddNode: () -> Unit,
+    onOpenChainBuilder: () -> Unit,
     onSelectTab: (Int) -> Unit,
     onSearchChange: (String) -> Unit,
     onChangeSort: (ProxySort) -> Unit,
@@ -298,6 +329,20 @@ private fun ProxyManagerScreen(
                         }
                     },
                     actions = {
+                        IconButton(onClick = onOpenAddNode, modifier = Modifier.tvFocusHighlight(24)) {
+                            Icon(
+                                Icons.Rounded.AddCircleOutline,
+                                contentDescription = stringResource(DesignR.string.opt_proxy_btn_add_node),
+                                tint = ext.accentCyan
+                            )
+                        }
+                        IconButton(onClick = onOpenChainBuilder, modifier = Modifier.tvFocusHighlight(24)) {
+                            Icon(
+                                Icons.Rounded.Hub,
+                                contentDescription = stringResource(DesignR.string.opt_proxy_btn_chain),
+                                tint = ext.accentViolet
+                            )
+                        }
                         IconButton(onClick = onOpenRemote, modifier = Modifier.tvFocusHighlight(24)) {
                             Icon(
                                 Icons.Rounded.QrCode2,
@@ -335,12 +380,33 @@ private fun ProxyManagerScreen(
                     .padding(padding)
             ) {
                 if (groupNames.isEmpty()) {
-                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(14.dp, Alignment.CenterVertically),
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(24.dp)
+                    ) {
                         Text(
                             text = stringResource(DesignR.string.opt_proxy_empty),
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.padding(24.dp)
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
+                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            HudFilterPill(
+                                label = stringResource(DesignR.string.opt_proxy_btn_add_node),
+                                selected = true,
+                                leadingIcon = Icons.Rounded.AddCircleOutline,
+                                accentColor = ext.accentCyan,
+                                onClick = onOpenAddNode
+                            )
+                            HudFilterPill(
+                                label = stringResource(DesignR.string.opt_proxy_btn_chain),
+                                selected = true,
+                                leadingIcon = Icons.Rounded.Hub,
+                                accentColor = ext.accentViolet,
+                                onClick = onOpenChainBuilder
+                            )
+                        }
                     }
                     return@Scaffold
                 }
@@ -481,12 +547,16 @@ private fun ProxyManagerScreen(
                         val isSelected = activeGroup?.now == proxy.name
                         val isFixed = activeGroup?.fixed == proxy.name && proxy.name.isNotBlank()
                         val isFav = proxy.name in favorites
+                        val isChain = proxy.name in chainNodeNames || proxy.name.startsWith("⛓")
+                        val isCustom = proxy.name in customNodeNames
 
                         ProxyNodeHudCard(
                             proxy = proxy,
                             isSelected = isSelected,
                             isFixed = isFixed,
                             isFavorite = isFav,
+                            isChain = isChain,
+                            isCustom = isCustom,
                             selectable = selectable,
                             onSelect = {
                                 if (activeGroupName != null && selectable) {
@@ -513,6 +583,8 @@ private fun ProxyNodeHudCard(
     isSelected: Boolean,
     isFixed: Boolean,
     isFavorite: Boolean,
+    isChain: Boolean,
+    isCustom: Boolean,
     selectable: Boolean,
     onSelect: () -> Unit,
     onInspect: () -> Unit,
@@ -640,6 +712,17 @@ private fun ProxyNodeHudCard(
                         text = proxy.subtitle.ifBlank { proxy.type },
                         accent = if (isSelected) ext.accentCyan else MaterialTheme.colorScheme.onSurfaceVariant
                     )
+                    if (isChain) {
+                        HudTechBadge(
+                            text = stringResource(DesignR.string.opt_proxy_chain_badge),
+                            accent = ext.accentViolet
+                        )
+                    } else if (isCustom) {
+                        HudTechBadge(
+                            text = stringResource(DesignR.string.opt_proxy_custom_badge),
+                            accent = ext.success
+                        )
+                    }
                     if (isFixed) {
                         Icon(
                             imageVector = Icons.Rounded.PushPin,

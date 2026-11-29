@@ -488,6 +488,94 @@ Java_com_github_kr328_clash_core_bridge_Bridge_nativeQueryConfiguration(JNIEnv *
     return new_string(response);
 }
 
+JNIEXPORT jstring JNICALL
+Java_com_github_kr328_clash_core_bridge_Bridge_nativeQueryRules(JNIEnv *env, jobject thiz,
+                                                                jstring profile_path,
+                                                                jstring filter_query) {
+    TRACE_METHOD();
+
+    scoped_string _profile_path = get_string(profile_path);
+    scoped_string _filter_query = get_string(filter_query);
+    scoped_string response = queryRules(_profile_path, _filter_query);
+
+    return new_string(response);
+}
+
+JNIEXPORT jboolean JNICALL
+Java_com_github_kr328_clash_core_bridge_Bridge_nativeSetRuleDisabled(JNIEnv *env, jobject thiz,
+                                                                     jint index,
+                                                                     jboolean disabled) {
+    TRACE_METHOD();
+
+    return (jboolean) setRuleDisabled((int) index, (int) disabled);
+}
+
+JNIEXPORT jstring JNICALL
+Java_com_github_kr328_clash_core_bridge_Bridge_nativeMatchRule(JNIEnv *env, jobject thiz,
+                                                               jstring target,
+                                                               jstring network,
+                                                               jint port,
+                                                               jstring profile_path) {
+    TRACE_METHOD();
+
+    scoped_string _target = get_string(target);
+    scoped_string _network = get_string(network);
+    scoped_string _profile_path = get_string(profile_path);
+    scoped_string response = matchRule(_target, _network, (int) port, _profile_path);
+
+    return new_string(response);
+}
+
+JNIEXPORT jstring JNICALL
+Java_com_github_kr328_clash_core_bridge_Bridge_nativeReadCustomTopology(JNIEnv *env, jobject thiz) {
+    TRACE_METHOD();
+
+    scoped_string response = readCustomTopology();
+
+    return new_string(response);
+}
+
+JNIEXPORT void JNICALL
+Java_com_github_kr328_clash_core_bridge_Bridge_nativeWriteCustomTopology(JNIEnv *env, jobject thiz,
+                                                                         jstring content) {
+    TRACE_METHOD();
+
+    scoped_string _content = get_string(content);
+
+    writeCustomTopology(_content);
+}
+
+JNIEXPORT void JNICALL
+Java_com_github_kr328_clash_core_bridge_Bridge_nativeClearCustomTopology(JNIEnv *env, jobject thiz) {
+    TRACE_METHOD();
+
+    clearCustomTopology();
+}
+
+JNIEXPORT jstring JNICALL
+Java_com_github_kr328_clash_core_bridge_Bridge_nativeParseCustomNodes(JNIEnv *env, jobject thiz,
+                                                                      jstring raw_input,
+                                                                      jstring custom_name) {
+    TRACE_METHOD();
+
+    scoped_string _raw_input = get_string(raw_input);
+    scoped_string _custom_name = get_string(custom_name);
+    scoped_string response = parseCustomNodes(_raw_input, _custom_name);
+
+    return new_string(response);
+}
+
+JNIEXPORT jstring JNICALL
+Java_com_github_kr328_clash_core_bridge_Bridge_nativeQuerySelectableNodes(JNIEnv *env, jobject thiz,
+                                                                          jstring profile_path) {
+    TRACE_METHOD();
+
+    scoped_string _profile_path = get_string(profile_path);
+    scoped_string response = querySelectableNodes(_profile_path);
+
+    return new_string(response);
+}
+
 JNIEXPORT void JNICALL
 Java_com_github_kr328_clash_core_bridge_Bridge_nativeSubscribeLogcat(JNIEnv *env, jobject thiz,
                                                                      jobject callback) {
