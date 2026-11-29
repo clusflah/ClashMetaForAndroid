@@ -29,6 +29,8 @@ jobs:
     steps:
       - name: Checkout Repository
         uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
 
       - name: Checkout Submodules
         run: git submodule update --init --recursive --force
@@ -125,6 +127,25 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           REL_TAG: ${{ inputs.release_tag || github.ref_name }}
         run: |
+          git fetch --tags --force || true
+          PREV_TAG=$(git tag --sort=-v:refname "v*-tv*" | grep -v "^${REL_TAG}$" | head -n 1 || true)
+          NOTES_FILE="/tmp/release_notes.md"
+          if [ -n "$PREV_TAG" ]; then
+            COMMITS=$(git log "${PREV_TAG}..HEAD" --no-merges --pretty=format:"- %s (%h)" || true)
+            {
+              echo "### What's Changed (${PREV_TAG} → ${REL_TAG})"
+              echo ""
+              if [ -n "$COMMITS" ]; then
+                echo "$COMMITS"
+              else
+                echo "- Maintenance release ${REL_TAG}"
+              fi
+              echo ""
+              echo "**Full Changelog**: https://github.com/${GITHUB_REPOSITORY}/compare/${PREV_TAG}...${REL_TAG}"
+            } > "$NOTES_FILE"
+          else
+            git log -n 5 --no-merges --pretty=format:"- %s (%h)" > "$NOTES_FILE"
+          fi
           gh release view "$REL_TAG" >/dev/null 2>&1 || \
-            gh release create "$REL_TAG" --target "${{ github.sha }}" --title "Clash Meta for Android TV ($REL_TAG)" --generate-notes
+            gh release create "$REL_TAG" --target "${{ github.sha }}" --title "Clash Meta for Android TV ($REL_TAG)" --notes-file "$NOTES_FILE"
           gh release upload "$REL_TAG" app/build/outputs/apk/*/release/*.apk --clobber

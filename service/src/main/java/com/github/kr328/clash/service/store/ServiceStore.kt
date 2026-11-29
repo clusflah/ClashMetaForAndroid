@@ -215,10 +215,10 @@ class ServiceStore(context: Context) {
         defaultValue = true
     )
 
-    // "vol_chord" (Vol+ & Vol-), "vol_down_double" (Double tap Vol-), "vol_up_long" (Long press Vol+)
+    // "vol_down_double" (Double tap Vol-), "vol_up_long" (Long press Vol+), "vol_chord" (Vol+ & Vol-)
     var phoneVolumeTriggerMode by store.string(
         key = "a11y_phone_volume_trigger_mode",
-        defaultValue = "vol_chord"
+        defaultValue = "vol_down_double"
     )
 
     var preferAccessibilityOverlay by store.boolean(

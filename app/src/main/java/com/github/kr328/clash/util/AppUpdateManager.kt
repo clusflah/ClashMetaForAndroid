@@ -40,7 +40,9 @@ object AppUpdateManager {
     private const val API_LATEST_RELEASE =
         "https://api.github.com/repos/$GITHUB_OWNER/$GITHUB_REPO/releases/latest"
     private const val API_LIST_RELEASES =
-        "https://api.github.com/repos/$GITHUB_OWNER/$GITHUB_REPO/releases?per_page=10"
+        "https://api.github.com/repos/$GITHUB_OWNER/$GITHUB_REPO/releases?per_page=25"
+    private const val API_COMPARE_FMT =
+        "https://api.github.com/repos/$GITHUB_OWNER/$GITHUB_REPO/compare/%s...%s"
 
     data class ReleaseAsset(
         val name: String,
@@ -86,13 +88,14 @@ object AppUpdateManager {
 
     suspend fun fetchLatestRelease(context: Context): Result<ReleaseInfo> = withContext(Dispatchers.IO) {
         runCatching {
-            val json = fetchReleaseJson()
+            val allReleases = fetchPublishedReleases()
+            val json = allReleases.firstOrNull() ?: fetchReleaseJson()
             val tagName = json.optString("tag_name", "").trim()
             if (tagName.isEmpty()) {
                 throw IllegalStateException("GitHub Release 返回为空")
             }
             val title = json.optString("name", tagName).ifBlank { tagName }
-            val body = json.optString("body", "").trim()
+            val rawBody = json.optString("body", "").trim()
             val htmlUrl = json.optString("html_url", GITHUB_RELEASES_URL).ifBlank { GITHUB_RELEASES_URL }
             val publishedAt = json.optString("published_at", "")
 
@@ -112,10 +115,18 @@ object AppUpdateManager {
             val currentTag = currentReleaseTag()
             val hasUpdate = compareVersionTags(tagName, currentTag) > 0
 
+            val aggregatedBody = buildCumulativeChangelog(
+                allReleases = allReleases,
+                currentTag = currentTag,
+                latestTag = tagName,
+                fallbackLatestBody = rawBody,
+                hasUpdate = hasUpdate,
+            )
+
             val releaseInfo = ReleaseInfo(
                 tagName = tagName,
                 title = title,
-                body = body,
+                body = aggregatedBody,
                 htmlUrl = htmlUrl,
                 publishedAt = publishedAt,
                 matchedAsset = matched,
@@ -182,7 +193,7 @@ object AppUpdateManager {
             "${it.name} ($mb)"
         }
         val notes = info.body.takeIf { it.isNotBlank() }?.let {
-            if (it.length > 900) it.take(900) + "\n…" else it
+            if (it.length > 2800) it.take(2800) + "\n…" else it
         }
         val asset = info.matchedAsset
         val positiveLabel = asset?.let {
@@ -358,6 +369,134 @@ object AppUpdateManager {
                 },
             )
         }
+    }
+
+    private fun fetchPublishedReleases(): List<JSONObject> {
+        val listText = runCatching { httpGetText(API_LIST_RELEASES) }.getOrNull() ?: return emptyList()
+        val arr = runCatching { JSONArray(listText) }.getOrNull() ?: return emptyList()
+        val out = mutableListOf<JSONObject>()
+        for (i in 0 until arr.length()) {
+            val obj = arr.optJSONObject(i) ?: continue
+            if (!obj.optBoolean("draft", false) && obj.optString("tag_name", "").isNotBlank()) {
+                out.add(obj)
+            }
+        }
+        return out
+    }
+
+    private fun buildCumulativeChangelog(
+        allReleases: List<JSONObject>,
+        currentTag: String,
+        latestTag: String,
+        fallbackLatestBody: String,
+        hasUpdate: Boolean,
+    ): String {
+        val relevant = if (hasUpdate) {
+            allReleases
+                .filter { rel ->
+                    val t = rel.optString("tag_name", "").trim()
+                    t.isNotBlank() &&
+                        compareVersionTags(t, currentTag) > 0 &&
+                        compareVersionTags(t, latestTag) <= 0
+                }
+                .sortedWith { a, b ->
+                    compareVersionTags(
+                        b.optString("tag_name", ""),
+                        a.optString("tag_name", "")
+                    )
+                }
+        } else {
+            allReleases.take(1)
+        }
+
+        // Check if GitHub Releases carry meaningful authored notes (not just bare Full Changelog URL)
+        val sections = mutableListOf<String>()
+        var anyMissingNotes = false
+        for (rel in relevant) {
+            val tag = rel.optString("tag_name", "").trim()
+            val cleaned = stripBoilerplateChangelogLines(rel.optString("body", ""))
+            if (cleaned.isNotBlank()) {
+                sections.add("▸ $tag\n$cleaned")
+            } else {
+                anyMissingNotes = true
+            }
+        }
+
+        // If all relevant releases have rich notes, return the combined multi-version summary directly
+        if (sections.isNotEmpty() && !anyMissingNotes) {
+            return sections.joinToString("\n\n")
+        }
+
+        // Otherwise query GitHub Compare API for exact commits between currentTag (or previous release) and latestTag
+        val compareBase = if (hasUpdate && currentTag.isNotBlank() && !currentTag.equals("local", ignoreCase = true)) {
+            currentTag
+        } else {
+            allReleases.getOrNull(1)?.optString("tag_name", "")?.trim().orEmpty()
+        }
+
+        val commitBullets = if (compareBase.isNotBlank() && compareBase != latestTag) {
+            fetchCompareCommitSummary(compareBase, latestTag)
+        } else {
+            emptyList()
+        }
+
+        if (commitBullets.isNotEmpty()) {
+            val header = if (hasUpdate && relevant.size > 1) {
+                "▸ $currentTag → $latestTag (${relevant.size} 个版本 / ${commitBullets.size} 项更新)"
+            } else {
+                "▸ $latestTag"
+            }
+            return buildString {
+                appendLine(header)
+                commitBullets.forEach { line ->
+                    appendLine("• $line")
+                }
+            }.trim()
+        }
+
+        if (sections.isNotEmpty()) {
+            return sections.joinToString("\n\n")
+        }
+
+        return stripBoilerplateChangelogLines(fallbackLatestBody)
+            .ifBlank { fallbackLatestBody }
+    }
+
+    private fun stripBoilerplateChangelogLines(raw: String): String {
+        return raw.lines()
+            .map { it.trim() }
+            .filter { line ->
+                line.isNotBlank() &&
+                    !line.startsWith("**Full Changelog**", ignoreCase = true) &&
+                    !line.startsWith("Full Changelog:", ignoreCase = true) &&
+                    !line.equals("## What's Changed", ignoreCase = true)
+            }
+            .joinToString("\n")
+    }
+
+    private fun fetchCompareCommitSummary(baseTag: String, headTag: String): List<String> {
+        return runCatching {
+            val url = String.format(Locale.US, API_COMPARE_FMT, Uri.encode(baseTag), Uri.encode(headTag))
+            val text = httpGetText(url)
+            val root = JSONObject(text)
+            val commits = root.optJSONArray("commits") ?: return@runCatching emptyList()
+            val out = mutableListOf<String>()
+            for (i in commits.length() - 1 downTo 0) {
+                val item = commits.optJSONObject(i) ?: continue
+                val commitObj = item.optJSONObject("commit") ?: continue
+                val firstLine = commitObj.optString("message", "")
+                    .lineSequence()
+                    .firstOrNull()
+                    ?.trim()
+                    .orEmpty()
+                if (firstLine.isBlank()) continue
+                if (firstLine.startsWith("Merge ", ignoreCase = true)) continue
+                if (firstLine.startsWith("Bump version", ignoreCase = true)) continue
+                out.add(firstLine)
+                if (out.size >= 30) break
+            }
+            out
+        }.getOrDefault(emptyList())
     }
 
     private fun fetchReleaseJson(): JSONObject {

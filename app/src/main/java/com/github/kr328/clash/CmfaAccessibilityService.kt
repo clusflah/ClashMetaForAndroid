@@ -5,6 +5,7 @@ import android.accessibilityservice.AccessibilityServiceInfo
 import android.app.KeyguardManager
 import android.content.Context
 import android.content.Intent
+import android.media.AudioManager
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
@@ -21,15 +22,15 @@ import kotlin.math.abs
 /**
  * Privacy-minimal Accessibility Service powering:
  * 1. Real-time foreground app detection (Per-App Start/Stop & Per-App Mode Switching)
- * 2. TV Remote 1-key Quick HUD summon & Phone Volume Key Quick HUD trigger
+ * 2. TV Remote 1-key Quick HUD summon & Phone Volume Key Quick HUD trigger (zero volume side-effect)
  * 3. Direct, zero-FGS [android.view.WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY] hosting
- *    via [QuickHudOverlayHost] (never blocked by OEM background-service or overlay restrictions).
+ *    via [QuickHudOverlayHost].
  */
 class CmfaAccessibilityService : AccessibilityService() {
 
     private val mainHandler = Handler(Looper.getMainLooper())
 
-    // Phone Volume Key state (NEVER uses consumedKeyUpCode so pressed flags can NEVER get stuck!)
+    // Phone Volume Chord state
     private var volUpPressed = false
     private var volDownPressed = false
     private var volUpDownUptimeMs = 0L
@@ -37,8 +38,28 @@ class CmfaAccessibilityService : AccessibilityService() {
     private var volChordFiredInCycle = false
     private var lastChordTriggerUptimeMs = 0L
 
-    // Phone Vol- double-tap / Vol+ long-press state
-    private var lastVolDownUpUptimeMs = 0L
+    // Phone Vol- double-tap state (zero volume drop on double-tap; preserves single tap & continuous hold)
+    private var volDownSingleTapPending = false
+    private var volDownDoubleFired = false
+    private var volDownHolding = false
+    private var volDownHoldStartedLowering = false
+    private val volDownSingleTapRunnable = Runnable {
+        if (volDownSingleTapPending) {
+            volDownSingleTapPending = false
+            adjustVolumeStep(AudioManager.ADJUST_LOWER)
+        }
+    }
+    private val volDownHoldRepeatRunnable = object : Runnable {
+        override fun run() {
+            if (volDownHolding) {
+                volDownHoldStartedLowering = true
+                adjustVolumeStep(AudioManager.ADJUST_LOWER)
+                mainHandler.postDelayed(this, VOLUME_HOLD_REPEAT_MS)
+            }
+        }
+    }
+
+    // Phone Vol+ long-press state (zero volume raise on long-press; short tap raises 1 notch via AudioManager)
     private var volUpLongPending = false
     private var volUpLongFired = false
     private val volUpLongRunnable = Runnable {
@@ -116,7 +137,7 @@ class CmfaAccessibilityService : AccessibilityService() {
             return false
         }
 
-        // 2. Phone Volume Key Trigger (handled BEFORE consumedNonVolKeyUpCode so ACTION_UP always resets state!)
+        // 2. Phone Volume Key Trigger
         if (keyCode == KeyEvent.KEYCODE_VOLUME_UP || keyCode == KeyEvent.KEYCODE_VOLUME_DOWN) {
             if (cachedPhoneVolumeChordEnabled) {
                 return handleVolumeKeyTrigger(event)
@@ -140,6 +161,17 @@ class CmfaAccessibilityService : AccessibilityService() {
         return false
     }
 
+    private fun adjustVolumeStep(direction: Int) {
+        runCatching {
+            val am = getSystemService<AudioManager>() ?: return
+            am.adjustSuggestedStreamVolume(
+                direction,
+                AudioManager.USE_DEFAULT_STREAM_TYPE,
+                AudioManager.FLAG_SHOW_UI
+            )
+        }
+    }
+
     private fun handleVolumeKeyTrigger(event: KeyEvent): Boolean {
         val now = SystemClock.uptimeMillis()
         val isUpKey = event.keyCode == KeyEvent.KEYCODE_VOLUME_UP
@@ -154,25 +186,47 @@ class CmfaAccessibilityService : AccessibilityService() {
                 if (isUpKey) return false
                 when (event.action) {
                     KeyEvent.ACTION_DOWN -> {
-                        if (event.repeatCount == 0 &&
-                            (now - lastChordTriggerUptimeMs) >= VOLUME_CHORD_COOLDOWN_MS &&
-                            (now - lastVolDownUpUptimeMs) <= DOUBLE_TAP_WINDOW_MS
-                        ) {
-                            lastVolDownUpUptimeMs = 0L
-                            lastChordTriggerUptimeMs = now
-                            volChordFiredInCycle = true
-                            triggerQuickHudToggle(interactiveFocus = TvCompat.isTelevision(this))
-                            return true
+                        if (event.repeatCount == 0) {
+                            if (volDownSingleTapPending &&
+                                (now - lastChordTriggerUptimeMs) >= VOLUME_CHORD_COOLDOWN_MS
+                            ) {
+                                // 2nd tap within window -> cancel pending single-tap lower & toggle HUD cleanly!
+                                mainHandler.removeCallbacks(volDownSingleTapRunnable)
+                                mainHandler.removeCallbacks(volDownHoldRepeatRunnable)
+                                volDownSingleTapPending = false
+                                volDownHolding = false
+                                volDownHoldStartedLowering = false
+                                volDownDoubleFired = true
+                                lastChordTriggerUptimeMs = now
+                                triggerQuickHudToggle(interactiveFocus = TvCompat.isTelevision(this))
+                                return true
+                            }
+                            volDownDoubleFired = false
+                            volDownHolding = true
+                            volDownHoldStartedLowering = false
+                            mainHandler.removeCallbacks(volDownHoldRepeatRunnable)
+                            mainHandler.postDelayed(volDownHoldRepeatRunnable, VOLUME_HOLD_START_MS)
                         }
-                        return volChordFiredInCycle
+                        // Consume DOWN so volume does not drop before we know whether it's a double-tap
+                        return true
                     }
+
                     KeyEvent.ACTION_UP -> {
-                        if (volChordFiredInCycle) {
-                            volChordFiredInCycle = false
+                        mainHandler.removeCallbacks(volDownHoldRepeatRunnable)
+                        volDownHolding = false
+                        if (volDownDoubleFired) {
+                            volDownDoubleFired = false
                             return true
                         }
-                        lastVolDownUpUptimeMs = now
-                        return false
+                        if (volDownHoldStartedLowering) {
+                            volDownHoldStartedLowering = false
+                            return true
+                        }
+                        // First short tap released -> wait briefly for potential 2nd tap before lowering 1 notch
+                        volDownSingleTapPending = true
+                        mainHandler.removeCallbacks(volDownSingleTapRunnable)
+                        mainHandler.postDelayed(volDownSingleTapRunnable, VOLUME_DOUBLE_TAP_DELAY_MS)
+                        return true
                     }
                 }
                 return false
@@ -188,22 +242,29 @@ class CmfaAccessibilityService : AccessibilityService() {
                             mainHandler.removeCallbacks(volUpLongRunnable)
                             mainHandler.postDelayed(volUpLongRunnable, LONG_PRESS_VOL_MS)
                         }
-                        return volUpLongFired
+                        // Consume ALL DOWN + repeat events so holding Vol+ NEVER raises system volume!
+                        return true
                     }
+
                     KeyEvent.ACTION_UP -> {
                         mainHandler.removeCallbacks(volUpLongRunnable)
                         val fired = volUpLongFired
+                        val wasPending = volUpLongPending
                         volUpLongPending = false
                         volUpLongFired = false
-                        return fired
+                        if (!fired && wasPending) {
+                            // Normal short tap -> synthesize native 1-notch volume raise + UI slider
+                            adjustVolumeStep(AudioManager.ADJUST_RAISE)
+                        }
+                        return true
                     }
                 }
                 return false
             }
 
             else -> {
-                // Default "vol_chord": supports BOTH simultaneous Vol+ & Vol- press (<= 500ms)
-                // AND rapid single-rocker Vol+ -> Vol- / Vol- -> Vol+ pair (<= 350ms).
+                // "vol_chord": supports simultaneous Vol+ & Vol- press (<= 500ms)
+                // OR rapid alternating Vol+ -> Vol- / Vol- -> Vol+ pair (<= 420ms).
                 when (event.action) {
                     KeyEvent.ACTION_DOWN -> {
                         if (event.repeatCount == 0) {
@@ -348,8 +409,6 @@ class CmfaAccessibilityService : AccessibilityService() {
     }
 
     private fun triggerQuickHudToggle(interactiveFocus: Boolean) {
-        // Directly attach/toggle the Accessibility Overlay in-process on main thread!
-        // Never needs startForegroundService(), bypassing HyperOS/ColorOS/OriginOS/Android 14+ FGS blocks.
         mainHandler.post {
             val handled = QuickHudOverlayHost.toggleDirect(
                 context = this,
@@ -381,6 +440,8 @@ class CmfaAccessibilityService : AccessibilityService() {
     private fun cleanupInstance() {
         mainHandler.removeCallbacks(longMenuRunnable)
         mainHandler.removeCallbacks(volUpLongRunnable)
+        mainHandler.removeCallbacks(volDownSingleTapRunnable)
+        mainHandler.removeCallbacks(volDownHoldRepeatRunnable)
         if (instance === this) {
             instance = null
         }
@@ -390,17 +451,20 @@ class CmfaAccessibilityService : AccessibilityService() {
 
     companion object {
         private const val VOLUME_CHORD_SIMULTANEOUS_MS = 500L
-        private const val VOLUME_CHORD_ROCKER_MS = 350L
-        private const val VOLUME_CHORD_COOLDOWN_MS = 650L
+        private const val VOLUME_CHORD_ROCKER_MS = 420L
+        private const val VOLUME_CHORD_COOLDOWN_MS = 550L
+        private const val VOLUME_DOUBLE_TAP_DELAY_MS = 270L
+        private const val VOLUME_HOLD_START_MS = 320L
+        private const val VOLUME_HOLD_REPEAT_MS = 95L
         private const val DOUBLE_TAP_WINDOW_MS = 420L
         private const val LONG_PRESS_MENU_MS = 480L
-        private const val LONG_PRESS_VOL_MS = 520L
+        private const val LONG_PRESS_VOL_MS = 420L
 
         @Volatile
         private var cachedPhoneVolumeChordEnabled = true
 
         @Volatile
-        private var cachedPhoneVolumeTriggerMode = "vol_chord"
+        private var cachedPhoneVolumeTriggerMode = "vol_down_double"
 
         @Volatile
         private var cachedTvShortcutEnabled = true

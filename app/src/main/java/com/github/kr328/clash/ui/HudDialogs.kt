@@ -1144,45 +1144,33 @@ object HudDialogs {
                     }
 
                     if (!releaseNotes.isNullOrBlank()) {
-                        Box(
+                        Column(
+                            verticalArrangement = Arrangement.spacedBy(5.dp),
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .heightIn(max = 200.dp)
+                                .heightIn(max = 260.dp)
                                 .clip(RoundedCornerShape(10.dp))
                                 .background(ext.recessedSurface.copy(alpha = if (ext.isDark) 0.8f else 0.6f))
                                 .border(0.8.dp, ext.cardBorder, RoundedCornerShape(10.dp))
                                 .verticalScroll(rememberScrollState())
-                                .padding(10.dp)
+                                .padding(horizontal = 11.dp, vertical = 9.dp)
                         ) {
                             Text(
                                 text = releaseNotes,
                                 style = MaterialTheme.typography.bodySmall.copy(
-                                    fontSize = 12.sp,
+                                    fontSize = 11.8.sp,
                                     lineHeight = 18.sp
                                 ),
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.88f),
                             )
                         }
                     }
 
                     // Action buttons
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
-                        verticalAlignment = Alignment.CenterVertically,
+                    Column(
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
                         modifier = Modifier.fillMaxWidth()
                     ) {
-                        HudModalSecondaryButton(
-                            text = "Releases",
-                            icon = Icons.AutoMirrored.Rounded.OpenInNew,
-                            onClick = {
-                                dlg.dismiss()
-                                onOpenReleases()
-                            }
-                        )
-                        HudModalSecondaryButton(
-                            text = stringResource(DesignR.string.close),
-                            onClick = { dlg.dismiss() }
-                        )
                         if (positiveLabel != null && onPositive != null) {
                             HudModalPrimaryButton(
                                 text = positiveLabel,
@@ -1193,6 +1181,27 @@ object HudDialogs {
                                     onPositive()
                                 },
                                 focusRequester = primaryFocus,
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                        }
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            HudModalSecondaryButton(
+                                text = "Releases",
+                                icon = Icons.AutoMirrored.Rounded.OpenInNew,
+                                onClick = {
+                                    dlg.dismiss()
+                                    onOpenReleases()
+                                },
+                                modifier = Modifier.weight(1f),
+                            )
+                            HudModalSecondaryButton(
+                                text = stringResource(DesignR.string.close),
+                                onClick = { dlg.dismiss() },
+                                modifier = Modifier.weight(1f),
                             )
                         }
                     }

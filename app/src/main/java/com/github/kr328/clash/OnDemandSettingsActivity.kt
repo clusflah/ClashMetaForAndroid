@@ -93,7 +93,7 @@ class OnDemandSettingsActivity : BaseComposeActivity() {
     private var tvShortcutCustomKeyCode by mutableStateOf(0)
     private var tvShortcutCustomDoubleTap by mutableStateOf(false)
     private var phoneVolumeChordEnabled by mutableStateOf(true)
-    private var phoneVolumeTriggerMode by mutableStateOf("vol_chord")
+    private var phoneVolumeTriggerMode by mutableStateOf("vol_down_double")
     private var preferA11yOverlay by mutableStateOf(true)
     private var tvOverlayCorner by mutableStateOf("top_end")
     private var tvCloseToMini by mutableStateOf(false)
@@ -1288,9 +1288,9 @@ private fun HotkeysAndOverlayPane(
                         .horizontalScroll(rememberScrollState())
                 ) {
                     listOf(
-                        "vol_chord" to stringResource(DesignR.string.opt_a11y_phone_mode_chord),
                         "vol_down_double" to stringResource(DesignR.string.opt_a11y_phone_mode_vol_down_double),
                         "vol_up_long" to stringResource(DesignR.string.opt_a11y_phone_mode_vol_up_long),
+                        "vol_chord" to stringResource(DesignR.string.opt_a11y_phone_mode_chord),
                     ).forEach { (mKey, mLabel) ->
                         HudFilterPill(
                             label = mLabel,
