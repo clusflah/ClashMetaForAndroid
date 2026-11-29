@@ -368,7 +368,7 @@
     <string name="opt_ni_ipv6_no">僅 IPv4</string>
     <string name="opt_ni_purity_score">純淨度</string>
     <string name="opt_ni_fraud_score">詐欺指數</string>
-    <string name="opt_ni_type_isp">原生住宅 ISP</string>
+    <string name="opt_ni_type_isp">住宅寬頻 ISP</string>
     <string name="opt_ni_type_mobile">行動蜂巢 IP</string>
     <string name="opt_ni_type_business">商業寬頻</string>
     <string name="opt_ni_type_edu">教育學術網</string>
@@ -379,6 +379,8 @@
     <string name="opt_ni_risk_medium">中等風險</string>
     <string name="opt_ni_risk_high">高風險</string>
     <string name="opt_ni_flag_clean">純淨無標記</string>
+    <string name="opt_ni_flag_native">原生 IP</string>
+    <string name="opt_ni_flag_broadcast">廣播 IP</string>
     <string name="opt_ni_flag_dc">機房 IP</string>
     <string name="opt_ni_flag_vpn">VPN 標記</string>
     <string name="opt_ni_flag_proxy">代理標記</string>
@@ -387,6 +389,10 @@
     <string name="opt_ni_flag_crawler">爬蟲標記</string>
     <string name="opt_ni_flag_warp">CF WARP</string>
     <string name="opt_ni_unlock_full">完整解鎖</string>
+    <string name="opt_ni_unlock_native">原生解鎖</string>
+    <string name="opt_ni_unlock_dns">DNS 解鎖</string>
+    <string name="opt_ni_unlock_tag_native">原生</string>
+    <string name="opt_ni_unlock_tag_dns">DNS</string>
     <string name="opt_ni_unlock_originals">僅自製劇</string>
     <string name="opt_ni_unlock_partial">僅 API/App</string>
     <string name="opt_ni_unlock_blocked">未解鎖</string>

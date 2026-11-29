@@ -379,6 +379,8 @@
     <string name="opt_ni_risk_medium">Medium Risk</string>
     <string name="opt_ni_risk_high">High Risk</string>
     <string name="opt_ni_flag_clean">Clean IP</string>
+    <string name="opt_ni_flag_native">Native IP</string>
+    <string name="opt_ni_flag_broadcast">Broadcast IP</string>
     <string name="opt_ni_flag_dc">Datacenter</string>
     <string name="opt_ni_flag_vpn">VPN Tagged</string>
     <string name="opt_ni_flag_proxy">Proxy Tagged</string>
@@ -387,6 +389,10 @@
     <string name="opt_ni_flag_crawler">Crawler</string>
     <string name="opt_ni_flag_warp">CF WARP</string>
     <string name="opt_ni_unlock_full">Unlocked</string>
+    <string name="opt_ni_unlock_native">Native</string>
+    <string name="opt_ni_unlock_dns">DNS Unlock</string>
+    <string name="opt_ni_unlock_tag_native">Native</string>
+    <string name="opt_ni_unlock_tag_dns">DNS</string>
     <string name="opt_ni_unlock_originals">Originals Only</string>
     <string name="opt_ni_unlock_partial">API / App Only</string>
     <string name="opt_ni_unlock_blocked">Blocked</string>

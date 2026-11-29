@@ -6,6 +6,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"regexp"
 	"strings"
 	"time"
 
@@ -13,6 +14,16 @@ import (
 	"github.com/metacubex/mihomo/component/ca"
 	C "github.com/metacubex/mihomo/constant"
 	"github.com/metacubex/mihomo/tunnel"
+)
+
+var (
+	reProbeYtGl         = regexp.MustCompile(`"INNERTUBE_CONTEXT_GL"\s*:\s*"([A-Z]{2})"`)
+	reProbeNfReqCountry = regexp.MustCompile(`"requestCountry"\s*:\s*\{[^}]{0,120}"id"\s*:\s*"([A-Z]{2})"`)
+	reProbeNfCountry    = regexp.MustCompile(`"countryCode"\s*:\s*"([A-Z]{2})"`)
+	reProbeDpAkamai     = regexp.MustCompile(`"akamaiRegion"\s*:\s*"([A-Z]{2})"`)
+	reProbeDpLocale     = regexp.MustCompile(`"locale"\s*:\s*"[a-z]{2}-([a-zA-Z]{2})"`)
+	reProbeGmCountry3   = regexp.MustCompile(`,2,1,200,"([A-Z]{3})"`)
+	reProbeTtRegion     = regexp.MustCompile(`"region"\s*:\s*"([A-Z]{2})"`)
 )
 
 type ProxyDetail struct {
@@ -38,13 +49,14 @@ type ProxyDetail struct {
 }
 
 type ProxyHttpProbeResult struct {
-	OK         bool   `json:"ok"`
-	StatusCode int    `json:"statusCode"`
-	LatencyMs  int64  `json:"latencyMs"`
-	FinalUrl   string `json:"finalUrl"`
-	Location   string `json:"location"`
-	Body       string `json:"body"`
-	Error      string `json:"error"`
+	OK         bool              `json:"ok"`
+	StatusCode int               `json:"statusCode"`
+	LatencyMs  int64             `json:"latencyMs"`
+	FinalUrl   string            `json:"finalUrl"`
+	Location   string            `json:"location"`
+	Body       string            `json:"body"`
+	Error      string            `json:"error"`
+	Hints      map[string]string `json:"hints,omitempty"`
 }
 
 func QueryProxyDetail(name string) *ProxyDetail {
@@ -170,7 +182,7 @@ func ProbeProxyHttp(proxyName, rawUrl, userAgent string, timeoutMs int, followRe
 	if strings.TrimSpace(userAgent) != "" {
 		req.Header.Set("User-Agent", userAgent)
 	}
-	req.Header.Set("Accept", "application/json, text/html, */*;q=0.8")
+	req.Header.Set("Accept", "text/html,application/xhtml+xml,application/xml;q=0.9,application/json,*/*;q=0.8")
 	req.Header.Set("Accept-Language", "en-US,en;q=0.9")
 
 	start := time.Now()
@@ -185,14 +197,35 @@ func ProbeProxyHttp(proxyName, rawUrl, userAgent string, timeoutMs int, followRe
 	}
 	defer resp.Body.Close()
 
-	// Cap response body to 48 KB so large HTML pages remain fast and memory-safe
-	const maxBodyBytes = 48 * 1024
-	limited := io.LimitReader(resp.Body, maxBodyBytes)
-	bodyBytes, _ := io.ReadAll(limited)
-
 	finalUrl := rawUrl
+	host := strings.ToLower(req.URL.Hostname())
 	if resp.Request != nil && resp.Request.URL != nil {
 		finalUrl = resp.Request.URL.String()
+		if h := strings.ToLower(resp.Request.URL.Hostname()); h != "" {
+			host = h
+		}
+	}
+
+	// Keep IPC response body capped to 48 KB for Binder safety, while scanning up to
+	// 1 MB in-process for streaming/AI pages whose region tokens appear deeper in HTML.
+	const maxBodyBytes = 48 * 1024
+	const maxScanBytes = 1024 * 1024
+	readLimit := int64(maxBodyBytes)
+	needsDeepScan := strings.Contains(host, "youtube.com") ||
+		strings.Contains(host, "netflix.com") ||
+		strings.Contains(host, "disneyplus.com") ||
+		strings.Contains(host, "gemini.google.com") ||
+		strings.Contains(host, "tiktok.com")
+	if needsDeepScan {
+		readLimit = maxScanBytes
+	}
+
+	fullBytes, _ := io.ReadAll(io.LimitReader(resp.Body, readLimit))
+	hints := extractProbeHints(host, resp.Header, fullBytes)
+
+	ipcBytes := fullBytes
+	if len(ipcBytes) > maxBodyBytes {
+		ipcBytes = ipcBytes[:maxBodyBytes]
 	}
 
 	return &ProxyHttpProbeResult{
@@ -201,6 +234,76 @@ func ProbeProxyHttp(proxyName, rawUrl, userAgent string, timeoutMs int, followRe
 		LatencyMs:  latency,
 		FinalUrl:   finalUrl,
 		Location:   resp.Header.Get("Location"),
-		Body:       string(bodyBytes),
+		Body:       string(ipcBytes),
+		Hints:      hints,
 	}
+}
+
+func extractProbeHints(host string, headers http.Header, bodyBytes []byte) map[string]string {
+	hints := make(map[string]string)
+	if cfMit := strings.TrimSpace(headers.Get("Cf-Mitigated")); cfMit != "" {
+		hints["cf_mitigated"] = cfMit
+	}
+	if len(bodyBytes) == 0 {
+		if len(hints) == 0 {
+			return nil
+		}
+		return hints
+	}
+
+	body := string(bodyBytes)
+	switch {
+	case strings.Contains(host, "youtube.com"):
+		if m := reProbeYtGl.FindStringSubmatch(body); len(m) > 1 {
+			hints["yt_gl"] = strings.ToUpper(m[1])
+		}
+		lower := strings.ToLower(body)
+		if strings.Contains(lower, "premium is not available in your country") ||
+			strings.Contains(lower, "youtube premium is not available") {
+			hints["yt_unavailable"] = "1"
+		}
+
+	case strings.Contains(host, "netflix.com"):
+		if m := reProbeNfReqCountry.FindStringSubmatch(body); len(m) > 1 {
+			hints["nf_country"] = strings.ToUpper(m[1])
+		} else if m := reProbeNfCountry.FindStringSubmatch(body); len(m) > 1 {
+			hints["nf_country"] = strings.ToUpper(m[1])
+		}
+
+	case strings.Contains(host, "disneyplus.com"):
+		if m := reProbeDpAkamai.FindStringSubmatch(body); len(m) > 1 {
+			hints["dp_region"] = strings.ToUpper(m[1])
+		} else if m := reProbeDpLocale.FindStringSubmatch(body); len(m) > 1 {
+			hints["dp_region"] = strings.ToUpper(m[1])
+		}
+		lower := strings.ToLower(body)
+		if strings.Contains(lower, "/welcome/unavailable") ||
+			strings.Contains(lower, "not available in your region") ||
+			strings.Contains(lower, "sorry, disney+ is not available") {
+			hints["dp_unavailable"] = "1"
+		}
+
+	case strings.Contains(host, "gemini.google.com"):
+		if strings.Contains(body, "45631641,null,true") {
+			hints["gm_ok"] = "1"
+		}
+		if m := reProbeGmCountry3.FindStringSubmatch(body); len(m) > 1 {
+			hints["gm_country3"] = strings.ToUpper(m[1])
+		}
+		lower := strings.ToLower(body)
+		if strings.Contains(lower, "isn't currently supported in your country") ||
+			strings.Contains(lower, "not available in your country") {
+			hints["gm_unavailable"] = "1"
+		}
+
+	case strings.Contains(host, "tiktok.com"):
+		if m := reProbeTtRegion.FindStringSubmatch(body); len(m) > 1 {
+			hints["tt_region"] = strings.ToUpper(m[1])
+		}
+	}
+
+	if len(hints) == 0 {
+		return nil
+	}
+	return hints
 }

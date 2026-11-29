@@ -55,12 +55,39 @@ private const val PROBE_UA =
 private val probeJson = Json { ignoreUnknownKeys = true }
 
 private val AI_BLOCKED_REGIONS = setOf("CN", "HK", "MO", "RU", "BY", "IR", "KP", "SY", "CU")
+private val CLAUDE_BLOCKED_REGIONS = setOf("CN", "HK", "MO", "RU", "BY", "IR", "KP", "SY", "CU", "VE", "AF")
+private val TIKTOK_BLOCKED_REGIONS = setOf("CN", "HK", "IN")
+private val YT_BLOCKED_REGIONS = setOf("CN", "RU", "BY", "IR", "KP")
 private val REGEX_NF_PATH_REGION = Regex("netflix\\.com/([a-z]{2}(?:-[a-z]{2})?)/title/", RegexOption.IGNORE_CASE)
 private val REGEX_NF_COUNTRY = Regex("\"countryCode\"\\s*:\\s*\"([A-Z]{2})\"")
 private val REGEX_YT_GL = Regex("\"INNERTUBE_CONTEXT_GL\"\\s*:\\s*\"([A-Z]{2})\"")
 private val REGEX_DISNEY_LOCALE = Regex("disneyplus\\.com/([a-z]{2}-[a-z]{2})", RegexOption.IGNORE_CASE)
 private val REGEX_TIKTOK_REGION = Regex("\"region\"\\s*:\\s*\"([A-Z]{2})\"")
-private val REGEX_FLOAT_PREFIX = Regex("^([0-9]+(?:\\.[0-9]+)?)")
+private val REGEX_ASN_PREFIX = Regex("^AS\\d+\\s*", RegexOption.IGNORE_CASE)
+private val REGEX_ASN_EXTRACT = Regex("(AS\\d+)", RegexOption.IGNORE_CASE)
+
+private val ISO3_TO_ISO2: Map<String, String> by lazy {
+    buildMap {
+        Locale.getISOCountries().forEach { cc2 ->
+            val cc3 = runCatching { Locale("", cc2).isO3Country.uppercase(Locale.ROOT) }.getOrNull()
+            if (!cc3.isNullOrBlank() && cc3.length == 3) {
+                put(cc3, cc2.uppercase(Locale.ROOT))
+            }
+        }
+    }
+}
+
+private val DATACENTER_KEYWORDS = listOf(
+    "cloud", "hosting", "server", "datacenter", "data center", "amazon", "aws",
+    "google", "digitalocean", "vultr", "linode", "akamai connected", "oracle",
+    "ovh", "hetzner", "alibaba", "aliyun", "tencent", "choopa", "leaseweb",
+    "m247", "cdn77", "datacamp", "contabo", "scaleway", "racknerd", "dmit",
+    "bandwagon", "it7", "zenlayer", "cloudflare", "fastly", "microsoft", "azure",
+    "kamatera", "upcloud", "buyvm", "frantech", "colocrossing", "psychz", "cogent",
+    "gcore", "g-core", "serverius", "nforce", "hostwinds", "hostinger", "ionos"
+)
+
+private val EDU_KEYWORDS = listOf("university", "college", "institute", "school", "academy", "education", "cern", "research")
 
 @Serializable
 data class ProxyDetailPayload(
@@ -94,17 +121,29 @@ data class ProxyHttpProbePayload(
     val location: String = "",
     val body: String = "",
     val error: String = "",
+    val hints: Map<String, String> = emptyMap(),
 )
 
 enum class NodeIpType { ISP, MOBILE, BUSINESS, EDUCATION, DATACENTER, UNKNOWN }
 
 enum class UnlockStatus { TESTING, FULL, ORIGINALS, PARTIAL, BLOCKED, FAILED }
 
+enum class UnlockMethod { UNKNOWN, NATIVE, DNS }
+
 data class UnlockProbeItem(
     val id: String,
     val name: String,
     val status: UnlockStatus = UnlockStatus.TESTING,
     val region: String = "",
+    val method: UnlockMethod = UnlockMethod.UNKNOWN,
+)
+
+private data class ExitIpContext(
+    val exitIpv4: String = "",
+    val exitIpv6: String = "",
+    val countryCode: String = "",
+    val isStaticExitIp: Boolean = false,
+    val cfWarp: Boolean = false,
 )
 
 data class NodeProbeReport(
@@ -118,6 +157,7 @@ data class NodeProbeReport(
     val ipv6Supported: Boolean? = null,
     val countryCode: String = "",
     val country: String = "",
+    val regionName: String = "",
     val city: String = "",
     val asn: String = "",
     val isp: String = "",
@@ -125,6 +165,7 @@ data class NodeProbeReport(
     val ipType: NodeIpType = NodeIpType.UNKNOWN,
     val fraudScore: Int? = null, // 0..100 (lower is cleaner)
     val abuserScoreRaw: String = "",
+    val isBroadcast: Boolean? = null, // false = native IP, true = broadcast IP
     val isDatacenter: Boolean = false,
     val isVpn: Boolean = false,
     val isProxy: Boolean = false,
@@ -202,9 +243,25 @@ suspend fun runNodeDeepProbe(
 
     // 3. Exit IP + Geo + Purity + Fraud Score + IPv6 + CF WARP
     val ipJob = async(Dispatchers.IO) {
-        val ipapiDeferred = async { probeHttp(proxyName, "https://api.ipapi.is/", timeoutMs = 7500) }
-        val cfDeferred = async { probeHttp(proxyName, "https://www.cloudflare.com/cdn-cgi/trace", timeoutMs = 5500) }
-        val ipv6Deferred = async { probeHttp(proxyName, "https://api6.ipify.org?format=json", timeoutMs = 4500) }
+        val ippureDeferred = async {
+            probeHttp(proxyName, "https://my.ippure.com/v1/info", timeoutMs = 7500)
+        }
+        val ipApiComDeferred = async {
+            probeHttp(
+                proxyName,
+                "http://ip-api.com/json/?fields=status,country,countryCode,regionName,city,isp,org,as,mobile,proxy,hosting,query",
+                timeoutMs = 6500
+            )
+        }
+        val ipQueryDeferred = async {
+            probeHttp(proxyName, "https://api.ipquery.io/?format=json", timeoutMs = 6500)
+        }
+        val cfDeferred = async {
+            probeHttp(proxyName, "https://www.cloudflare.com/cdn-cgi/trace", timeoutMs = 5500)
+        }
+        val ipv6Deferred = async {
+            probeHttp(proxyName, "https://api6.ipify.org?format=json", timeoutMs = 4500)
+        }
 
         val cfRes = cfDeferred.await()
         val cfMap = parseKeyValueTrace(cfRes.body)
@@ -212,96 +269,133 @@ suspend fun runNodeDeepProbe(
             cfMap["warp"]?.equals("plus", ignoreCase = true) == true
 
         val ipv6Res = ipv6Deferred.await()
-        val ipv6Ok = ipv6Res.ok && ipv6Res.statusCode == 200 && ipv6Res.body.contains(":")
+        val parsedIpv6 = if (ipv6Res.ok && ipv6Res.statusCode == 200 && ipv6Res.body.contains(":")) {
+            runCatching { JSONObject(ipv6Res.body).optCleanString("ip") }.getOrNull()
+                ?.takeIf { it.contains(":") }
+                .orEmpty()
+        } else ""
+        val ipv6Ok = parsedIpv6.isNotBlank()
 
-        val ipapiRes = ipapiDeferred.await()
-        val parsedIpApi = if (ipapiRes.ok && ipapiRes.statusCode == 200 && ipapiRes.body.trim().startsWith("{")) {
-            parseIpApiIs(ipapiRes.body)
+        val ippureRes = ippureDeferred.await()
+        val parsedIpPure = if (ippureRes.ok && ippureRes.statusCode == 200 && ippureRes.body.trim().startsWith("{")) {
+            parseIpPure(ippureRes.body)
         } else null
 
-        if (parsedIpApi != null) {
-            onUpdate {
-                copy(
-                    ipLoading = false,
-                    exitIp = parsedIpApi.exitIp,
-                    ipv6Supported = ipv6Ok,
-                    countryCode = parsedIpApi.countryCode,
-                    country = parsedIpApi.country,
-                    city = parsedIpApi.city,
-                    asn = parsedIpApi.asn,
-                    isp = parsedIpApi.isp,
-                    datacenterName = parsedIpApi.datacenterName,
-                    ipType = parsedIpApi.ipType,
-                    fraudScore = parsedIpApi.fraudScore,
-                    abuserScoreRaw = parsedIpApi.abuserScoreRaw,
-                    isDatacenter = parsedIpApi.isDatacenter,
-                    isVpn = parsedIpApi.isVpn,
-                    isProxy = parsedIpApi.isProxy,
-                    isAbuser = parsedIpApi.isAbuser,
-                    isTor = parsedIpApi.isTor,
-                    isCrawler = parsedIpApi.isCrawler,
-                    isMobile = parsedIpApi.isMobile,
-                    cfWarp = cfWarp,
-                    ipError = false,
-                )
-            }
-            return@async parsedIpApi.countryCode
-        }
-
-        // Fallback 1: ipwho.is
-        val ipwhoRes = probeHttp(proxyName, "https://ipwho.is/", timeoutMs = 6500)
-        val parsedIpWho = if (ipwhoRes.ok && ipwhoRes.statusCode == 200 && ipwhoRes.body.trim().startsWith("{")) {
-            parseIpWhoIs(ipwhoRes.body)
+        val ipApiComRes = ipApiComDeferred.await()
+        val parsedIpApiCom = if (ipApiComRes.ok && ipApiComRes.statusCode == 200 && ipApiComRes.body.trim().startsWith("{")) {
+            parseIpApiCom(ipApiComRes.body)
         } else null
 
-        if (parsedIpWho != null) {
-            onUpdate {
-                copy(
-                    ipLoading = false,
-                    exitIp = parsedIpWho.exitIp,
-                    ipv6Supported = ipv6Ok,
-                    countryCode = parsedIpWho.countryCode,
-                    country = parsedIpWho.country,
-                    city = parsedIpWho.city,
-                    asn = parsedIpWho.asn,
-                    isp = parsedIpWho.isp,
-                    ipType = parsedIpWho.ipType,
-                    fraudScore = parsedIpWho.fraudScore,
-                    isDatacenter = parsedIpWho.isDatacenter,
-                    cfWarp = cfWarp,
-                    ipError = false,
-                )
-            }
-            return@async parsedIpWho.countryCode
-        }
+        val ipQueryRes = ipQueryDeferred.await()
+        val parsedIpQuery = if (ipQueryRes.ok && ipQueryRes.statusCode == 200 && ipQueryRes.body.trim().startsWith("{")) {
+            parseIpQuery(ipQueryRes.body)
+        } else null
 
-        // Fallback 2: Cloudflare trace
-        val cfIp = cfMap["ip"].orEmpty()
-        val cfLoc = cfMap["loc"].orEmpty()
-        if (cfIp.isNotBlank()) {
+        val parsedIpWho = if (parsedIpPure == null && parsedIpApiCom == null && parsedIpQuery == null) {
+            val ipwhoRes = probeHttp(proxyName, "https://ipwho.is/", timeoutMs = 6500)
+            if (ipwhoRes.ok && ipwhoRes.statusCode == 200 && ipwhoRes.body.trim().startsWith("{")) {
+                parseIpWhoIs(ipwhoRes.body)
+            } else null
+        } else null
+
+        val cfIp = cfMap["ip"].orEmpty().trim()
+        val cfLoc = normalizeRegionCode(cfMap["loc"])
+
+        val merged = mergeIpIntel(
+            ipPure = parsedIpPure,
+            ipApiCom = parsedIpApiCom,
+            ipQuery = parsedIpQuery,
+            ipWho = parsedIpWho,
+            cfIp = cfIp,
+            cfLoc = cfLoc,
+        )
+
+        if (merged != null) {
+            val allCandidateIps = listOfNotNull(
+                merged.exitIp.takeIf(String::isNotBlank),
+                parsedIpPure?.exitIp?.takeIf(String::isNotBlank),
+                parsedIpApiCom?.exitIp?.takeIf(String::isNotBlank),
+                parsedIpQuery?.exitIp?.takeIf(String::isNotBlank),
+                parsedIpWho?.exitIp?.takeIf(String::isNotBlank),
+                cfIp.takeIf(String::isNotBlank),
+                parsedIpv6.takeIf(String::isNotBlank),
+            )
+            val exitIpv4 = allCandidateIps.firstOrNull { it.contains(".") }.orEmpty()
+            val exitIpv6 = parsedIpv6.ifBlank { allCandidateIps.firstOrNull { it.contains(":") }.orEmpty() }
+            val distinctV4 = listOfNotNull(
+                parsedIpPure?.exitIp?.takeIf { it.contains(".") },
+                parsedIpApiCom?.exitIp?.takeIf { it.contains(".") },
+                parsedIpQuery?.exitIp?.takeIf { it.contains(".") },
+                cfIp.takeIf { it.contains(".") },
+            ).distinct()
+            val isStatic = when {
+                distinctV4.size >= 2 -> false // Rotating per-request exit IP
+                cfIp.isNotBlank() && (
+                    (exitIpv4.isNotBlank() && cfIp.equals(exitIpv4, ignoreCase = true)) ||
+                        (exitIpv6.isNotBlank() && sameIpv6Prefix(cfIp, exitIpv6))
+                    ) -> true
+                distinctV4.size == 1 && listOfNotNull(parsedIpPure, parsedIpApiCom, parsedIpQuery).size >= 2 -> true
+                else -> false
+            }
+
             onUpdate {
                 copy(
                     ipLoading = false,
-                    exitIp = cfIp,
+                    exitIp = merged.exitIp,
                     ipv6Supported = ipv6Ok,
-                    countryCode = cfLoc,
-                    country = cfLoc,
+                    countryCode = merged.countryCode,
+                    country = merged.country,
+                    regionName = merged.regionName,
+                    city = merged.city,
+                    asn = merged.asn,
+                    isp = merged.isp,
+                    datacenterName = merged.datacenterName,
+                    ipType = merged.ipType,
+                    fraudScore = merged.fraudScore,
+                    abuserScoreRaw = merged.abuserScoreRaw,
+                    isBroadcast = merged.isBroadcast,
+                    isDatacenter = merged.isDatacenter,
+                    isVpn = merged.isVpn,
+                    isProxy = merged.isProxy,
+                    isAbuser = merged.isAbuser,
+                    isTor = merged.isTor,
+                    isCrawler = merged.isCrawler,
+                    isMobile = merged.isMobile,
                     cfWarp = cfWarp,
                     ipError = false,
                 )
             }
-            return@async cfLoc
+            return@async ExitIpContext(
+                exitIpv4 = exitIpv4,
+                exitIpv6 = exitIpv6,
+                countryCode = merged.countryCode,
+                isStaticExitIp = isStatic,
+                cfWarp = cfWarp,
+            )
         }
 
         onUpdate { copy(ipLoading = false, ipv6Supported = ipv6Ok, ipError = true) }
-        ""
+        ExitIpContext(exitIpv6 = parsedIpv6, cfWarp = cfWarp)
     }
 
-    fun updateUnlock(id: String, status: UnlockStatus, region: String = "") {
+    fun updateUnlock(
+        id: String,
+        status: UnlockStatus,
+        region: String = "",
+        method: UnlockMethod = UnlockMethod.UNKNOWN,
+    ) {
+        val cleanRegion = normalizeRegionCode(region)
+        val effectiveMethod = if (status == UnlockStatus.FULL || status == UnlockStatus.ORIGINALS || status == UnlockStatus.PARTIAL) {
+            method
+        } else {
+            UnlockMethod.UNKNOWN
+        }
         onUpdate {
             copy(
                 unlocks = unlocks.map { item ->
-                    if (item.id == id) item.copy(status = status, region = region) else item
+                    if (item.id == id) {
+                        item.copy(status = status, region = cleanRegion, method = effectiveMethod)
+                    } else item
                 }
             )
         }
@@ -310,62 +404,102 @@ suspend fun runNodeDeepProbe(
     // 4. Streaming & AI Unlock Probes (all concurrent)
     val netflixJob = async(Dispatchers.IO) {
         val licensedDeferred = async {
-            probeHttp(proxyName, "https://www.netflix.com/title/81280792", timeoutMs = 7500)
+            probeHttp(proxyName, "https://www.netflix.com/title/81280792", timeoutMs = 8000)
         }
         val origDeferred = async {
-            probeHttp(proxyName, "https://www.netflix.com/title/80018499", timeoutMs = 7500)
+            probeHttp(proxyName, "https://www.netflix.com/title/80018499", timeoutMs = 8000)
+        }
+        val fastDeferred = async {
+            probeHttp(
+                proxyName,
+                "https://api.fast.com/netflix/speedtest/v2?https=true&token=YXNkZmFzZGxmbnNkYWZoYXNkZmhrYWxm&urlCount=1",
+                timeoutMs = 6000
+            )
         }
         val lic = licensedDeferred.await()
         val orig = origDeferred.await()
-        val region = extractNetflixRegion(lic) ?: extractNetflixRegion(orig) ?: ""
+        val fast = fastDeferred.await()
+        val exitCtx = ipJob.await()
+
+        val (fastIp, fastCc) = parseFastComClient(fast)
+        val detectedRegion = normalizeRegionCode(extractNetflixRegion(lic) ?: extractNetflixRegion(orig))
+            .ifBlank { fastCc }
+        val method = resolveUnlockMethod(
+            detectedRegion = detectedRegion,
+            observedIp = fastIp,
+            observedWarp = false,
+            ctx = exitCtx,
+            extraRegionHint = fastCc,
+        )
         when {
             !lic.ok && !orig.ok -> updateUnlock("netflix", UnlockStatus.FAILED)
-            lic.statusCode == 200 -> updateUnlock("netflix", UnlockStatus.FULL, region)
-            orig.statusCode == 200 -> updateUnlock("netflix", UnlockStatus.ORIGINALS, region)
-            else -> updateUnlock("netflix", UnlockStatus.BLOCKED)
+            lic.statusCode == 200 -> updateUnlock("netflix", UnlockStatus.FULL, detectedRegion, method)
+            orig.statusCode == 200 -> updateUnlock("netflix", UnlockStatus.ORIGINALS, detectedRegion, method)
+            else -> updateUnlock("netflix", UnlockStatus.BLOCKED, detectedRegion)
         }
     }
 
     val disneyJob = async(Dispatchers.IO) {
-        val r = probeHttp(proxyName, "https://www.disneyplus.com/", timeoutMs = 7500)
+        val r = probeHttp(proxyName, "https://www.disneyplus.com/", timeoutMs = 8000)
         if (!r.ok) {
             updateUnlock("disney", UnlockStatus.FAILED)
         } else {
+            val exitCtx = ipJob.await()
             val lowerUrl = r.finalUrl.lowercase(Locale.ROOT)
             val lowerBody = r.body.lowercase(Locale.ROOT)
             val blocked = r.statusCode == 403 ||
                 lowerUrl.contains("/unavailable") ||
+                r.hints["dp_unavailable"] == "1" ||
                 lowerBody.contains("not available in your region") ||
                 lowerBody.contains("sorry, disney+ is not available")
+            val urlRegion = REGEX_DISNEY_LOCALE.find(r.finalUrl)
+                ?.groupValues?.getOrNull(1)
+                ?.substringAfter('-')
+                .orEmpty()
+            val detectedRegion = normalizeRegionCode(r.hints["dp_region"])
+                .ifBlank { normalizeRegionCode(urlRegion) }
+            val region = detectedRegion.ifBlank { exitCtx.countryCode }
+            val method = resolveUnlockMethod(
+                detectedRegion = detectedRegion,
+                observedIp = "",
+                observedWarp = false,
+                ctx = exitCtx,
+            )
             if (blocked) {
-                updateUnlock("disney", UnlockStatus.BLOCKED)
+                updateUnlock("disney", UnlockStatus.BLOCKED, detectedRegion.ifBlank { region })
             } else if (r.statusCode in 200..399) {
-                val locMatch = REGEX_DISNEY_LOCALE.find(r.finalUrl)?.groupValues?.getOrNull(1)
-                val region = locMatch?.substringAfter('-')?.uppercase(Locale.ROOT).orEmpty()
-                updateUnlock("disney", UnlockStatus.FULL, region)
+                updateUnlock("disney", UnlockStatus.FULL, region, method)
             } else {
-                updateUnlock("disney", UnlockStatus.BLOCKED)
+                updateUnlock("disney", UnlockStatus.BLOCKED, region)
             }
         }
     }
 
     val youtubeJob = async(Dispatchers.IO) {
-        val r = probeHttp(proxyName, "https://www.youtube.com/premium", timeoutMs = 7500)
+        val r = probeHttp(proxyName, "https://www.youtube.com/premium", timeoutMs = 8000)
         if (!r.ok) {
             updateUnlock("youtube", UnlockStatus.FAILED)
-        } else if (r.body.contains("Premium is not available in your country", ignoreCase = true) ||
-            r.body.contains("YouTube Premium is not available", ignoreCase = true)
-        ) {
-            updateUnlock("youtube", UnlockStatus.BLOCKED)
-        } else if (r.statusCode in 200..399) {
-            val gl = REGEX_YT_GL.find(r.body)?.groupValues?.getOrNull(1).orEmpty()
-            if (gl == "CN" || gl == "RU") {
-                updateUnlock("youtube", UnlockStatus.BLOCKED, gl)
-            } else {
-                updateUnlock("youtube", UnlockStatus.FULL, gl)
-            }
         } else {
-            updateUnlock("youtube", UnlockStatus.BLOCKED)
+            val exitCtx = ipJob.await()
+            val gl = normalizeRegionCode(r.hints["yt_gl"])
+                .ifBlank { normalizeRegionCode(REGEX_YT_GL.find(r.body)?.groupValues?.getOrNull(1)) }
+            val unavailable = r.hints["yt_unavailable"] == "1" ||
+                r.body.contains("Premium is not available in your country", ignoreCase = true) ||
+                r.body.contains("YouTube Premium is not available", ignoreCase = true)
+            val method = resolveUnlockMethod(
+                detectedRegion = gl,
+                observedIp = "",
+                observedWarp = false,
+                ctx = exitCtx,
+            )
+            if (unavailable || gl in YT_BLOCKED_REGIONS) {
+                updateUnlock("youtube", UnlockStatus.BLOCKED, gl.ifBlank { exitCtx.countryCode })
+            } else if (r.statusCode in 200..399) {
+                val region = gl.ifBlank { exitCtx.countryCode }
+                updateUnlock("youtube", UnlockStatus.FULL, region, method)
+            } else {
+                updateUnlock("youtube", UnlockStatus.BLOCKED, gl)
+            }
         }
     }
 
@@ -377,7 +511,21 @@ suspend fun runNodeDeepProbe(
         val trace = traceDef.await()
         val api = apiDef.await()
         val web = webDef.await()
-        val loc = parseKeyValueTrace(trace.body)["loc"].orEmpty().uppercase(Locale.ROOT)
+        val exitCtx = ipJob.await()
+
+        val traceMap = parseKeyValueTrace(trace.body)
+        val traceIp = traceMap["ip"].orEmpty().trim()
+        val traceLoc = normalizeRegionCode(traceMap["loc"])
+        val traceWarp = traceMap["warp"]?.equals("on", ignoreCase = true) == true ||
+            traceMap["warp"]?.equals("plus", ignoreCase = true) == true
+
+        val loc = traceLoc.ifBlank { exitCtx.countryCode }
+        val method = resolveUnlockMethod(
+            detectedRegion = traceLoc,
+            observedIp = traceIp,
+            observedWarp = traceWarp,
+            ctx = exitCtx,
+        )
         val geoBlocked = loc in AI_BLOCKED_REGIONS ||
             api.body.contains("unsupported_country", ignoreCase = true) ||
             web.body.contains("unsupported_country", ignoreCase = true) ||
@@ -386,65 +534,114 @@ suspend fun runNodeDeepProbe(
         when {
             !trace.ok && !api.ok && !web.ok -> updateUnlock("chatgpt", UnlockStatus.FAILED)
             geoBlocked -> updateUnlock("chatgpt", UnlockStatus.BLOCKED, loc)
-            web.ok && web.statusCode == 200 -> updateUnlock("chatgpt", UnlockStatus.FULL, loc)
-            api.ok && api.statusCode == 401 -> updateUnlock("chatgpt", UnlockStatus.PARTIAL, loc)
-            web.ok && web.statusCode == 403 -> updateUnlock("chatgpt", UnlockStatus.PARTIAL, loc)
+            web.ok && web.statusCode == 200 -> updateUnlock("chatgpt", UnlockStatus.FULL, loc, method)
+            api.ok && api.statusCode == 401 -> updateUnlock("chatgpt", UnlockStatus.PARTIAL, loc, method)
+            web.ok && web.statusCode == 403 -> updateUnlock("chatgpt", UnlockStatus.PARTIAL, loc, method)
             else -> updateUnlock("chatgpt", UnlockStatus.BLOCKED, loc)
         }
     }
 
     val geminiJob = async(Dispatchers.IO) {
-        val r = probeHttp(proxyName, "https://gemini.google.com/", timeoutMs = 7500)
-        val exitCc = ipJob.await().uppercase(Locale.ROOT)
+        val r = probeHttp(proxyName, "https://gemini.google.com/", timeoutMs = 8000)
         if (!r.ok) {
             updateUnlock("gemini", UnlockStatus.FAILED)
         } else {
+            val exitCtx = ipJob.await()
+            val detectedGmCc = alpha3ToAlpha2(r.hints["gm_country3"])
+            val gmCc = detectedGmCc.ifBlank { exitCtx.countryCode }
+            val method = resolveUnlockMethod(
+                detectedRegion = detectedGmCc,
+                observedIp = "",
+                observedWarp = false,
+                ctx = exitCtx,
+            )
             val lowerUrl = r.finalUrl.lowercase(Locale.ROOT)
             val blocked = lowerUrl.contains("/faq") ||
+                r.hints["gm_unavailable"] == "1" ||
                 r.body.contains("isn't currently supported in your country", ignoreCase = true) ||
                 r.body.contains("not available in your country", ignoreCase = true) ||
-                exitCc in AI_BLOCKED_REGIONS
+                gmCc in AI_BLOCKED_REGIONS
+            val supportedFlag = r.hints["gm_ok"] == "1" || r.body.contains("45631641,null,true")
             when {
-                blocked -> updateUnlock("gemini", UnlockStatus.BLOCKED, exitCc)
-                r.body.contains("45631641,null,true") || r.statusCode == 200 ->
-                    updateUnlock("gemini", UnlockStatus.FULL, exitCc)
-                else -> updateUnlock("gemini", UnlockStatus.BLOCKED, exitCc)
+                blocked -> updateUnlock("gemini", UnlockStatus.BLOCKED, gmCc)
+                supportedFlag -> updateUnlock("gemini", UnlockStatus.FULL, gmCc, method)
+                r.statusCode == 200 && gmCc.isNotBlank() && gmCc !in AI_BLOCKED_REGIONS ->
+                    updateUnlock("gemini", UnlockStatus.FULL, gmCc, method)
+                else -> updateUnlock("gemini", UnlockStatus.BLOCKED, gmCc)
             }
         }
     }
 
     val claudeJob = async(Dispatchers.IO) {
-        val r = probeHttp(proxyName, "https://claude.ai/login", timeoutMs = 7500)
-        val exitCc = ipJob.await().uppercase(Locale.ROOT)
-        if (!r.ok) {
+        val traceDef = async { probeHttp(proxyName, "https://claude.ai/cdn-cgi/trace", timeoutMs = 6500) }
+        val pageDef = async { probeHttp(proxyName, "https://claude.ai/login", timeoutMs = 7500) }
+        val trace = traceDef.await()
+        val r = pageDef.await()
+        if (!r.ok && !trace.ok) {
             updateUnlock("claude", UnlockStatus.FAILED)
         } else {
+            val exitCtx = ipJob.await()
+            val traceMap = parseKeyValueTrace(trace.body)
+            val traceIp = traceMap["ip"].orEmpty().trim()
+            val traceLoc = normalizeRegionCode(traceMap["loc"])
+            val traceWarp = traceMap["warp"]?.equals("on", ignoreCase = true) == true ||
+                traceMap["warp"]?.equals("plus", ignoreCase = true) == true
+
+            val loc = traceLoc.ifBlank { exitCtx.countryCode }
+            val method = resolveUnlockMethod(
+                detectedRegion = traceLoc,
+                observedIp = traceIp,
+                observedWarp = traceWarp,
+                ctx = exitCtx,
+            )
             val lowerUrl = r.finalUrl.lowercase(Locale.ROOT)
             val blocked = lowerUrl.contains("/unavailable") ||
                 r.body.contains("App unavailable", ignoreCase = true) ||
                 r.body.contains("certain regions", ignoreCase = true) ||
-                exitCc in AI_BLOCKED_REGIONS
+                loc in CLAUDE_BLOCKED_REGIONS
+            val cfChallenged = r.statusCode == 403 &&
+                r.hints["cf_mitigated"]?.equals("challenge", ignoreCase = true) == true
             when {
-                blocked -> updateUnlock("claude", UnlockStatus.BLOCKED, exitCc)
-                r.statusCode == 200 || r.statusCode == 403 ->
-                    updateUnlock("claude", UnlockStatus.FULL, exitCc)
-                else -> updateUnlock("claude", UnlockStatus.BLOCKED, exitCc)
+                blocked -> updateUnlock("claude", UnlockStatus.BLOCKED, loc)
+                r.ok && r.statusCode == 200 -> updateUnlock("claude", UnlockStatus.FULL, loc, method)
+                cfChallenged && loc.isNotBlank() -> updateUnlock("claude", UnlockStatus.FULL, loc, method)
+                r.ok && r.statusCode == 403 && loc.isNotBlank() -> updateUnlock("claude", UnlockStatus.PARTIAL, loc, method)
+                trace.ok && loc.isNotBlank() -> updateUnlock("claude", UnlockStatus.FULL, loc, method)
+                else -> updateUnlock("claude", UnlockStatus.BLOCKED, loc)
             }
         }
     }
 
     val tiktokJob = async(Dispatchers.IO) {
-        val r = probeHttp(proxyName, "https://www.tiktok.com/", timeoutMs = 7500)
+        val first = probeHttp(proxyName, "https://www.tiktok.com/", timeoutMs = 8000)
+        var r = first
+        var region = normalizeRegionCode(r.hints["tt_region"])
+            .ifBlank { normalizeRegionCode(REGEX_TIKTOK_REGION.find(r.body)?.groupValues?.getOrNull(1)) }
+        if (r.ok && r.statusCode == 200 && region.isBlank()) {
+            val explore = probeHttp(proxyName, "https://www.tiktok.com/explore", timeoutMs = 7000)
+            if (explore.ok) {
+                r = explore
+                region = normalizeRegionCode(explore.hints["tt_region"])
+                    .ifBlank { normalizeRegionCode(REGEX_TIKTOK_REGION.find(explore.body)?.groupValues?.getOrNull(1)) }
+            }
+        }
         if (!r.ok) {
             updateUnlock("tiktok", UnlockStatus.FAILED)
         } else {
-            val region = REGEX_TIKTOK_REGION.find(r.body)?.groupValues?.getOrNull(1).orEmpty()
+            val exitCtx = ipJob.await()
+            val effectiveRegion = region.ifBlank { exitCtx.countryCode }
+            val method = resolveUnlockMethod(
+                detectedRegion = region,
+                observedIp = "",
+                observedWarp = false,
+                ctx = exitCtx,
+            )
             when {
-                r.statusCode == 403 || region == "CN" || region == "HK" ->
-                    updateUnlock("tiktok", UnlockStatus.BLOCKED, region)
+                r.statusCode == 403 || effectiveRegion in TIKTOK_BLOCKED_REGIONS ->
+                    updateUnlock("tiktok", UnlockStatus.BLOCKED, effectiveRegion)
                 region.isNotBlank() || r.statusCode == 200 ->
-                    updateUnlock("tiktok", UnlockStatus.FULL, region)
-                else -> updateUnlock("tiktok", UnlockStatus.BLOCKED)
+                    updateUnlock("tiktok", UnlockStatus.FULL, effectiveRegion, method)
+                else -> updateUnlock("tiktok", UnlockStatus.BLOCKED, effectiveRegion)
             }
         }
     }
@@ -462,15 +659,18 @@ suspend fun runNodeDeepProbe(
 
 private data class ParsedIpIntel(
     val exitIp: String,
-    val countryCode: String,
-    val country: String,
-    val city: String,
-    val asn: String,
-    val isp: String,
+    val countryCode: String = "",
+    val country: String = "",
+    val regionName: String = "",
+    val city: String = "",
+    val asn: String = "",
+    val isp: String = "",
     val datacenterName: String = "",
     val ipType: NodeIpType = NodeIpType.UNKNOWN,
     val fraudScore: Int? = null,
     val abuserScoreRaw: String = "",
+    val isResidential: Boolean? = null,
+    val isBroadcast: Boolean? = null,
     val isDatacenter: Boolean = false,
     val isVpn: Boolean = false,
     val isProxy: Boolean = false,
@@ -480,111 +680,293 @@ private data class ParsedIpIntel(
     val isMobile: Boolean = false,
 )
 
-private fun parseIpApiIs(body: String): ParsedIpIntel? = runCatching {
+private fun JSONObject.optCleanString(key: String): String =
+    if (!has(key) || isNull(key)) "" else optString(key, "").trim()
+
+private fun parseIpPure(body: String): ParsedIpIntel? = runCatching {
     val obj = JSONObject(body)
-    val ip = obj.optString("ip")
+    val ip = obj.optCleanString("ip")
     if (ip.isBlank()) return null
 
-    val loc = obj.optJSONObject("location")
-    val asnObj = obj.optJSONObject("asn")
-    val companyObj = obj.optJSONObject("company")
-    val dcObj = obj.optJSONObject("datacenter")
-
-    val isDc = obj.optBoolean("is_datacenter", false)
-    val isVpn = obj.optBoolean("is_vpn", false)
-    val isProxy = obj.optBoolean("is_proxy", false)
-    val isAbuser = obj.optBoolean("is_abuser", false)
-    val isTor = obj.optBoolean("is_tor", false)
-    val isCrawler = obj.optBoolean("is_crawler", false)
-    val isMobile = obj.optBoolean("is_mobile", false)
-
-    val companyType = companyObj?.optString("type").orEmpty().lowercase(Locale.ROOT)
-    val asnType = asnObj?.optString("type").orEmpty().lowercase(Locale.ROOT)
-    val effectiveType = companyType.ifBlank { asnType }
-
-    val ipType = when {
-        isMobile -> NodeIpType.MOBILE
-        isDc || effectiveType == "hosting" -> NodeIpType.DATACENTER
-        effectiveType == "isp" -> NodeIpType.ISP
-        effectiveType == "business" -> NodeIpType.BUSINESS
-        effectiveType == "education" || effectiveType == "government" -> NodeIpType.EDUCATION
-        else -> NodeIpType.UNKNOWN
-    }
-
-    val abuserStr = companyObj?.optString("abuser_score").orEmpty()
-        .ifBlank { asnObj?.optString("abuser_score").orEmpty() }
-    val abuserFloat = REGEX_FLOAT_PREFIX.find(abuserStr)?.groupValues?.getOrNull(1)?.toDoubleOrNull() ?: 0.0
-
-    var risk = when {
-        abuserFloat <= 0.0005 -> 2
-        abuserFloat <= 0.002 -> 6
-        abuserFloat <= 0.005 -> 12
-        abuserFloat <= 0.01 -> 18
-        abuserFloat <= 0.03 -> 28
-        abuserFloat <= 0.08 -> 38
-        else -> 48
-    }
-    if (isDc) risk += 20
-    if (isVpn) risk += 18
-    if (isProxy) risk += 20
-    if (isAbuser) risk += 24
-    if (isTor) risk += 30
-    if (isCrawler) risk += 10
-    if (ipType == NodeIpType.ISP || ipType == NodeIpType.MOBILE) {
-        risk = (risk - 2).coerceAtLeast(0)
-    }
-
-    val asnNum = asnObj?.optInt("asn", 0) ?: 0
+    val asnNum = obj.optInt("asn", 0)
     val asnStr = if (asnNum > 0) "AS$asnNum" else ""
-    val ispName = companyObj?.optString("name").orEmpty()
-        .ifBlank { asnObj?.optString("org").orEmpty() }
+    val org = obj.optCleanString("asOrganization")
+    val hasFraud = obj.has("fraudScore") && !obj.isNull("fraudScore")
+    val fraud = if (hasFraud) obj.optInt("fraudScore", -1).takeIf { it in 0..100 } else null
+    val hasRes = obj.has("isResidential") && !obj.isNull("isResidential")
+    val isRes = if (hasRes) obj.optBoolean("isResidential") else null
+    val hasBroadcast = obj.has("isBroadcast") && !obj.isNull("isBroadcast")
+    val isBroadcast = if (hasBroadcast) obj.optBoolean("isBroadcast") else null
 
     ParsedIpIntel(
         exitIp = ip,
-        countryCode = loc?.optString("country_code").orEmpty().uppercase(Locale.ROOT),
-        country = loc?.optString("country").orEmpty(),
-        city = loc?.optString("city").orEmpty(),
+        countryCode = normalizeRegionCode(obj.optCleanString("countryCode")),
+        country = obj.optCleanString("country"),
+        regionName = obj.optCleanString("region"),
+        city = obj.optCleanString("city"),
+        asn = asnStr,
+        isp = org,
+        fraudScore = fraud,
+        isResidential = isRes,
+        isBroadcast = isBroadcast,
+        isDatacenter = isRes == false,
+    )
+}.getOrNull()
+
+private fun parseIpApiCom(body: String): ParsedIpIntel? = runCatching {
+    val obj = JSONObject(body)
+    if (!obj.optCleanString("status").equals("success", ignoreCase = true)) return null
+    val ip = obj.optCleanString("query")
+    if (ip.isBlank()) return null
+
+    val asField = obj.optCleanString("as")
+    val asnStr = REGEX_ASN_EXTRACT.find(asField)?.groupValues?.getOrNull(1)?.uppercase(Locale.ROOT).orEmpty()
+    val isp = obj.optCleanString("isp")
+        .ifBlank { obj.optCleanString("org") }
+        .ifBlank { asField.replace(REGEX_ASN_PREFIX, "").trim() }
+
+    val isMobile = obj.optBoolean("mobile", false)
+    val isProxy = obj.optBoolean("proxy", false)
+    val isHosting = obj.optBoolean("hosting", false)
+
+    ParsedIpIntel(
+        exitIp = ip,
+        countryCode = normalizeRegionCode(obj.optCleanString("countryCode")),
+        country = obj.optCleanString("country"),
+        regionName = obj.optCleanString("regionName"),
+        city = obj.optCleanString("city"),
+        asn = asnStr,
+        isp = isp,
+        isDatacenter = isHosting,
+        isProxy = isProxy,
+        isMobile = isMobile,
+        isResidential = if (!isHosting && !isProxy) true else null,
+    )
+}.getOrNull()
+
+private fun parseIpQuery(body: String): ParsedIpIntel? = runCatching {
+    val obj = JSONObject(body)
+    val ip = obj.optCleanString("ip")
+    if (ip.isBlank()) return null
+
+    val ispObj = obj.optJSONObject("isp")
+    val locObj = obj.optJSONObject("location")
+    val riskObj = obj.optJSONObject("risk")
+
+    val asnRaw = ispObj?.optCleanString("asn").orEmpty()
+    val asnStr = when {
+        asnRaw.startsWith("AS", ignoreCase = true) -> asnRaw.uppercase(Locale.ROOT)
+        asnRaw.toIntOrNull() != null -> "AS$asnRaw"
+        else -> ""
+    }
+    val ispName = ispObj?.optCleanString("isp").orEmpty()
+        .ifBlank { ispObj?.optCleanString("org").orEmpty() }
+
+    val riskScore = riskObj?.takeIf { it.has("risk_score") && !it.isNull("risk_score") }
+        ?.optInt("risk_score", -1)
+        ?.takeIf { it in 0..100 }
+
+    ParsedIpIntel(
+        exitIp = ip,
+        countryCode = normalizeRegionCode(locObj?.optCleanString("country_code")),
+        country = locObj?.optCleanString("country").orEmpty(),
+        regionName = locObj?.optCleanString("state").orEmpty(),
+        city = locObj?.optCleanString("city").orEmpty(),
         asn = asnStr,
         isp = ispName,
-        datacenterName = dcObj?.optString("datacenter").orEmpty(),
-        ipType = ipType,
-        fraudScore = risk.coerceIn(0, 100),
-        abuserScoreRaw = abuserStr,
-        isDatacenter = isDc,
-        isVpn = isVpn,
-        isProxy = isProxy,
-        isAbuser = isAbuser,
-        isTor = isTor,
-        isCrawler = isCrawler,
-        isMobile = isMobile,
+        fraudScore = riskScore,
+        isMobile = riskObj?.optBoolean("is_mobile", false) == true,
+        isVpn = riskObj?.optBoolean("is_vpn", false) == true,
+        isTor = riskObj?.optBoolean("is_tor", false) == true,
+        isProxy = riskObj?.optBoolean("is_proxy", false) == true,
+        isDatacenter = riskObj?.optBoolean("is_datacenter", false) == true,
     )
 }.getOrNull()
 
 private fun parseIpWhoIs(body: String): ParsedIpIntel? = runCatching {
     val obj = JSONObject(body)
     if (!obj.optBoolean("success", true)) return null
-    val ip = obj.optString("ip")
+    val ip = obj.optCleanString("ip")
     if (ip.isBlank()) return null
 
     val conn = obj.optJSONObject("connection")
     val asnNum = conn?.optInt("asn", 0) ?: 0
-    val isp = conn?.optString("isp").orEmpty().ifBlank { conn?.optString("org").orEmpty() }
-    val lowerIsp = isp.lowercase(Locale.ROOT)
-    val looksDc = listOf("cloud", "hosting", "server", "datacenter", "amazon", "google", "digitalocean", "vultr", "linode", "oracle", "ovh", "hetzner", "alibaba", "tencent")
-        .any { lowerIsp.contains(it) }
+    val isp = conn?.optCleanString("isp").orEmpty().ifBlank { conn?.optCleanString("org").orEmpty() }
+    val looksDc = looksLikeDatacenterIsp(isp)
 
     ParsedIpIntel(
         exitIp = ip,
-        countryCode = obj.optString("country_code").uppercase(Locale.ROOT),
-        country = obj.optString("country"),
-        city = obj.optString("city"),
+        countryCode = normalizeRegionCode(obj.optCleanString("country_code")),
+        country = obj.optCleanString("country"),
+        regionName = obj.optCleanString("region"),
+        city = obj.optCleanString("city"),
         asn = if (asnNum > 0) "AS$asnNum" else "",
         isp = isp,
-        ipType = if (looksDc) NodeIpType.DATACENTER else NodeIpType.UNKNOWN,
-        fraudScore = if (looksDc) 32 else 15,
         isDatacenter = looksDc,
     )
 }.getOrNull()
+
+private fun looksLikeDatacenterIsp(isp: String): Boolean {
+    val lower = isp.lowercase(Locale.ROOT)
+    return lower.isNotBlank() && DATACENTER_KEYWORDS.any { lower.contains(it) }
+}
+
+private fun looksLikeEduIsp(isp: String): Boolean {
+    val lower = isp.lowercase(Locale.ROOT)
+    return lower.isNotBlank() && EDU_KEYWORDS.any { lower.contains(it) }
+}
+
+private fun mergeIpIntel(
+    ipPure: ParsedIpIntel?,
+    ipApiCom: ParsedIpIntel?,
+    ipQuery: ParsedIpIntel?,
+    ipWho: ParsedIpIntel?,
+    cfIp: String,
+    cfLoc: String,
+): ParsedIpIntel? {
+    val ordered = listOfNotNull(ipPure, ipApiCom, ipQuery, ipWho)
+    val exitIp = ordered.firstNotNullOfOrNull { it.exitIp.takeIf(String::isNotBlank) } ?: cfIp
+    if (exitIp.isBlank()) return null
+
+    val countryCode = ordered.firstNotNullOfOrNull { it.countryCode.takeIf(String::isNotBlank) } ?: cfLoc
+    val country = ordered.firstNotNullOfOrNull { it.country.takeIf(String::isNotBlank) }.orEmpty()
+    val regionName = ordered.firstNotNullOfOrNull { it.regionName.takeIf(String::isNotBlank) }.orEmpty()
+    val city = ordered.firstNotNullOfOrNull { it.city.takeIf(String::isNotBlank) }.orEmpty()
+    val asn = ordered.firstNotNullOfOrNull { it.asn.takeIf(String::isNotBlank) }.orEmpty()
+    val isp = ordered.firstNotNullOfOrNull { it.isp.takeIf(String::isNotBlank) }.orEmpty()
+
+    val isMobile = (ipApiCom?.isMobile == true) || (ipQuery?.isMobile == true)
+    val isVpn = ipQuery?.isVpn == true
+    val isProxy = (ipApiCom?.isProxy == true) || (ipQuery?.isProxy == true)
+    val isTor = ipQuery?.isTor == true
+    val isBroadcast = ipPure?.isBroadcast
+
+    val isDatacenter = when {
+        isMobile -> false
+        ipPure?.isResidential != null -> !ipPure.isResidential
+        ipApiCom?.isDatacenter == true || ipQuery?.isDatacenter == true || ipWho?.isDatacenter == true -> true
+        else -> looksLikeDatacenterIsp(isp)
+    }
+
+    val ipType = when {
+        isMobile -> NodeIpType.MOBILE
+        looksLikeEduIsp(isp) -> NodeIpType.EDUCATION
+        isDatacenter -> NodeIpType.DATACENTER
+        ipPure?.isResidential == true -> NodeIpType.ISP
+        ipApiCom != null && !ipApiCom.isDatacenter -> NodeIpType.ISP
+        ipQuery != null && !ipQuery.isDatacenter -> NodeIpType.ISP
+        else -> NodeIpType.UNKNOWN
+    }
+
+    val fraudScore: Int? = when {
+        ipPure?.fraudScore != null -> ipPure.fraudScore.coerceIn(0, 100)
+        ordered.isNotEmpty() -> {
+            var estimated = when (ipType) {
+                NodeIpType.MOBILE -> 6
+                NodeIpType.ISP -> 10
+                NodeIpType.EDUCATION -> 12
+                NodeIpType.BUSINESS -> 18
+                NodeIpType.DATACENTER -> 36
+                NodeIpType.UNKNOWN -> 22
+            }
+            if (isProxy) estimated += 24
+            if (isVpn) estimated += 22
+            if (isTor) estimated += 40
+            val iqScore = ipQuery?.fraudScore?.takeIf { it > 0 }
+            val combined = if (iqScore != null) maxOf(iqScore, estimated) else estimated
+            combined.coerceIn(0, 100)
+        }
+        else -> null
+    }
+
+    return ParsedIpIntel(
+        exitIp = exitIp,
+        countryCode = countryCode,
+        country = country,
+        regionName = regionName,
+        city = city,
+        asn = asn,
+        isp = isp,
+        ipType = ipType,
+        fraudScore = fraudScore,
+        isBroadcast = isBroadcast,
+        isDatacenter = isDatacenter,
+        isVpn = isVpn,
+        isProxy = isProxy,
+        isTor = isTor,
+        isMobile = isMobile,
+    )
+}
+
+private fun parseFastComClient(res: ProxyHttpProbePayload): Pair<String, String> {
+    if (!res.ok || res.statusCode != 200 || !res.body.trim().startsWith("{")) return "" to ""
+    return runCatching {
+        val obj = JSONObject(res.body)
+        val client = obj.optJSONObject("client") ?: return "" to ""
+        val ip = client.optCleanString("ip")
+        val locObj = client.optJSONObject("location")
+        val cc = normalizeRegionCode(locObj?.optCleanString("country"))
+        ip to cc
+    }.getOrDefault("" to "")
+}
+
+private fun sameIpv6Prefix(ipA: String, ipB: String): Boolean {
+    val a = ipA.trim().lowercase(Locale.ROOT)
+    val b = ipB.trim().lowercase(Locale.ROOT)
+    if (a.isBlank() || b.isBlank() || !a.contains(":") || !b.contains(":")) return false
+    if (a == b) return true
+    val segA = a.split(":").take(4)
+    val segB = b.split(":").take(4)
+    return segA.size == 4 && segB.size == 4 && segA == segB
+}
+
+private fun isDifferentFromExitIp(candidateIp: String, ctx: ExitIpContext): Boolean {
+    val ip = candidateIp.trim()
+    if (!ctx.isStaticExitIp || ip.isBlank()) return false
+    return when {
+        ip.contains(":") -> ctx.exitIpv6.isNotBlank() && !sameIpv6Prefix(ip, ctx.exitIpv6)
+        ip.contains(".") -> ctx.exitIpv4.isNotBlank() && !ip.equals(ctx.exitIpv4, ignoreCase = true)
+        else -> false
+    }
+}
+
+private fun isSameAsExitIp(candidateIp: String, ctx: ExitIpContext): Boolean {
+    val ip = candidateIp.trim()
+    if (ip.isBlank()) return false
+    return when {
+        ip.contains(":") -> ctx.exitIpv6.isNotBlank() && sameIpv6Prefix(ip, ctx.exitIpv6)
+        ip.contains(".") -> ctx.exitIpv4.isNotBlank() && ip.equals(ctx.exitIpv4, ignoreCase = true)
+        else -> false
+    }
+}
+
+private fun resolveUnlockMethod(
+    detectedRegion: String,
+    observedIp: String,
+    observedWarp: Boolean,
+    ctx: ExitIpContext,
+    extraRegionHint: String = "",
+): UnlockMethod {
+    val exitCc = normalizeRegionCode(ctx.countryCode)
+    val svcCc = normalizeRegionCode(detectedRegion)
+    val extraCc = normalizeRegionCode(extraRegionHint)
+
+    // 1. Service routed through Cloudflare WARP while general exit is not WARP
+    if (observedWarp && !ctx.cfWarp) return UnlockMethod.DNS
+
+    // 2. Service sees a different exit IP (same-family check on static exit nodes) -> SmartDNS / SNI Proxy / outbound routing
+    if (isDifferentFromExitIp(observedIp, ctx)) return UnlockMethod.DNS
+
+    // 3. Service region differs from node exit country -> cross-region DNS / routing unlock
+    if (exitCc.isNotBlank() && svcCc.isNotBlank() && svcCc != exitCc) return UnlockMethod.DNS
+    if (exitCc.isNotBlank() && extraCc.isNotBlank() && extraCc != exitCc) return UnlockMethod.DNS
+
+    // 4. Positive confirmation of native unlock: matching observed IP or matching directly-detected region
+    if (isSameAsExitIp(observedIp, ctx)) return UnlockMethod.NATIVE
+    if (exitCc.isNotBlank() && svcCc.isNotBlank() && svcCc == exitCc) return UnlockMethod.NATIVE
+
+    return UnlockMethod.UNKNOWN
+}
 
 private fun parseKeyValueTrace(body: String): Map<String, String> {
     if (body.isBlank()) return emptyMap()
@@ -594,20 +976,85 @@ private fun parseKeyValueTrace(body: String): Map<String, String> {
     }.toMap()
 }
 
+private fun normalizeRegionCode(raw: String?): String {
+    val clean = raw?.trim()?.uppercase(Locale.ROOT).orEmpty()
+    return if (clean.length == 2 && clean[0] in 'A'..'Z' && clean[1] in 'A'..'Z') clean else ""
+}
+
+private fun alpha3ToAlpha2(code3: String?): String {
+    val clean = code3?.trim()?.uppercase(Locale.ROOT).orEmpty()
+    if (clean.length != 3) return ""
+    return ISO3_TO_ISO2[clean].orEmpty()
+}
+
 private fun extractNetflixRegion(res: ProxyHttpProbePayload): String? {
     if (!res.ok) return null
+    val hintCc = normalizeRegionCode(res.hints["nf_country"])
+    if (hintCc.isNotBlank()) return hintCc
+
+    // Netflix path format is /<country>-<lang>/title/... or /<country>/title/...
+    // e.g. /ar-en/title/81280792 -> AR (country), NOT EN (language)
     val pathMatch = REGEX_NF_PATH_REGION.find(res.finalUrl)?.groupValues?.getOrNull(1)
     if (!pathMatch.isNullOrBlank()) {
-        return pathMatch.substringAfterLast('-').uppercase(Locale.ROOT)
+        val cc = normalizeRegionCode(pathMatch.substringBefore('-'))
+        if (cc.isNotBlank() && cc != "EN") return cc
     }
-    val bodyMatch = REGEX_NF_COUNTRY.find(res.body)?.groupValues?.getOrNull(1)
-    if (!bodyMatch.isNullOrBlank()) return bodyMatch.uppercase(Locale.ROOT)
-    return if (res.statusCode == 200) "US" else null
+
+    val bodyMatch = normalizeRegionCode(REGEX_NF_COUNTRY.find(res.body)?.groupValues?.getOrNull(1))
+    if (bodyMatch.isNotBlank()) return bodyMatch
+
+    return if (res.statusCode == 200 && res.finalUrl.contains("netflix.com/title/", ignoreCase = true)) {
+        "US"
+    } else null
+}
+
+private fun formatLocationDisplay(
+    countryCode: String,
+    country: String,
+    regionName: String,
+    city: String,
+): String {
+    val cc = normalizeRegionCode(countryCode)
+    val localizedCountry = if (cc.isNotBlank()) {
+        runCatching { Locale("", cc).getDisplayCountry(Locale.getDefault()) }
+            .getOrNull()
+            ?.takeIf { it.isNotBlank() && !it.equals(cc, ignoreCase = true) }
+            .orEmpty()
+    } else ""
+
+    val primaryCountry = localizedCountry.ifBlank { country.trim() }
+    val subArea = city.trim().ifBlank { regionName.trim() }
+    val parts = buildList {
+        if (primaryCountry.isNotBlank()) add(primaryCountry)
+        if (subArea.isNotBlank() &&
+            !subArea.equals(primaryCountry, ignoreCase = true) &&
+            !subArea.equals(country.trim(), ignoreCase = true)
+        ) {
+            add(subArea)
+        }
+    }
+    val base = parts.joinToString(" · ")
+    return when {
+        base.isNotBlank() && cc.isNotBlank() -> "$base ($cc)"
+        base.isNotBlank() -> base
+        cc.isNotBlank() -> cc
+        else -> ""
+    }
+}
+
+private fun formatAsnIsp(asn: String, isp: String): String {
+    val cleanAsn = asn.trim()
+    val cleanIsp = isp.trim().let { raw ->
+        if (cleanAsn.isNotBlank() && raw.startsWith(cleanAsn, ignoreCase = true)) {
+            raw.removePrefix(cleanAsn).trim().trimStart('-', '·', ' ')
+        } else raw
+    }
+    return listOf(cleanAsn, cleanIsp).filter { it.isNotBlank() }.joinToString(" · ")
 }
 
 private fun countryCodeToFlagEmoji(cc: String): String {
-    val clean = cc.trim().uppercase(Locale.ROOT)
-    if (clean.length != 2 || !clean[0].isLetter() || !clean[1].isLetter()) return "🌐"
+    val clean = normalizeRegionCode(cc)
+    if (clean.isBlank()) return "🌐"
     val first = Character.codePointAt(clean, 0) - 0x41 + 0x1F1E6
     val second = Character.codePointAt(clean, 1) - 0x41 + 0x1F1E6
     return String(Character.toChars(first)) + String(Character.toChars(second))
@@ -622,22 +1069,34 @@ private fun buildReportCopyText(context: Context, report: NodeProbeReport): Stri
         appendLine("Latency: ${if (ms >= 0) "${ms}ms" else "Timeout"}")
     }
     if (report.exitIp.isNotBlank()) {
-        val loc = listOf(report.country, report.city).filter { it.isNotBlank() }.joinToString(" · ")
-        appendLine("Exit IP: ${report.exitIp} (${loc.ifBlank { report.countryCode }})")
-        val org = listOf(report.asn, report.isp).filter { it.isNotBlank() }.joinToString(" ")
+        val loc = formatLocationDisplay(report.countryCode, report.country, report.regionName, report.city)
+        appendLine("Exit IP: ${report.exitIp}" + if (loc.isNotBlank()) " ($loc)" else "")
+        val org = formatAsnIsp(report.asn, report.isp)
         if (org.isNotBlank()) appendLine("ASN/ISP: $org")
     }
     report.fraudScore?.let { risk ->
-        appendLine("Purity: ${100 - risk}/100 | Fraud Index: $risk/100 (${report.ipType.name})")
+        val ipAttr = when (report.isBroadcast) {
+            false -> "Native"
+            true -> "Broadcast"
+            null -> ""
+        }
+        val meta = listOf(report.ipType.name, ipAttr).filter { it.isNotBlank() }.joinToString(", ")
+        appendLine("Purity: ${100 - risk}/100 | Fraud Index: $risk/100 ($meta)")
     }
     append("Unlocks: ")
     append(
         report.unlocks.joinToString(" | ") { u ->
+            val reg = if (u.region.isNotBlank()) "(${u.region})" else ""
+            val via = when (u.method) {
+                UnlockMethod.NATIVE -> "Native"
+                UnlockMethod.DNS -> "DNS"
+                UnlockMethod.UNKNOWN -> ""
+            }
             val st = when (u.status) {
-                UnlockStatus.FULL -> "✓" + if (u.region.isNotBlank()) "(${u.region})" else ""
-                UnlockStatus.ORIGINALS -> "Orig"
-                UnlockStatus.PARTIAL -> "API"
-                UnlockStatus.BLOCKED -> "✕"
+                UnlockStatus.FULL -> "✓$via$reg"
+                UnlockStatus.ORIGINALS -> if (via.isNotBlank()) "Orig/$via$reg" else "Orig$reg"
+                UnlockStatus.PARTIAL -> if (via.isNotBlank()) "API/$via$reg" else "API$reg"
+                UnlockStatus.BLOCKED -> "✕$reg"
                 UnlockStatus.FAILED -> "?"
                 UnlockStatus.TESTING -> "…"
             }
@@ -716,6 +1175,7 @@ fun NodeInspectorInlinePane(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun NodeInspectorBody(
     proxy: Proxy,
@@ -995,10 +1455,12 @@ private fun NodeInspectorBody(
                             )
                         }
 
-                        val locText = listOf(report.country, report.city)
-                            .filter { it.isNotBlank() }
-                            .joinToString(" · ")
-                            .ifBlank { report.countryCode }
+                        val locText = formatLocationDisplay(
+                            countryCode = report.countryCode,
+                            country = report.country,
+                            regionName = report.regionName,
+                            city = report.city,
+                        )
                         if (locText.isNotBlank()) {
                             InspectorKeyValueRow(
                                 label = stringResource(DesignR.string.opt_ni_location),
@@ -1006,7 +1468,7 @@ private fun NodeInspectorBody(
                                 mono = false,
                             )
                         }
-                        val asnIsp = listOf(report.asn, report.isp).filter { it.isNotBlank() }.joinToString(" · ")
+                        val asnIsp = formatAsnIsp(report.asn, report.isp)
                         if (asnIsp.isNotBlank()) {
                             InspectorKeyValueRow(
                                 label = stringResource(DesignR.string.opt_ni_asn),
@@ -1025,7 +1487,7 @@ private fun NodeInspectorBody(
                 val (riskLabelRes, riskColor) = when {
                     risk <= 15 -> DesignR.string.opt_ni_risk_very_low to ext.success
                     risk <= 35 -> DesignR.string.opt_ni_risk_low to accent
-                    risk <= 60 -> DesignR.string.opt_ni_risk_medium to ext.warning
+                    risk <= 65 -> DesignR.string.opt_ni_risk_medium to ext.warning
                     else -> DesignR.string.opt_ni_risk_high to ext.danger
                 }
                 val ipTypeLabelRes = when (report.ipType) {
@@ -1151,7 +1613,7 @@ private fun NodeInspectorBody(
                     }
 
                     // Risk / Cleanliness Tag Chips
-                    val flags = buildList {
+                    val riskFlags = buildList {
                         if (report.isDatacenter) add(stringResource(DesignR.string.opt_ni_flag_dc) to ext.warning)
                         if (report.isVpn) add(stringResource(DesignR.string.opt_ni_flag_vpn) to ext.warning)
                         if (report.isProxy) add(stringResource(DesignR.string.opt_ni_flag_proxy) to ext.danger)
@@ -1159,14 +1621,27 @@ private fun NodeInspectorBody(
                         if (report.isTor) add(stringResource(DesignR.string.opt_ni_flag_tor) to ext.danger)
                         if (report.isCrawler) add(stringResource(DesignR.string.opt_ni_flag_crawler) to ext.warning)
                         if (report.cfWarp) add(stringResource(DesignR.string.opt_ni_flag_warp) to ext.accentViolet)
-                        if (isEmpty()) add(stringResource(DesignR.string.opt_ni_flag_clean) to ext.success)
                     }
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(5.dp),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        flags.take(4).forEach { (text, color) ->
-                            HudTechBadge(text = text, accent = color)
+                    val flags = buildList {
+                        when (report.isBroadcast) {
+                            false -> add(stringResource(DesignR.string.opt_ni_flag_native) to ext.success)
+                            true -> add(stringResource(DesignR.string.opt_ni_flag_broadcast) to ext.warning)
+                            null -> Unit
+                        }
+                        addAll(riskFlags)
+                        if (riskFlags.isEmpty() && report.isBroadcast != true && risk <= 15) {
+                            add(stringResource(DesignR.string.opt_ni_flag_clean) to ext.success)
+                        }
+                    }
+                    if (flags.isNotEmpty()) {
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(5.dp),
+                            verticalArrangement = Arrangement.spacedBy(5.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            flags.forEach { (text, color) ->
+                                HudTechBadge(text = text, accent = color)
+                            }
                         }
                     }
                 }
@@ -1396,52 +1871,126 @@ private fun UnlockBadgeTile(
     modifier: Modifier = Modifier,
 ) {
     val ext = LocalCmfaColors.current
-    val (statusText, statusColor) = when (item.status) {
-        UnlockStatus.TESTING -> stringResource(DesignR.string.opt_ni_unlock_testing) to MaterialTheme.colorScheme.onSurfaceVariant
-        UnlockStatus.FULL -> {
-            val base = stringResource(DesignR.string.opt_ni_unlock_full)
-            (if (item.region.isNotBlank()) "$base ${item.region}" else base) to ext.success
+    val methodTag = when (item.method) {
+        UnlockMethod.NATIVE -> stringResource(DesignR.string.opt_ni_unlock_tag_native)
+        UnlockMethod.DNS -> stringResource(DesignR.string.opt_ni_unlock_tag_dns)
+        UnlockMethod.UNKNOWN -> ""
+    }
+    val statusText = when (item.status) {
+        UnlockStatus.TESTING -> stringResource(DesignR.string.opt_ni_unlock_testing)
+        UnlockStatus.FULL -> when (item.method) {
+            UnlockMethod.NATIVE -> stringResource(DesignR.string.opt_ni_unlock_native)
+            UnlockMethod.DNS -> stringResource(DesignR.string.opt_ni_unlock_dns)
+            UnlockMethod.UNKNOWN -> stringResource(DesignR.string.opt_ni_unlock_full)
         }
-        UnlockStatus.ORIGINALS -> stringResource(DesignR.string.opt_ni_unlock_originals) to ext.warning
-        UnlockStatus.PARTIAL -> stringResource(DesignR.string.opt_ni_unlock_partial) to accent
-        UnlockStatus.BLOCKED -> stringResource(DesignR.string.opt_ni_unlock_blocked) to ext.danger
-        UnlockStatus.FAILED -> stringResource(DesignR.string.opt_ni_unlock_failed) to MaterialTheme.colorScheme.outline
+        UnlockStatus.ORIGINALS -> {
+            val base = stringResource(DesignR.string.opt_ni_unlock_originals)
+            if (methodTag.isNotBlank()) "$base · $methodTag" else base
+        }
+        UnlockStatus.PARTIAL -> {
+            val base = stringResource(DesignR.string.opt_ni_unlock_partial)
+            if (methodTag.isNotBlank()) "$base · $methodTag" else base
+        }
+        UnlockStatus.BLOCKED -> stringResource(DesignR.string.opt_ni_unlock_blocked)
+        UnlockStatus.FAILED -> stringResource(DesignR.string.opt_ni_unlock_failed)
+    }
+    val statusColor = when (item.status) {
+        UnlockStatus.TESTING -> MaterialTheme.colorScheme.onSurfaceVariant
+        UnlockStatus.FULL -> if (item.method == UnlockMethod.DNS) accent else ext.success
+        UnlockStatus.ORIGINALS -> ext.warning
+        UnlockStatus.PARTIAL -> if (item.method == UnlockMethod.NATIVE) ext.success else accent
+        UnlockStatus.BLOCKED -> ext.danger
+        UnlockStatus.FAILED -> MaterialTheme.colorScheme.outline
+    }
+    val statusIcon = when (item.status) {
+        UnlockStatus.TESTING -> null
+        UnlockStatus.FULL -> if (item.method == UnlockMethod.DNS) Icons.Rounded.Dns else Icons.Rounded.CheckCircle
+        UnlockStatus.ORIGINALS -> Icons.Rounded.Adjust
+        UnlockStatus.PARTIAL -> if (item.method == UnlockMethod.DNS) Icons.Rounded.Dns else Icons.Rounded.Adjust
+        UnlockStatus.BLOCKED -> Icons.Rounded.Cancel
+        UnlockStatus.FAILED -> Icons.Rounded.Schedule
+    }
+    val borderColor = when (item.status) {
+        UnlockStatus.FULL -> statusColor.copy(alpha = 0.48f)
+        UnlockStatus.ORIGINALS -> ext.warning.copy(alpha = 0.45f)
+        UnlockStatus.PARTIAL -> statusColor.copy(alpha = 0.45f)
+        UnlockStatus.BLOCKED -> ext.danger.copy(alpha = 0.35f)
+        UnlockStatus.TESTING, UnlockStatus.FAILED -> ext.cardBorder
     }
 
+    val regionCode = normalizeRegionCode(item.region)
     val shape = RoundedCornerShape(9.dp)
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.SpaceBetween,
+    Column(
+        verticalArrangement = Arrangement.spacedBy(4.dp),
         modifier = modifier
             .clip(shape)
             .background(ext.cardSurface)
-            .border(
-                BorderStroke(
-                    0.8.dp,
-                    if (item.status == UnlockStatus.FULL) ext.success.copy(alpha = 0.45f)
-                    else ext.cardBorder
-                ),
-                shape
-            )
+            .border(BorderStroke(0.8.dp, borderColor), shape)
             .padding(horizontal = 8.dp, vertical = 6.dp)
     ) {
-        Text(
-            text = item.name,
-            style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
-            fontWeight = FontWeight.Bold,
-            color = MaterialTheme.colorScheme.onSurface,
-            maxLines = 1,
-        )
-        if (item.status == UnlockStatus.TESTING) {
-            CircularProgressIndicator(
-                modifier = Modifier.size(11.dp),
-                strokeWidth = 1.6.dp,
-                color = accent,
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Text(
+                text = item.name,
+                style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.5.sp),
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f, fill = false),
             )
-        } else {
+            if (item.status == UnlockStatus.TESTING) {
+                CircularProgressIndicator(
+                    modifier = Modifier.size(11.dp),
+                    strokeWidth = 1.6.dp,
+                    color = accent,
+                )
+            } else if (regionCode.isNotBlank()) {
+                val pillShape = RoundedCornerShape(5.dp)
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(3.dp),
+                    modifier = Modifier
+                        .clip(pillShape)
+                        .background(statusColor.copy(alpha = if (ext.isDark) 0.16f else 0.11f))
+                        .border(0.6.dp, statusColor.copy(alpha = 0.32f), pillShape)
+                        .padding(horizontal = 4.5.dp, vertical = 1.dp)
+                ) {
+                    Text(
+                        text = countryCodeToFlagEmoji(regionCode),
+                        fontSize = 9.5.sp,
+                    )
+                    Text(
+                        text = regionCode,
+                        style = HudMonoTextStyle.copy(fontSize = 9.sp, fontWeight = FontWeight.Bold),
+                        color = statusColor,
+                        maxLines = 1,
+                    )
+                }
+            }
+        }
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(3.5.dp),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            if (statusIcon != null) {
+                Icon(
+                    imageVector = statusIcon,
+                    contentDescription = null,
+                    tint = statusColor,
+                    modifier = Modifier.size(11.dp)
+                )
+            }
             Text(
                 text = statusText,
-                style = HudMonoTextStyle.copy(fontSize = 9.5.sp, fontWeight = FontWeight.Bold),
+                style = MaterialTheme.typography.labelSmall.copy(
+                    fontSize = 9.8.sp,
+                    fontWeight = FontWeight.SemiBold,
+                ),
                 color = statusColor,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
