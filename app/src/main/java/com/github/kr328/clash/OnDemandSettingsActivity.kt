@@ -185,10 +185,12 @@ class OnDemandSettingsActivity : BaseComposeActivity() {
                     onToggleTvShortcut = { v ->
                         tvShortcutEnabled = v
                         srvStore.tvShortcutEnabled = v
+                        CmfaAccessibilityService.refreshConfigCache(this)
                     },
                     onSelectTvPreset = { preset ->
                         tvShortcutPreset = preset
                         srvStore.tvShortcutPreset = preset
+                        CmfaAccessibilityService.refreshConfigCache(this)
                     },
                     onSaveCustomTvKey = { code, doubleTap ->
                         tvShortcutCustomKeyCode = code
@@ -197,10 +199,12 @@ class OnDemandSettingsActivity : BaseComposeActivity() {
                         srvStore.tvShortcutCustomKeyCode = code
                         srvStore.tvShortcutCustomDoubleTap = doubleTap
                         srvStore.tvShortcutPreset = "custom"
+                        CmfaAccessibilityService.refreshConfigCache(this)
                     },
                     onTogglePhoneChord = { v ->
                         phoneVolumeChordEnabled = v
                         srvStore.phoneVolumeChordEnabled = v
+                        CmfaAccessibilityService.refreshConfigCache(this)
                     },
                     onTogglePreferA11yOverlay = { v ->
                         preferA11yOverlay = v

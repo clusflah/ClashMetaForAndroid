@@ -47,12 +47,21 @@ object OnDemandMonitor {
     @Volatile
     private var lastAppliedTrustedWifiState: Boolean? = null
 
-    // Per-App Start/Stop state
+    // Per-App Start/Stop state & lock-free config cache for instant blacklist fast path
     @Volatile
     private var pausedByAppBlacklist = false
 
     @Volatile
     private var appStopOrResumeJob: Job? = null
+
+    @Volatile
+    private var cachedAutoStartEnabled = false
+
+    @Volatile
+    private var cachedAutoStartStrategy = "whitelist"
+
+    @Volatile
+    private var cachedAutoStartPackages: Set<String> = emptySet()
 
     // Per-App Mode Switching state
     @Volatile
@@ -64,7 +73,47 @@ object OnDemandMonitor {
     @Volatile
     private var appSceneEvalJob: Job? = null
 
+    fun refreshConfigCache(context: Context) {
+        runCatching {
+            val store = ServiceStore(context.applicationContext)
+            cachedAutoStartEnabled = store.appAutoStartEnabled
+            cachedAutoStartStrategy = store.appAutoStartStrategy
+            cachedAutoStartPackages = store.appAutoStartPackages
+        }
+    }
+
+    /**
+     * Ultra-low-latency synchronous fast path called directly from the Accessibility callback
+     * before any PackageManager / ContentProvider IPC or coroutine thread hop.
+     */
+    fun tryFastBlacklistPause(context: Context, foregroundPkg: String) {
+        if (!cachedAutoStartEnabled || cachedAutoStartStrategy != "pause_blacklist") return
+        if (foregroundPkg !in cachedAutoStartPackages) return
+
+        appStopOrResumeJob?.cancel()
+        appStopOrResumeJob = null
+
+        if (Remote.broadcasts.clashRunning || hasActiveVpnNetwork(context)) {
+            pausedByAppBlacklist = true
+            context.stopClashService()
+            Log.i("AppScene[fast-blacklist]: instant TUN stop dispatched for $foregroundPkg")
+        }
+    }
+
+    private fun hasActiveVpnNetwork(context: Context): Boolean {
+        val cm = context.getSystemService<ConnectivityManager>() ?: return false
+        return runCatching {
+            val active = cm.activeNetwork?.let { cm.getNetworkCapabilities(it) }
+            if (active?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) == true) return@runCatching true
+            @Suppress("DEPRECATION")
+            cm.allNetworks.any { net ->
+                cm.getNetworkCapabilities(net)?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) == true
+            }
+        }.getOrDefault(false)
+    }
+
     fun start(context: Context) {
+        refreshConfigCache(context)
         if (registered) return
         val appCtx = context.applicationContext
         val cm = appCtx.getSystemService<ConnectivityManager>() ?: return
@@ -131,6 +180,7 @@ object OnDemandMonitor {
 
     fun evaluateCurrent(context: Context) {
         val appCtx = context.applicationContext
+        refreshConfigCache(appCtx)
         val cm = appCtx.getSystemService<ConnectivityManager>()
         if (cm != null) {
             val activeCaps = cm.allNetworks

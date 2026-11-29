@@ -710,7 +710,9 @@ class QuickHudOverlayService : Service(), CoroutineScope by MainScope() {
             .addAction(0, getString(DesignR.string.opt_qhud_overlay_close), closePi)
             .build()
 
-        startForegroundCompat(R.id.nf_quick_hud_overlay, notification)
+        runCatching {
+            startForegroundCompat(R.id.nf_quick_hud_overlay, notification)
+        }
     }
 
     private class OverlayRootLayout(

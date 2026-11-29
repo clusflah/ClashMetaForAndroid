@@ -18,6 +18,9 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.core.content.getSystemService
 import com.github.kr328.clash.CmfaAccessibilityService
+import com.github.kr328.clash.common.Global
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 
 /**
  * Lightweight, privacy-safe tracker for the active foreground application and global key capture.
@@ -127,9 +130,17 @@ object ForegroundAppTracker {
         val pkg = packageName.trim()
         if (pkg.isBlank() || pkg in IGNORED_TRANSIENT_PACKAGES) return
 
+        // Hot path: trigger instant synchronous TUN teardown for blacklisted apps (e.g. banking)
+        // BEFORE any PackageManager / IME cache lookups or coroutine hops.
+        OnDemandMonitor.tryFastBlacklistPause(context.applicationContext, pkg)
+
         val now = System.currentTimeMillis()
         if (now - lastImeCacheMs > 30_000L || now - lastHomeCacheMs > 60_000L) {
-            refreshHomeAndImeCaches(context)
+            lastImeCacheMs = now
+            lastHomeCacheMs = now
+            com.github.kr328.clash.common.Global.launch(kotlinx.coroutines.Dispatchers.IO) {
+                refreshHomeAndImeCaches(context.applicationContext)
+            }
         }
 
         // Ignore soft keyboards / IME overlays so typing never triggers "app left"
@@ -141,14 +152,14 @@ object ForegroundAppTracker {
         val changed = activeWindowPackage != pkg
         activeWindowPackage = pkg
 
+        if (changed) {
+            OnDemandMonitor.onForegroundAppChanged(context.applicationContext, pkg)
+        }
+
         // Track the most recent meaningful external target app for Quick HUD & QuickRuleDialog
         if (pkg != context.packageName && !isHomeLauncherPackage(context, pkg)) {
             lastTargetAppPackage = pkg
             lastTargetAppLabel = resolveAppLabel(context, pkg)
-        }
-
-        if (changed) {
-            OnDemandMonitor.onForegroundAppChanged(context.applicationContext, pkg)
         }
     }
 

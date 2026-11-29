@@ -131,5 +131,8 @@ fun Context.setBootAutoStartEnabled(enabled: Boolean) {
 }
 
 fun Context.stopClashService() {
-    sendBroadcastSelf(Intent(Intents.ACTION_CLASH_REQUEST_STOP))
+    sendBroadcastSelf(
+        Intent(Intents.ACTION_CLASH_REQUEST_STOP)
+            .addFlags(Intent.FLAG_RECEIVER_FOREGROUND)
+    )
 }

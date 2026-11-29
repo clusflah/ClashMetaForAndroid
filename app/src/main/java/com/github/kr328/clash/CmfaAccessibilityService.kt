@@ -3,6 +3,7 @@ package com.github.kr328.clash
 import android.accessibilityservice.AccessibilityService
 import android.accessibilityservice.AccessibilityServiceInfo
 import android.app.KeyguardManager
+import android.content.Context
 import android.content.Intent
 import android.os.Handler
 import android.os.Looper
@@ -26,18 +27,20 @@ import kotlin.math.abs
  * 3. Permission-free [android.view.WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY] host token
  *    for TVs / Android Go firmwares where SYSTEM_ALERT_WINDOW is hidden or disabled.
  *
- * Strictly configured with `canRetrieveWindowContent="false"` and `typeWindowStateChanged` only.
+ * Strictly configured with `canRetrieveWindowContent="false"`, `canRequestFilterKeyEvents="true"`,
+ * `notificationTimeout="0"`, and `typeWindowStateChanged` only.
  */
 class CmfaAccessibilityService : AccessibilityService() {
 
     private val mainHandler = Handler(Looper.getMainLooper())
 
-    // Phone Volume Up + Volume Down chord state
+    // Phone Volume Up + Volume Down chord state (supports both simultaneous press & rapid rocker press)
     private var volUpPressed = false
     private var volDownPressed = false
     private var volUpDownUptimeMs = 0L
     private var volDownDownUptimeMs = 0L
     private var volChordFiredInCycle = false
+    private var lastChordTriggerUptimeMs = 0L
 
     // TV remote double-press / long-press state
     private var lastDoubleCandidateKeyCode = 0
@@ -60,9 +63,11 @@ class CmfaAccessibilityService : AccessibilityService() {
             val info = serviceInfo
             if (info != null) {
                 info.flags = info.flags or AccessibilityServiceInfo.FLAG_REQUEST_FILTER_KEY_EVENTS
+                info.notificationTimeout = 0L
                 serviceInfo = info
             }
         }
+        refreshConfigCache(this)
         ForegroundAppTracker.onServiceStateChanged(this, true)
         OnDemandMonitor.start(this)
         Log.i("CmfaAccessibilityService connected")
@@ -97,7 +102,6 @@ class CmfaAccessibilityService : AccessibilityService() {
             return false
         }
 
-        val store = ServiceStore(this)
         val keyCode = event.keyCode
         val action = event.action
 
@@ -107,17 +111,17 @@ class CmfaAccessibilityService : AccessibilityService() {
             return true
         }
 
-        // 2. Phone Volume Up + Volume Down Chord
+        // 2. Phone Volume Up + Volume Down Chord (zero-IPC in-memory check)
         if (keyCode == KeyEvent.KEYCODE_VOLUME_UP || keyCode == KeyEvent.KEYCODE_VOLUME_DOWN) {
-            if (store.phoneVolumeChordEnabled) {
+            if (cachedPhoneVolumeChordEnabled) {
                 return handleVolumeChordKey(event)
             }
             return false
         }
 
-        // 3. TV Remote 1-Key Quick HUD Shortcut
-        if (store.tvShortcutEnabled) {
-            if (handleTvRemoteShortcut(event, store)) {
+        // 3. TV Remote 1-Key Quick HUD Shortcut (zero-IPC in-memory check)
+        if (cachedTvShortcutEnabled) {
+            if (handleTvRemoteShortcut(event)) {
                 return true
             }
         }
@@ -132,6 +136,9 @@ class CmfaAccessibilityService : AccessibilityService() {
         when (event.action) {
             KeyEvent.ACTION_DOWN -> {
                 if (event.repeatCount == 0) {
+                    val otherDownAt = if (isUpKey) volDownDownUptimeMs else volUpDownUptimeMs
+                    val otherPressed = if (isUpKey) volDownPressed else volUpPressed
+
                     if (isUpKey) {
                         volUpPressed = true
                         volUpDownUptimeMs = now
@@ -139,15 +146,20 @@ class CmfaAccessibilityService : AccessibilityService() {
                         volDownPressed = true
                         volDownDownUptimeMs = now
                     }
-                }
 
-                if (volUpPressed && volDownPressed &&
-                    !volChordFiredInCycle &&
-                    abs(volUpDownUptimeMs - volDownDownUptimeMs) <= VOLUME_CHORD_WINDOW_MS
-                ) {
-                    volChordFiredInCycle = true
-                    triggerQuickHudToggle(interactiveFocus = TvCompat.isTelevision(this))
-                    return true
+                    val inCooldown = (now - lastChordTriggerUptimeMs) < VOLUME_CHORD_COOLDOWN_MS
+                    val simultaneous = otherPressed && abs(volUpDownUptimeMs - volDownDownUptimeMs) <= VOLUME_CHORD_SIMULTANEOUS_MS
+                    val quickRockerPair = otherDownAt > 0L && (now - otherDownAt) <= VOLUME_CHORD_ROCKER_MS
+
+                    if (!inCooldown && !volChordFiredInCycle && (simultaneous || quickRockerPair)) {
+                        volChordFiredInCycle = true
+                        lastChordTriggerUptimeMs = now
+                        volUpDownUptimeMs = 0L
+                        volDownDownUptimeMs = 0L
+                        consumedKeyUpCode = event.keyCode
+                        triggerQuickHudToggle(interactiveFocus = TvCompat.isTelevision(this))
+                        return true
+                    }
                 }
 
                 // Suppress repeat volume ticks once chord has fired in this hold cycle
@@ -171,11 +183,11 @@ class CmfaAccessibilityService : AccessibilityService() {
         return false
     }
 
-    private fun handleTvRemoteShortcut(event: KeyEvent, store: ServiceStore): Boolean {
+    private fun handleTvRemoteShortcut(event: KeyEvent): Boolean {
         val keyCode = event.keyCode
         val action = event.action
 
-        return when (store.tvShortcutPreset) {
+        return when (cachedTvShortcutPreset) {
             "double_menu" -> {
                 if (keyCode == KeyEvent.KEYCODE_MENU) {
                     handleDoubleTapShortcut(event, keyCode)
@@ -216,10 +228,10 @@ class CmfaAccessibilityService : AccessibilityService() {
             }
 
             "custom" -> {
-                val target = store.tvShortcutCustomKeyCode
+                val target = cachedTvShortcutCustomKeyCode
                 if (target <= 0 || keyCode != target || ForegroundAppTracker.isReservedNavigationKey(target)) {
                     false
-                } else if (store.tvShortcutCustomDoubleTap) {
+                } else if (cachedTvShortcutCustomDoubleTap) {
                     handleDoubleTapShortcut(event, target)
                 } else {
                     handleSingleKeyShortcut(event, target)
@@ -278,7 +290,12 @@ class CmfaAccessibilityService : AccessibilityService() {
         val started = runCatching {
             startForegroundServiceCompat(intent)
             true
-        }.getOrDefault(false)
+        }.getOrElse {
+            runCatching {
+                startService(intent)
+                true
+            }.getOrDefault(false)
+        }
 
         if (!started) {
             runCatching {
@@ -319,9 +336,26 @@ class CmfaAccessibilityService : AccessibilityService() {
     }
 
     companion object {
-        private const val VOLUME_CHORD_WINDOW_MS = 380L
+        private const val VOLUME_CHORD_SIMULTANEOUS_MS = 450L
+        private const val VOLUME_CHORD_ROCKER_MS = 280L
+        private const val VOLUME_CHORD_COOLDOWN_MS = 650L
         private const val DOUBLE_TAP_WINDOW_MS = 400L
         private const val LONG_PRESS_MENU_MS = 480L
+
+        @Volatile
+        private var cachedPhoneVolumeChordEnabled = true
+
+        @Volatile
+        private var cachedTvShortcutEnabled = true
+
+        @Volatile
+        private var cachedTvShortcutPreset = "double_menu"
+
+        @Volatile
+        private var cachedTvShortcutCustomKeyCode = 0
+
+        @Volatile
+        private var cachedTvShortcutCustomDoubleTap = false
 
         @Volatile
         var instance: CmfaAccessibilityService? = null
@@ -329,5 +363,16 @@ class CmfaAccessibilityService : AccessibilityService() {
 
         val isConnected: Boolean
             get() = instance != null
+
+        fun refreshConfigCache(context: Context) {
+            runCatching {
+                val store = ServiceStore(context.applicationContext)
+                cachedPhoneVolumeChordEnabled = store.phoneVolumeChordEnabled
+                cachedTvShortcutEnabled = store.tvShortcutEnabled
+                cachedTvShortcutPreset = store.tvShortcutPreset
+                cachedTvShortcutCustomKeyCode = store.tvShortcutCustomKeyCode
+                cachedTvShortcutCustomDoubleTap = store.tvShortcutCustomDoubleTap
+            }
+        }
     }
 }

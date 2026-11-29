@@ -16,6 +16,9 @@ class CloseModule(service: Service) : Module<CloseModule.RequestClose>(service) 
 
         Log.d("User request close")
 
+        // Immediately tear down TUN & HTTP proxy fd so tun0 disappears before runtime unwinds
+        runCatching { TunModule.requestStop() }
+
         return enqueueEvent(RequestClose)
     }
 }
