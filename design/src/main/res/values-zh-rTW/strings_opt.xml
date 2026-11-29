@@ -599,8 +599,12 @@
     <string name="opt_a11y_record_dialog_desc">請按一下您希望用來呼出 Quick HUD 的電視遙控器按鍵（方向鍵、確定鍵與返回鍵保留用於導覽）。</string>
     <string name="opt_a11y_record_captured_fmt">已擷取按鍵：%1$s（鍵值 %2$d）</string>
 
-    <string name="opt_a11y_phone_chord_title">手機音量「上 + 下」鍵呼出 Quick HUD</string>
-    <string name="opt_a11y_phone_chord_desc">在任意應用內同時按下音量上鍵與音量下鍵，立即彈出或收起 Quick HUD 懸浮視窗</string>
+    <string name="opt_a11y_phone_chord_title">手機音量鍵呼出 Quick HUD</string>
+    <string name="opt_a11y_phone_chord_desc">在任意應用內透過音量實體鍵呼出或收起懸浮 Quick HUD（若系統截獲雙鍵，可切換為雙擊音量下或長按音量上）</string>
+    <string name="opt_a11y_phone_mode_chord">音量上 + 下同按</string>
+    <string name="opt_a11y_phone_mode_vol_down_double">雙擊音量下</string>
+    <string name="opt_a11y_phone_mode_vol_up_long">長按音量上</string>
+    <string name="opt_a11y_last_key_fmt">最近收到硬體按鍵：%1$s</string>
 
     <string name="opt_a11y_tv_overlay_title">TV 懸浮視窗增強</string>
     <string name="opt_a11y_prefer_overlay_title">無障礙免權限懸浮層</string>

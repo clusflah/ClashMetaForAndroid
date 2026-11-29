@@ -93,6 +93,7 @@ class OnDemandSettingsActivity : BaseComposeActivity() {
     private var tvShortcutCustomKeyCode by mutableStateOf(0)
     private var tvShortcutCustomDoubleTap by mutableStateOf(false)
     private var phoneVolumeChordEnabled by mutableStateOf(true)
+    private var phoneVolumeTriggerMode by mutableStateOf("vol_chord")
     private var preferA11yOverlay by mutableStateOf(true)
     private var tvOverlayCorner by mutableStateOf("top_end")
     private var tvCloseToMini by mutableStateOf(false)
@@ -179,6 +180,7 @@ class OnDemandSettingsActivity : BaseComposeActivity() {
                     tvShortcutCustomKeyCode = tvShortcutCustomKeyCode,
                     tvShortcutCustomDoubleTap = tvShortcutCustomDoubleTap,
                     phoneVolumeChordEnabled = phoneVolumeChordEnabled,
+                    phoneVolumeTriggerMode = phoneVolumeTriggerMode,
                     preferA11yOverlay = preferA11yOverlay,
                     tvOverlayCorner = tvOverlayCorner,
                     tvCloseToMini = tvCloseToMini,
@@ -204,6 +206,11 @@ class OnDemandSettingsActivity : BaseComposeActivity() {
                     onTogglePhoneChord = { v ->
                         phoneVolumeChordEnabled = v
                         srvStore.phoneVolumeChordEnabled = v
+                        CmfaAccessibilityService.refreshConfigCache(this)
+                    },
+                    onSelectPhoneVolumeMode = { mode ->
+                        phoneVolumeTriggerMode = mode
+                        srvStore.phoneVolumeTriggerMode = mode
                         CmfaAccessibilityService.refreshConfigCache(this)
                     },
                     onTogglePreferA11yOverlay = { v ->
@@ -289,6 +296,7 @@ class OnDemandSettingsActivity : BaseComposeActivity() {
         tvShortcutCustomKeyCode = srvStore.tvShortcutCustomKeyCode
         tvShortcutCustomDoubleTap = srvStore.tvShortcutCustomDoubleTap
         phoneVolumeChordEnabled = srvStore.phoneVolumeChordEnabled
+        phoneVolumeTriggerMode = srvStore.phoneVolumeTriggerMode
         preferA11yOverlay = srvStore.preferAccessibilityOverlay
         tvOverlayCorner = srvStore.tvOverlayCorner
         tvCloseToMini = srvStore.tvCloseToMiniCapsule
@@ -363,6 +371,7 @@ private fun SmartScenesHubScreen(
     tvShortcutCustomKeyCode: Int,
     tvShortcutCustomDoubleTap: Boolean,
     phoneVolumeChordEnabled: Boolean,
+    phoneVolumeTriggerMode: String,
     preferA11yOverlay: Boolean,
     tvOverlayCorner: String,
     tvCloseToMini: Boolean,
@@ -370,6 +379,7 @@ private fun SmartScenesHubScreen(
     onSelectTvPreset: (String) -> Unit,
     onSaveCustomTvKey: (Int, Boolean) -> Unit,
     onTogglePhoneChord: (Boolean) -> Unit,
+    onSelectPhoneVolumeMode: (String) -> Unit,
     onTogglePreferA11yOverlay: (Boolean) -> Unit,
     onSelectTvCorner: (String) -> Unit,
     onToggleTvCloseToMini: (Boolean) -> Unit,
@@ -483,6 +493,7 @@ private fun SmartScenesHubScreen(
                         tvShortcutCustomKeyCode = tvShortcutCustomKeyCode,
                         tvShortcutCustomDoubleTap = tvShortcutCustomDoubleTap,
                         phoneVolumeChordEnabled = phoneVolumeChordEnabled,
+                        phoneVolumeTriggerMode = phoneVolumeTriggerMode,
                         preferA11yOverlay = preferA11yOverlay,
                         tvOverlayCorner = tvOverlayCorner,
                         tvCloseToMini = tvCloseToMini,
@@ -495,6 +506,7 @@ private fun SmartScenesHubScreen(
                         },
                         onOpenKeyRecorder = { showKeyRecorder = true },
                         onTogglePhoneChord = onTogglePhoneChord,
+                        onSelectPhoneVolumeMode = onSelectPhoneVolumeMode,
                         onTogglePreferA11yOverlay = onTogglePreferA11yOverlay,
                         onSelectTvCorner = onSelectTvCorner,
                         onToggleTvCloseToMini = onToggleTvCloseToMini,
@@ -1117,6 +1129,7 @@ private fun HotkeysAndOverlayPane(
     tvShortcutCustomKeyCode: Int,
     tvShortcutCustomDoubleTap: Boolean,
     phoneVolumeChordEnabled: Boolean,
+    phoneVolumeTriggerMode: String,
     preferA11yOverlay: Boolean,
     tvOverlayCorner: String,
     tvCloseToMini: Boolean,
@@ -1125,6 +1138,7 @@ private fun HotkeysAndOverlayPane(
     onToggleCustomDoubleTap: (Boolean) -> Unit,
     onOpenKeyRecorder: () -> Unit,
     onTogglePhoneChord: (Boolean) -> Unit,
+    onSelectPhoneVolumeMode: (String) -> Unit,
     onTogglePreferA11yOverlay: (Boolean) -> Unit,
     onSelectTvCorner: (String) -> Unit,
     onToggleTvCloseToMini: (Boolean) -> Unit,
@@ -1234,32 +1248,68 @@ private fun HotkeysAndOverlayPane(
             }
         }
 
-        // 2. Phone Volume Up + Volume Down Chord
+        // 2. Phone Volume Key Quick HUD Trigger
+        val lastObservedKey = ForegroundAppTracker.lastObservedKeyLabel
         HudGlassSurface(cornerRadius = 15.dp, highlighted = phoneVolumeChordEnabled, modifier = Modifier.fillMaxWidth()) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            Column(
+                verticalArrangement = Arrangement.spacedBy(10.dp),
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(16.dp)
             ) {
-                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                    Text(
-                        text = stringResource(DesignR.string.opt_a11y_phone_chord_title),
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold,
-                    )
-                    Text(
-                        text = stringResource(DesignR.string.opt_a11y_phone_chord_desc),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                        Text(
+                            text = stringResource(DesignR.string.opt_a11y_phone_chord_title),
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                        )
+                        Text(
+                            text = stringResource(DesignR.string.opt_a11y_phone_chord_desc),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    Switch(
+                        checked = phoneVolumeChordEnabled,
+                        onCheckedChange = onTogglePhoneChord,
+                        modifier = Modifier.tvFocusHighlight(16)
                     )
                 }
-                Switch(
-                    checked = phoneVolumeChordEnabled,
-                    onCheckedChange = onTogglePhoneChord,
-                    modifier = Modifier.tvFocusHighlight(16)
-                )
+
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState())
+                ) {
+                    listOf(
+                        "vol_chord" to stringResource(DesignR.string.opt_a11y_phone_mode_chord),
+                        "vol_down_double" to stringResource(DesignR.string.opt_a11y_phone_mode_vol_down_double),
+                        "vol_up_long" to stringResource(DesignR.string.opt_a11y_phone_mode_vol_up_long),
+                    ).forEach { (mKey, mLabel) ->
+                        HudFilterPill(
+                            label = mLabel,
+                            selected = phoneVolumeTriggerMode == mKey,
+                            accentColor = accent,
+                            onClick = { onSelectPhoneVolumeMode(mKey) }
+                        )
+                    }
+                }
+
+                if (lastObservedKey.isNotBlank()) {
+                    Text(
+                        text = stringResource(DesignR.string.opt_a11y_last_key_fmt, lastObservedKey),
+                        style = HudMonoTextStyle.copy(fontSize = 10.5.sp, fontWeight = FontWeight.SemiBold),
+                        color = ext.success,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
             }
         }
 

@@ -42,6 +42,8 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
@@ -149,6 +151,21 @@ internal fun canDrawQuickHudOverlay(context: Context): Boolean {
 
 internal fun startQuickHudOverlay(context: Context, tab: String?): Boolean {
     if (!canDrawQuickHudOverlay(context)) return false
+    val a11y = CmfaAccessibilityService.instance
+    val store = ServiceStore(context)
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP_MR1 &&
+        a11y != null &&
+        (store.preferAccessibilityOverlay || !hasSystemOverlayPermission(context))
+    ) {
+        val shown = QuickHudOverlayHost.show(
+            context = a11y,
+            tab = parseQuickHudTab(tab),
+            interactiveFocus = TvCompat.isTelevision(context),
+            onDismissed = null
+        )
+        if (shown) return true
+    }
+
     val intent = Intent(context, QuickHudOverlayService::class.java).apply {
         if (!tab.isNullOrBlank()) {
             putExtra(Intents.EXTRA_QUICK_HUD_TAB, tab)
@@ -158,7 +175,12 @@ internal fun startQuickHudOverlay(context: Context, tab: String?): Boolean {
     return runCatching {
         context.startForegroundServiceCompat(intent)
         true
-    }.getOrDefault(false)
+    }.getOrElse {
+        runCatching {
+            context.startService(intent)
+            true
+        }.getOrDefault(false)
+    }
 }
 
 internal fun formatCompactHudTraffic(raw: String): String {
@@ -953,6 +975,7 @@ internal fun QuickHudPodCard(
     controller: QuickHudController,
     isFloatingOverlay: Boolean,
     isTvOverlay: Boolean = false,
+    initialFocusTrigger: Int = 0,
     overlayAlpha: Float,
     contentHeightDp: Dp,
     onRequestFloatingMode: (() -> Unit)? = null,
@@ -968,9 +991,17 @@ internal fun QuickHudPodCard(
     val context = LocalContext.current
     val ext = LocalCmfaColors.current
     val accent = if (ext.isDark) ext.accentCyan else ext.techAccent
+    val initialTabFocus = remember { FocusRequester() }
     val fgPkg = ForegroundAppTracker.lastTargetAppPackage
     val fgLabel = remember(fgPkg) {
         if (fgPkg.isNotBlank()) ForegroundAppTracker.resolveAppLabel(context, fgPkg) else ""
+    }
+
+    LaunchedEffect(isTvOverlay, initialFocusTrigger) {
+        if (isTvOverlay) {
+            delay(85L)
+            runCatching { initialTabFocus.requestFocus() }
+        }
     }
     val cardPadding = if (isFloatingOverlay) {
         PaddingValues(horizontal = 12.dp, vertical = 10.dp)
@@ -1187,6 +1218,7 @@ internal fun QuickHudPodCard(
             recOn = controller.bgLogRecording,
             compact = isFloatingOverlay,
             accent = accent,
+            initialFocus = initialTabFocus,
             onSelectTab = controller::selectTab,
         )
 
@@ -1527,6 +1559,7 @@ private fun QuickHudTabBar(
     recOn: Boolean,
     compact: Boolean,
     accent: Color,
+    initialFocus: FocusRequester? = null,
     onSelectTab: (QuickHudTab) -> Unit,
 ) {
     val ext = LocalCmfaColors.current
@@ -1559,6 +1592,10 @@ private fun QuickHudTabBar(
                 horizontalArrangement = Arrangement.spacedBy(3.dp, Alignment.CenterHorizontally),
                 modifier = Modifier
                     .weight(1f)
+                    .then(
+                        if (selected && initialFocus != null) Modifier.focusRequester(initialFocus)
+                        else Modifier
+                    )
                     .clip(shape)
                     .background(
                         if (selected) accent.copy(alpha = if (ext.isDark) 0.18f else 0.13f)

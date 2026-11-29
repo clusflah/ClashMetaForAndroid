@@ -11,8 +11,6 @@ import android.os.SystemClock
 import android.view.KeyEvent
 import android.view.accessibility.AccessibilityEvent
 import androidx.core.content.getSystemService
-import com.github.kr328.clash.common.compat.startForegroundServiceCompat
-import com.github.kr328.clash.common.constants.Intents
 import com.github.kr328.clash.common.log.Log
 import com.github.kr328.clash.design.util.TvCompat
 import com.github.kr328.clash.service.store.ServiceStore
@@ -23,18 +21,15 @@ import kotlin.math.abs
 /**
  * Privacy-minimal Accessibility Service powering:
  * 1. Real-time foreground app detection (Per-App Start/Stop & Per-App Mode Switching)
- * 2. TV Remote 1-key Quick HUD summon & Phone Volume Up+Down Quick HUD chord
- * 3. Permission-free [android.view.WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY] host token
- *    for TVs / Android Go firmwares where SYSTEM_ALERT_WINDOW is hidden or disabled.
- *
- * Strictly configured with `canRetrieveWindowContent="false"`, `canRequestFilterKeyEvents="true"`,
- * `notificationTimeout="0"`, and `typeWindowStateChanged` only.
+ * 2. TV Remote 1-key Quick HUD summon & Phone Volume Key Quick HUD trigger
+ * 3. Direct, zero-FGS [android.view.WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY] hosting
+ *    via [QuickHudOverlayHost] (never blocked by OEM background-service or overlay restrictions).
  */
 class CmfaAccessibilityService : AccessibilityService() {
 
     private val mainHandler = Handler(Looper.getMainLooper())
 
-    // Phone Volume Up + Volume Down chord state (supports both simultaneous press & rapid rocker press)
+    // Phone Volume Key state (NEVER uses consumedKeyUpCode so pressed flags can NEVER get stuck!)
     private var volUpPressed = false
     private var volDownPressed = false
     private var volUpDownUptimeMs = 0L
@@ -42,10 +37,22 @@ class CmfaAccessibilityService : AccessibilityService() {
     private var volChordFiredInCycle = false
     private var lastChordTriggerUptimeMs = 0L
 
+    // Phone Vol- double-tap / Vol+ long-press state
+    private var lastVolDownUpUptimeMs = 0L
+    private var volUpLongPending = false
+    private var volUpLongFired = false
+    private val volUpLongRunnable = Runnable {
+        if (volUpLongPending && !volUpLongFired) {
+            volUpLongFired = true
+            lastChordTriggerUptimeMs = SystemClock.uptimeMillis()
+            triggerQuickHudToggle(interactiveFocus = TvCompat.isTelevision(this))
+        }
+    }
+
     // TV remote double-press / long-press state
     private var lastDoubleCandidateKeyCode = 0
     private var lastDoubleCandidateUpMs = 0L
-    private var consumedKeyUpCode = 0
+    private var consumedNonVolKeyUpCode = 0
     private var longMenuPending = false
     private var longMenuFired = false
 
@@ -83,16 +90,23 @@ class CmfaAccessibilityService : AccessibilityService() {
     }
 
     override fun onKeyEvent(event: KeyEvent): Boolean {
+        val keyCode = event.keyCode
+        val action = event.action
+
+        if (action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
+            ForegroundAppTracker.onObservedHardwareKey(keyCode)
+        }
+
         // 1. Allow custom remote key recorder dialog in Smart Scenes settings to capture key press
         val capture = ForegroundAppTracker.remoteKeyCaptureListener
-        if (capture != null && !ForegroundAppTracker.isReservedNavigationKey(event.keyCode)) {
-            if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
-                if (capture.invoke(event.keyCode)) {
-                    consumedKeyUpCode = event.keyCode
+        if (capture != null && !ForegroundAppTracker.isReservedNavigationKey(keyCode)) {
+            if (action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
+                if (capture.invoke(keyCode)) {
+                    consumedNonVolKeyUpCode = keyCode
                     return true
                 }
-            } else if (event.action == KeyEvent.ACTION_UP && consumedKeyUpCode == event.keyCode) {
-                consumedKeyUpCode = 0
+            } else if (action == KeyEvent.ACTION_UP && consumedNonVolKeyUpCode == keyCode) {
+                consumedNonVolKeyUpCode = 0
                 return true
             }
         }
@@ -102,24 +116,21 @@ class CmfaAccessibilityService : AccessibilityService() {
             return false
         }
 
-        val keyCode = event.keyCode
-        val action = event.action
-
-        // Consume matching ACTION_UP for keys whose ACTION_DOWN we consumed
-        if (action == KeyEvent.ACTION_UP && consumedKeyUpCode == keyCode) {
-            consumedKeyUpCode = 0
-            return true
-        }
-
-        // 2. Phone Volume Up + Volume Down Chord (zero-IPC in-memory check)
+        // 2. Phone Volume Key Trigger (handled BEFORE consumedNonVolKeyUpCode so ACTION_UP always resets state!)
         if (keyCode == KeyEvent.KEYCODE_VOLUME_UP || keyCode == KeyEvent.KEYCODE_VOLUME_DOWN) {
             if (cachedPhoneVolumeChordEnabled) {
-                return handleVolumeChordKey(event)
+                return handleVolumeKeyTrigger(event)
             }
             return false
         }
 
-        // 3. TV Remote 1-Key Quick HUD Shortcut (zero-IPC in-memory check)
+        // Consume matching ACTION_UP for non-volume keys whose ACTION_DOWN we consumed
+        if (action == KeyEvent.ACTION_UP && consumedNonVolKeyUpCode == keyCode) {
+            consumedNonVolKeyUpCode = 0
+            return true
+        }
+
+        // 3. TV Remote 1-Key Quick HUD Shortcut
         if (cachedTvShortcutEnabled) {
             if (handleTvRemoteShortcut(event)) {
                 return true
@@ -129,58 +140,117 @@ class CmfaAccessibilityService : AccessibilityService() {
         return false
     }
 
-    private fun handleVolumeChordKey(event: KeyEvent): Boolean {
+    private fun handleVolumeKeyTrigger(event: KeyEvent): Boolean {
         val now = SystemClock.uptimeMillis()
         val isUpKey = event.keyCode == KeyEvent.KEYCODE_VOLUME_UP
 
-        when (event.action) {
-            KeyEvent.ACTION_DOWN -> {
-                if (event.repeatCount == 0) {
-                    val otherDownAt = if (isUpKey) volDownDownUptimeMs else volUpDownUptimeMs
-                    val otherPressed = if (isUpKey) volDownPressed else volUpPressed
+        // Auto-recover from any stale pressed flags if the OS ever dropped an ACTION_UP
+        if (volUpPressed && (now - volUpDownUptimeMs) > 2500L) volUpPressed = false
+        if (volDownPressed && (now - volDownDownUptimeMs) > 2500L) volDownPressed = false
+        if (!volUpPressed && !volDownPressed) volChordFiredInCycle = false
 
-                    if (isUpKey) {
-                        volUpPressed = true
-                        volUpDownUptimeMs = now
-                    } else {
-                        volDownPressed = true
-                        volDownDownUptimeMs = now
+        when (cachedPhoneVolumeTriggerMode) {
+            "vol_down_double" -> {
+                if (isUpKey) return false
+                when (event.action) {
+                    KeyEvent.ACTION_DOWN -> {
+                        if (event.repeatCount == 0 &&
+                            (now - lastChordTriggerUptimeMs) >= VOLUME_CHORD_COOLDOWN_MS &&
+                            (now - lastVolDownUpUptimeMs) <= DOUBLE_TAP_WINDOW_MS
+                        ) {
+                            lastVolDownUpUptimeMs = 0L
+                            lastChordTriggerUptimeMs = now
+                            volChordFiredInCycle = true
+                            triggerQuickHudToggle(interactiveFocus = TvCompat.isTelevision(this))
+                            return true
+                        }
+                        return volChordFiredInCycle
                     }
-
-                    val inCooldown = (now - lastChordTriggerUptimeMs) < VOLUME_CHORD_COOLDOWN_MS
-                    val simultaneous = otherPressed && abs(volUpDownUptimeMs - volDownDownUptimeMs) <= VOLUME_CHORD_SIMULTANEOUS_MS
-                    val quickRockerPair = otherDownAt > 0L && (now - otherDownAt) <= VOLUME_CHORD_ROCKER_MS
-
-                    if (!inCooldown && !volChordFiredInCycle && (simultaneous || quickRockerPair)) {
-                        volChordFiredInCycle = true
-                        lastChordTriggerUptimeMs = now
-                        volUpDownUptimeMs = 0L
-                        volDownDownUptimeMs = 0L
-                        consumedKeyUpCode = event.keyCode
-                        triggerQuickHudToggle(interactiveFocus = TvCompat.isTelevision(this))
-                        return true
+                    KeyEvent.ACTION_UP -> {
+                        if (volChordFiredInCycle) {
+                            volChordFiredInCycle = false
+                            return true
+                        }
+                        lastVolDownUpUptimeMs = now
+                        return false
                     }
                 }
-
-                // Suppress repeat volume ticks once chord has fired in this hold cycle
-                if (volChordFiredInCycle) return true
                 return false
             }
 
-            KeyEvent.ACTION_UP -> {
-                val consumeUp = volChordFiredInCycle
-                if (isUpKey) {
-                    volUpPressed = false
-                } else {
-                    volDownPressed = false
+            "vol_up_long" -> {
+                if (!isUpKey) return false
+                when (event.action) {
+                    KeyEvent.ACTION_DOWN -> {
+                        if (event.repeatCount == 0) {
+                            volUpLongPending = true
+                            volUpLongFired = false
+                            mainHandler.removeCallbacks(volUpLongRunnable)
+                            mainHandler.postDelayed(volUpLongRunnable, LONG_PRESS_VOL_MS)
+                        }
+                        return volUpLongFired
+                    }
+                    KeyEvent.ACTION_UP -> {
+                        mainHandler.removeCallbacks(volUpLongRunnable)
+                        val fired = volUpLongFired
+                        volUpLongPending = false
+                        volUpLongFired = false
+                        return fired
+                    }
                 }
-                if (!volUpPressed && !volDownPressed) {
-                    volChordFiredInCycle = false
+                return false
+            }
+
+            else -> {
+                // Default "vol_chord": supports BOTH simultaneous Vol+ & Vol- press (<= 500ms)
+                // AND rapid single-rocker Vol+ -> Vol- / Vol- -> Vol+ pair (<= 350ms).
+                when (event.action) {
+                    KeyEvent.ACTION_DOWN -> {
+                        if (event.repeatCount == 0) {
+                            val otherDownAt = if (isUpKey) volDownDownUptimeMs else volUpDownUptimeMs
+                            val otherPressed = if (isUpKey) volDownPressed else volUpPressed
+
+                            if (isUpKey) {
+                                volUpPressed = true
+                                volUpDownUptimeMs = now
+                            } else {
+                                volDownPressed = true
+                                volDownDownUptimeMs = now
+                            }
+
+                            val inCooldown = (now - lastChordTriggerUptimeMs) < VOLUME_CHORD_COOLDOWN_MS
+                            val simultaneous = otherPressed && abs(volUpDownUptimeMs - volDownDownUptimeMs) <= VOLUME_CHORD_SIMULTANEOUS_MS
+                            val quickRockerPair = otherDownAt > 0L && (now - otherDownAt) <= VOLUME_CHORD_ROCKER_MS
+
+                            if (!inCooldown && !volChordFiredInCycle && (simultaneous || quickRockerPair)) {
+                                volChordFiredInCycle = true
+                                lastChordTriggerUptimeMs = now
+                                volUpDownUptimeMs = 0L
+                                volDownDownUptimeMs = 0L
+                                triggerQuickHudToggle(interactiveFocus = TvCompat.isTelevision(this))
+                                return true
+                            }
+                        }
+
+                        return volChordFiredInCycle
+                    }
+
+                    KeyEvent.ACTION_UP -> {
+                        val consumeUp = volChordFiredInCycle
+                        if (isUpKey) {
+                            volUpPressed = false
+                        } else {
+                            volDownPressed = false
+                        }
+                        if (!volUpPressed && !volDownPressed) {
+                            volChordFiredInCycle = false
+                        }
+                        return consumeUp
+                    }
                 }
-                return consumeUp
+                return false
             }
         }
-        return false
     }
 
     private fun handleTvRemoteShortcut(event: KeyEvent): Boolean {
@@ -246,18 +316,13 @@ class CmfaAccessibilityService : AccessibilityService() {
         if (event.keyCode != targetKeyCode) return false
         if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
             TvCompat.dpadSessionActive = true
-            consumedKeyUpCode = targetKeyCode
+            consumedNonVolKeyUpCode = targetKeyCode
             triggerQuickHudToggle(interactiveFocus = true)
             return true
         }
         return event.action == KeyEvent.ACTION_DOWN && event.repeatCount > 0
     }
 
-    /**
-     * Zero-latency double-press detector: first press passes straight through (`false`) so native
-     * single-press Menu inside players (Kodi / Emby / YouTube) keeps working with 0ms delay;
-     * second press within [DOUBLE_TAP_WINDOW_MS] is consumed and toggles Quick HUD.
-     */
     private fun handleDoubleTapShortcut(event: KeyEvent, targetKeyCode: Int): Boolean {
         val now = SystemClock.uptimeMillis()
         when (event.action) {
@@ -269,7 +334,7 @@ class CmfaAccessibilityService : AccessibilityService() {
                     lastDoubleCandidateKeyCode = 0
                     lastDoubleCandidateUpMs = 0L
                     TvCompat.dpadSessionActive = true
-                    consumedKeyUpCode = targetKeyCode
+                    consumedNonVolKeyUpCode = targetKeyCode
                     triggerQuickHudToggle(interactiveFocus = true)
                     return true
                 }
@@ -283,26 +348,20 @@ class CmfaAccessibilityService : AccessibilityService() {
     }
 
     private fun triggerQuickHudToggle(interactiveFocus: Boolean) {
-        val intent = Intent(this, QuickHudOverlayService::class.java).apply {
-            action = Intents.ACTION_QUICK_HUD_OVERLAY_TOGGLE
-            putExtra(Intents.EXTRA_QUICK_HUD_INTERACTIVE_FOCUS, interactiveFocus)
-        }
-        val started = runCatching {
-            startForegroundServiceCompat(intent)
-            true
-        }.getOrElse {
-            runCatching {
-                startService(intent)
-                true
-            }.getOrDefault(false)
-        }
-
-        if (!started) {
-            runCatching {
-                val fallback = Intent(this, QuickHudActivity::class.java).apply {
-                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+        // Directly attach/toggle the Accessibility Overlay in-process on main thread!
+        // Never needs startForegroundService(), bypassing HyperOS/ColorOS/OriginOS/Android 14+ FGS blocks.
+        mainHandler.post {
+            val handled = QuickHudOverlayHost.toggleDirect(
+                context = this,
+                interactiveFocus = interactiveFocus
+            )
+            if (!handled) {
+                runCatching {
+                    val fallback = Intent(this, QuickHudActivity::class.java).apply {
+                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                    }
+                    startActivity(fallback)
                 }
-                startActivity(fallback)
             }
         }
     }
@@ -321,29 +380,27 @@ class CmfaAccessibilityService : AccessibilityService() {
 
     private fun cleanupInstance() {
         mainHandler.removeCallbacks(longMenuRunnable)
+        mainHandler.removeCallbacks(volUpLongRunnable)
         if (instance === this) {
             instance = null
         }
         ForegroundAppTracker.onServiceStateChanged(this, false)
-        if (QuickHudOverlayService.running) {
-            runCatching {
-                startService(
-                    Intent(this, QuickHudOverlayService::class.java)
-                        .setAction(Intents.ACTION_QUICK_HUD_OVERLAY_REBIND_A11Y)
-                )
-            }
-        }
+        QuickHudOverlayHost.onAccessibilityDisconnected(this)
     }
 
     companion object {
-        private const val VOLUME_CHORD_SIMULTANEOUS_MS = 450L
-        private const val VOLUME_CHORD_ROCKER_MS = 280L
+        private const val VOLUME_CHORD_SIMULTANEOUS_MS = 500L
+        private const val VOLUME_CHORD_ROCKER_MS = 350L
         private const val VOLUME_CHORD_COOLDOWN_MS = 650L
-        private const val DOUBLE_TAP_WINDOW_MS = 400L
+        private const val DOUBLE_TAP_WINDOW_MS = 420L
         private const val LONG_PRESS_MENU_MS = 480L
+        private const val LONG_PRESS_VOL_MS = 520L
 
         @Volatile
         private var cachedPhoneVolumeChordEnabled = true
+
+        @Volatile
+        private var cachedPhoneVolumeTriggerMode = "vol_chord"
 
         @Volatile
         private var cachedTvShortcutEnabled = true
@@ -368,6 +425,7 @@ class CmfaAccessibilityService : AccessibilityService() {
             runCatching {
                 val store = ServiceStore(context.applicationContext)
                 cachedPhoneVolumeChordEnabled = store.phoneVolumeChordEnabled
+                cachedPhoneVolumeTriggerMode = store.phoneVolumeTriggerMode
                 cachedTvShortcutEnabled = store.tvShortcutEnabled
                 cachedTvShortcutPreset = store.tvShortcutPreset
                 cachedTvShortcutCustomKeyCode = store.tvShortcutCustomKeyCode

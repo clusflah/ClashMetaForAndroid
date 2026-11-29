@@ -45,6 +45,15 @@ object ForegroundAppTracker {
     var lastTargetAppLabel by mutableStateOf("")
         private set
 
+    var lastObservedKeyLabel by mutableStateOf("")
+        private set
+
+    fun onObservedHardwareKey(keyCode: Int) {
+        if (keyCode > 0) {
+            lastObservedKeyLabel = "${formatKeyCodeName(keyCode)} ($keyCode)"
+        }
+    }
+
     @Volatile
     private var cachedHomePackages: Set<String> = emptySet()
 
