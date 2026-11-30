@@ -7,6 +7,7 @@ import android.content.ServiceConnection
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
+import android.os.SystemClock
 import com.github.kr328.clash.common.Global
 import com.github.kr328.clash.common.log.Log
 import com.github.kr328.clash.common.util.intent
@@ -27,14 +28,12 @@ class Service(private val context: Application, val crashed: () -> Unit) {
     private var wantBound = false
     private var activeConnection: ServiceConnection? = null
     private var activeBinder: IBinder? = null
+    private var lastBindAttemptAt = 0L
     private var rapidCrashCount = 0
     private var lastDisconnectedAt = 0L
 
     private val rebindRunnable = Runnable {
-        val shouldRebind = synchronized(lock) { wantBound && !isBinderHealthyLocked() }
-        if (shouldRebind) {
-            forceRebind()
-        }
+        rebindIfStalled(1500L)
     }
 
     private fun isBinderHealthyLocked(): Boolean {
@@ -67,13 +66,31 @@ class Service(private val context: Application, val crashed: () -> Unit) {
         if (needRebind) {
             forceRebind()
         } else {
-            // If connection was initiated earlier (e.g. from background) and still hasn't connected,
-            // schedule a fast verification check so a silently dropped OEM bind gets healed.
             val pendingConnect = synchronized(lock) { wantBound && activeBinder == null }
             if (pendingConnect) {
+                rebindIfStalled(1600L)
                 mainHandler.removeCallbacks(rebindRunnable)
-                mainHandler.postDelayed(rebindRunnable, 450L)
+                mainHandler.postDelayed(rebindRunnable, 1600L)
             }
+        }
+    }
+
+    /**
+     * Replaces an in-flight `bindService()` attempt ONLY if no connection is active, the connected
+     * binder is dead, or the in-flight bind has genuinely stalled for at least [minAgeMs].
+     * Prevents multiple concurrent UI coroutines from tearing down each other's connecting binder.
+     */
+    fun rebindIfStalled(minAgeMs: Long = 1500L) {
+        val shouldForce = synchronized(lock) {
+            if (!wantBound) return
+            when {
+                activeConnection == null -> true
+                activeBinder != null -> !isBinderHealthyLocked()
+                else -> (SystemClock.elapsedRealtime() - lastBindAttemptAt) >= minAgeMs
+            }
+        }
+        if (shouldForce) {
+            forceRebind()
         }
     }
 
@@ -88,6 +105,7 @@ class Service(private val context: Application, val crashed: () -> Unit) {
             remote.set(null)
             newConn = createConnection()
             activeConnection = newConn
+            lastBindAttemptAt = SystemClock.elapsedRealtime()
         }
 
         if (oldConn != null) {

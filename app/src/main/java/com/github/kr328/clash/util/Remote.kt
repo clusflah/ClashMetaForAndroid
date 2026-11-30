@@ -14,10 +14,10 @@ import kotlin.coroutines.CoroutineContext
 private suspend fun obtainRemoteService(): IRemoteService {
     Remote.service.remote.peek()?.let { return it }
     Remote.ensureBound()
-    withTimeoutOrNull(850L) { Remote.service.remote.get() }?.let { return it }
+    withTimeoutOrNull(1600L) { Remote.service.remote.get() }?.let { return it }
 
-    Log.w("RemoteService binding stalled > 850ms, forcing self-heal rebind")
-    Remote.service.forceRebind()
+    Log.w("RemoteService binding stalled > 1600ms, healing stalled bind")
+    Remote.service.rebindIfStalled(1500L)
     return Remote.service.remote.get()
 }
 

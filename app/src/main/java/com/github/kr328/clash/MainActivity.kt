@@ -116,13 +116,23 @@ data class DashboardState(
 
 class MainActivity : BaseComposeActivity() {
 
+    companion object {
+        @Volatile
+        private var cachedDashboardState: DashboardState? = null
+    }
+
     private val connJson = Json { ignoreUnknownKeys = true }
-    private var state by mutableStateOf(DashboardState())
+    private var state by mutableStateOf(cachedDashboardState ?: DashboardState(running = Remote.broadcasts.clashRunning))
     private var showAboutDialog by mutableStateOf(false)
     private var aboutVersion by mutableStateOf("")
     private var showPureProxyDialogPort by mutableStateOf<Int?>(null)
     private var availableUpdate by mutableStateOf<AppUpdateManager.ReleaseInfo?>(null)
     private var updateBannerDismissed by mutableStateOf(false)
+
+    private fun updateDashboardState(next: DashboardState) {
+        state = next
+        cachedDashboardState = next
+    }
 
     private val vpnConsentLauncher = registerForActivityResult(
         ActivityResultContracts.StartActivityForResult()
@@ -143,6 +153,22 @@ class MainActivity : BaseComposeActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+
+        // Synchronously seed running & profile state before first Compose frame so reopening
+        // MainActivity from background never flashes "已停止 / 尚未选择配置" for 1-2 seconds.
+        runCatching {
+            StatusClient(this).queryRunningAndProfile()?.let { (isRunningNow, profName) ->
+                Remote.broadcasts.clashRunning = isRunningNow
+                updateDashboardState(
+                    state.copy(
+                        running = isRunningNow,
+                        profileName = profName ?: state.profileName,
+                        uploadSpeed = if (isRunningNow) state.uploadSpeed else "0 B/s",
+                        downloadSpeed = if (isRunningNow) state.downloadSpeed else "0 B/s",
+                    )
+                )
+            }
+        }
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             runCatching {
@@ -488,29 +514,33 @@ class MainActivity : BaseComposeActivity() {
                             }.getOrDefault(currentDelay)
                         }
 
-                        state = state.copy(
-                            running = true,
-                            uploadSpeed = "${compactTrafficText(nowTraffic.trafficUpload())}/s",
-                            downloadSpeed = "${compactTrafficText(nowTraffic.trafficDownload())}/s",
-                            totalTraffic = compactTrafficText(totalTraffic.trafficTotal()),
-                            uploadHistory = nextUpHist,
-                            downloadHistory = nextDownHist,
-                            activeConnectionsCount = connCount,
-                            activeNodeDelay = currentDelay,
-                            totalUpBytes = totUp,
-                            totalDownBytes = totDown,
+                        updateDashboardState(
+                            state.copy(
+                                running = true,
+                                uploadSpeed = "${compactTrafficText(nowTraffic.trafficUpload())}/s",
+                                downloadSpeed = "${compactTrafficText(nowTraffic.trafficDownload())}/s",
+                                totalTraffic = compactTrafficText(totalTraffic.trafficTotal()),
+                                uploadHistory = nextUpHist,
+                                downloadHistory = nextDownHist,
+                                activeConnectionsCount = connCount,
+                                activeNodeDelay = currentDelay,
+                                totalUpBytes = totUp,
+                                totalDownBytes = totDown,
+                            )
                         )
                     }
                     tickCount++
                 } else if (state.running || state.activeConnectionsCount != 0) {
-                    state = state.copy(
-                        running = false,
-                        uploadSpeed = "0 B/s",
-                        downloadSpeed = "0 B/s",
-                        uploadHistory = List(SPARKLINE_WINDOW) { 0f },
-                        downloadHistory = List(SPARKLINE_WINDOW) { 0f },
-                        activeConnectionsCount = 0,
-                        activeNodeDelay = 0,
+                    updateDashboardState(
+                        state.copy(
+                            running = false,
+                            uploadSpeed = "0 B/s",
+                            downloadSpeed = "0 B/s",
+                            uploadHistory = List(SPARKLINE_WINDOW) { 0f },
+                            downloadHistory = List(SPARKLINE_WINDOW) { 0f },
+                            activeConnectionsCount = 0,
+                            activeNodeDelay = 0,
+                        )
                     )
                     tickCount++
                 } else {
@@ -542,6 +572,15 @@ class MainActivity : BaseComposeActivity() {
 
     override fun onStarted() = refreshDashboard()
     override fun onStopped(cause: String?) {
+        updateDashboardState(
+            state.copy(
+                running = false,
+                uploadSpeed = "0 B/s",
+                downloadSpeed = "0 B/s",
+                activeConnectionsCount = 0,
+                activeNodeDelay = 0,
+            )
+        )
         refreshDashboard()
         if (!cause.isNullOrBlank()) {
             Toast.makeText(this, cause, Toast.LENGTH_LONG).show()
@@ -566,6 +605,20 @@ class MainActivity : BaseComposeActivity() {
                 clashRunning
             }
             val statusProfileName = statusSnap?.second
+
+            // Stage 1: Commit running state & active profile name immediately (~3-5ms) so UI
+            // never waits on RemoteService binding or heavy JSON queries to show Running state.
+            if (state.running != running || (statusProfileName != null && state.profileName != statusProfileName)) {
+                updateDashboardState(
+                    state.copy(
+                        running = running,
+                        profileName = statusProfileName ?: state.profileName,
+                        uploadSpeed = if (running) state.uploadSpeed else "0 B/s",
+                        downloadSpeed = if (running) state.downloadSpeed else "0 B/s",
+                    )
+                )
+            }
+
             val pureProxy = if (running && !uiStore.enableVpn) {
                 val port = withTimeoutOrNull(1500L) { queryPureProxyPort() } ?: DEFAULT_PURE_PROXY_PORT
                 val ip = withContext(Dispatchers.IO) {
@@ -581,34 +634,42 @@ class MainActivity : BaseComposeActivity() {
                 }.getOrDefault(0)
             }
 
-            val profileName = withTimeoutOrNull(2500L) {
+            val profileName = statusProfileName ?: withTimeoutOrNull(2000L) {
                 runCatching { withProfile { queryActive()?.name } }.getOrNull()
-            } ?: statusProfileName ?: state.profileName
+            } ?: state.profileName
 
             var tunnelMode = state.mode
             var hasProviders = state.hasProviders
-            var activeNode = ""
-            var activeDelay = 0
+            var activeNode = if (running) state.activeNodeSummary else ""
+            var activeDelay = if (running) state.activeNodeDelay else 0
+            var nowTrafficSample: Long? = null
+            var totalTrafficSample: Long? = null
             var rawConnsJson: String? = null
             var rawRulesSummaryJson: String? = null
-            var topo = CustomTopology()
+            var topo: CustomTopology? = null
 
             withTimeoutOrNull(2500L) {
                 runCatching {
                     withClash {
-                        tunnelMode = queryTunnelState().mode
-                        hasProviders = queryProviders().isNotEmpty()
-                        topo = queryCustomTopology()
+                        runCatching { tunnelMode = queryTunnelState().mode }
+                        runCatching { hasProviders = queryProviders().isNotEmpty() }
+                        runCatching { topo = queryCustomTopology() }
                         if (running) {
-                            val names = queryProxyGroupNames(true)
-                            val first = names.firstOrNull()
-                            if (first != null) {
-                                val group = queryProxyGroup(first, ProxySort.Default)
-                                activeNode = "$first · ${group.now}"
-                                activeDelay = resolveLeafDelay(first)
+                            runCatching {
+                                nowTrafficSample = queryTrafficNow()
+                                totalTrafficSample = queryTrafficTotal()
                             }
-                            rawConnsJson = queryConnectionsJson()
-                            rawRulesSummaryJson = queryRulesJson("__SUMMARY_ONLY__")
+                            runCatching {
+                                val names = queryProxyGroupNames(true)
+                                val first = names.firstOrNull()
+                                if (first != null) {
+                                    val group = queryProxyGroup(first, ProxySort.Default)
+                                    activeNode = "$first · ${group.now}"
+                                    activeDelay = resolveLeafDelay(first)
+                                }
+                            }
+                            runCatching { rawConnsJson = queryConnectionsJson() }
+                            runCatching { rawRulesSummaryJson = queryRulesJson("__SUMMARY_ONLY__") }
                         }
                     }
                 }
@@ -632,20 +693,57 @@ class MainActivity : BaseComposeActivity() {
                 0 to null
             }
 
-            state = state.copy(
-                running = running,
-                profileName = profileName,
-                mode = tunnelMode,
-                hasProviders = hasProviders,
-                pureProxyEndpoint = pureProxy,
-                activeNodeSummary = activeNode,
-                activeNodeDelay = activeDelay,
-                activeConnectionsCount = connCount,
-                onDemandTrustedCount = onDemandCount,
-                rulesTotalCount = rulesSnap?.totalCount ?: 0,
-                rulesTotalHits = rulesSnap?.totalHits ?: 0L,
-                customNodesCount = topo.nodes.size,
-                customChainsCount = topo.chains.size,
+            val nextUpSpeed = if (running && nowTrafficSample != null) {
+                "${compactTrafficText(nowTrafficSample!!.trafficUpload())}/s"
+            } else if (running) {
+                state.uploadSpeed
+            } else {
+                "0 B/s"
+            }
+            val nextDownSpeed = if (running && nowTrafficSample != null) {
+                "${compactTrafficText(nowTrafficSample!!.trafficDownload())}/s"
+            } else if (running) {
+                state.downloadSpeed
+            } else {
+                "0 B/s"
+            }
+            val nextTotalTraffic = if (running && totalTrafficSample != null) {
+                compactTrafficText(totalTrafficSample!!.trafficTotal())
+            } else {
+                state.totalTraffic
+            }
+            val nextTotUp = if (running && totalTrafficSample != null) {
+                unpackTrafficHalf(totalTrafficSample!! ushr 32)
+            } else {
+                state.totalUpBytes
+            }
+            val nextTotDown = if (running && totalTrafficSample != null) {
+                unpackTrafficHalf(totalTrafficSample!! and 0xFFFFFFFFL)
+            } else {
+                state.totalDownBytes
+            }
+
+            updateDashboardState(
+                state.copy(
+                    running = running,
+                    profileName = profileName,
+                    mode = tunnelMode,
+                    uploadSpeed = nextUpSpeed,
+                    downloadSpeed = nextDownSpeed,
+                    totalTraffic = nextTotalTraffic,
+                    totalUpBytes = nextTotUp,
+                    totalDownBytes = nextTotDown,
+                    hasProviders = hasProviders,
+                    pureProxyEndpoint = pureProxy,
+                    activeNodeSummary = activeNode,
+                    activeNodeDelay = activeDelay,
+                    activeConnectionsCount = connCount,
+                    onDemandTrustedCount = onDemandCount,
+                    rulesTotalCount = rulesSnap?.totalCount ?: if (running) state.rulesTotalCount else 0,
+                    rulesTotalHits = rulesSnap?.totalHits ?: if (running) state.rulesTotalHits else 0L,
+                    customNodesCount = topo?.nodes?.size ?: state.customNodesCount,
+                    customChainsCount = topo?.chains?.size ?: state.customChainsCount,
+                )
             )
             runCatching {
                 ClashAppWidgetProvider.requestUpdate(this@MainActivity)
@@ -667,7 +765,14 @@ class MainActivity : BaseComposeActivity() {
                 if (currentlyRunning) {
                     stopClashService()
                     Remote.broadcasts.clashRunning = false
-                    state = state.copy(running = false)
+                    updateDashboardState(
+                        state.copy(
+                            running = false,
+                            uploadSpeed = "0 B/s",
+                            downloadSpeed = "0 B/s",
+                            activeConnectionsCount = 0,
+                        )
+                    )
                     refreshDashboard()
                     return@launch
                 }
@@ -693,7 +798,7 @@ class MainActivity : BaseComposeActivity() {
                 when (val startResult = startClashServiceChecked()) {
                     StartClashResult.Started -> {
                         Remote.broadcasts.clashRunning = true
-                        state = state.copy(running = true)
+                        updateDashboardState(state.copy(running = true))
                         refreshDashboard()
                     }
                     is StartClashResult.NeedsVpnConsent -> {
@@ -716,8 +821,9 @@ class MainActivity : BaseComposeActivity() {
                     o.mode = mode
                     patchOverride(Clash.OverrideSlot.Session, o)
                 }
-                state = state.copy(mode = mode)
+                updateDashboardState(state.copy(mode = mode))
                 ClashAppWidgetProvider.requestUpdate(this@MainActivity)
+                TileService.requestUpdate(this@MainActivity)
             }
         }
     }
