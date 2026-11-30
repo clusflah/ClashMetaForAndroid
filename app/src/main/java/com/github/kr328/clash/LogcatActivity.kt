@@ -43,6 +43,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.getSystemService
+import com.github.kr328.clash.ai.AiLogContextHolder
 import com.github.kr328.clash.common.compat.startForegroundServiceCompat
 import com.github.kr328.clash.common.log.Log
 import com.github.kr328.clash.common.util.fileName
@@ -140,6 +141,14 @@ class LogcatActivity : BaseComposeActivity() {
                     },
                     onOpenHistoryLogs = {
                         startActivity(LogsActivity::class.intent)
+                    },
+                    onAiDiagnose = { targetLogs ->
+                        val src = if (streaming) "live_logcat" else "archive:${currentFile?.fileName ?: "file"}"
+                        AiLogContextHolder.putLogs(targetLogs.ifEmpty { messages }, src)
+                        startActivity(
+                            AiDiagnosticsActivity::class.intent
+                                .putExtra(AiLogContextHolder.EXTRA_FROM_LOGCAT, true)
+                        )
                     },
                     onStopStreaming = {
                         stopService(LogcatService::class.intent)
@@ -331,6 +340,7 @@ private fun LogcatScreen(
     onCopyMessage: (LogMessage) -> Unit,
     onAddRuleFromLog: (LogMessage, QuickRuleSeed) -> Unit,
     onOpenHistoryLogs: () -> Unit,
+    onAiDiagnose: (List<LogMessage>) -> Unit,
     onStopStreaming: () -> Unit,
     onExport: () -> Unit,
     onDelete: () -> Unit,
@@ -398,6 +408,39 @@ private fun LogcatScreen(
                         }
                     },
                     actions = {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            modifier = Modifier
+                                .padding(end = 4.dp)
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(ext.accentCyan.copy(alpha = if (ext.isDark) 0.14f else 0.10f))
+                                .border(0.8.dp, ext.accentCyan.copy(alpha = 0.42f), RoundedCornerShape(10.dp))
+                                .tvFocusHighlight(10)
+                                .bouncyClickable(
+                                    pressedScale = 0.94f,
+                                    onClick = {
+                                        val ordered = if (streaming) filtered.asReversed() else filtered
+                                        onAiDiagnose(ordered.ifEmpty { messages })
+                                    }
+                                )
+                                .padding(horizontal = 10.dp, vertical = 6.dp)
+                        ) {
+                            Icon(
+                                Icons.Rounded.AutoAwesome,
+                                contentDescription = null,
+                                tint = ext.accentCyan,
+                                modifier = Modifier.size(15.dp)
+                            )
+                            Text(
+                                text = stringResource(DesignR.string.opt_ai_diag_short),
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                color = if (ext.isDark) ext.accentCyan else MaterialTheme.colorScheme.primary,
+                                maxLines = 1,
+                                softWrap = false
+                            )
+                        }
                         if (streaming) {
                             IconButton(onClick = onOpenHistoryLogs, modifier = Modifier.tvFocusHighlight(24)) {
                                 Icon(

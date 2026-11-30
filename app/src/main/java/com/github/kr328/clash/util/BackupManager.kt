@@ -59,6 +59,12 @@ data class BackupManifest(
     val proxyHideTimeout: Boolean = false,
     val proxyFavorites: List<String> = emptyList(),
     val proxySort: String = ProxySort.Default.name,
+    val aiBaseUrl: String = "",
+    val aiApiKey: String = "",
+    val aiModel: String = "",
+    val aiRouteMode: String = "auto",
+    val aiSanitizeStrict: Boolean = true,
+    val aiEnableTools: Boolean = true,
     val profiles: List<BackupProfileEntry> = emptyList(),
 )
 
@@ -143,6 +149,12 @@ object BackupManager {
                 proxyHideTimeout = ui.proxyHideTimeout,
                 proxyFavorites = ui.proxyFavorites.sorted(),
                 proxySort = ui.proxySort.name,
+                aiBaseUrl = ui.aiBaseUrl,
+                aiApiKey = ui.aiApiKey,
+                aiModel = ui.aiModel,
+                aiRouteMode = ui.aiRouteMode,
+                aiSanitizeStrict = ui.aiSanitizeStrict,
+                aiEnableTools = ui.aiEnableTools,
                 profiles = entries,
             )
         }
@@ -225,6 +237,14 @@ object BackupManager {
             ui.proxyHideTimeout = manifest.proxyHideTimeout
             ui.proxyFavorites = manifest.proxyFavorites.toSet()
             runCatching { ProxySort.valueOf(manifest.proxySort) }.getOrNull()?.let { ui.proxySort = it }
+            if (manifest.aiBaseUrl.isNotBlank() || manifest.aiModel.isNotBlank()) {
+                ui.aiBaseUrl = manifest.aiBaseUrl
+                ui.aiApiKey = manifest.aiApiKey
+                ui.aiModel = manifest.aiModel
+                ui.aiRouteMode = manifest.aiRouteMode
+                ui.aiSanitizeStrict = manifest.aiSanitizeStrict
+                ui.aiEnableTools = manifest.aiEnableTools
+            }
             OnDemandMonitor.refreshConfigCache(context)
         }
 

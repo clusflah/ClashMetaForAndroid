@@ -224,6 +224,16 @@
             android:exported="false"
             android:label="@string/opt_diagnostics" />
         <activity
+            android:name=".AiDiagnosticsActivity"
+            android:configChanges="uiMode|keyboard|keyboardHidden|navigation"
+            android:exported="false"
+            android:label="@string/opt_ai_diag_title" />
+        <activity
+            android:name=".AiSettingsActivity"
+            android:configChanges="uiMode|keyboard|keyboardHidden|navigation"
+            android:exported="false"
+            android:label="@string/opt_ai_settings_title" />
+        <activity
             android:name=".ExtendedOverrideActivity"
             android:configChanges="uiMode|keyboard|keyboardHidden|navigation"
             android:exported="false"

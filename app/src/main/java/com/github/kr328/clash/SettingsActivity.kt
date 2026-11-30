@@ -23,6 +23,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.github.kr328.clash.ai.AiConfig
 import com.github.kr328.clash.common.util.intent
 import com.github.kr328.clash.design.R as DesignR
 import com.github.kr328.clash.ui.BaseComposeActivity
@@ -33,15 +34,18 @@ import com.github.kr328.clash.util.LinkOpener
 class SettingsActivity : BaseComposeActivity() {
 
     private var cachedRelease by mutableStateOf(AppUpdateManager.cachedRelease)
+    private var aiConfig by mutableStateOf(AiConfig("", "", ""))
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        aiConfig = AiConfig.fromStore(uiStore)
 
         setContent {
             CmfaTheme {
                 SettingsHubHudScreen(
                     currentVersionTag = AppUpdateManager.currentReleaseTag(),
                     cachedRelease = cachedRelease,
+                    aiConfig = aiConfig,
                     onBack = { finish() },
                     onStartProfiles = { startActivity(ProfilesActivity::class.intent) },
                     onStartApp = { startActivity(AppSettingsActivity::class.intent) },
@@ -50,6 +54,7 @@ class SettingsActivity : BaseComposeActivity() {
                     onStartMetaFeature = { startActivity(MetaFeatureSettingsActivity::class.intent) },
                     onStartExtendedOverride = { startActivity(ExtendedOverrideActivity::class.intent) },
                     onStartOnDemand = { startActivity(OnDemandSettingsActivity::class.intent) },
+                    onStartAiSettings = { startActivity(AiSettingsActivity::class.intent) },
                     onStartBackupSync = { startActivity(BackupSyncActivity::class.intent) },
                     onCheckUpdate = {
                         AppUpdateManager.checkAndPromptUpdate(this@SettingsActivity, this@SettingsActivity)
@@ -76,6 +81,7 @@ class SettingsActivity : BaseComposeActivity() {
     override fun onStart() {
         super.onStart()
         cachedRelease = AppUpdateManager.cachedRelease
+        aiConfig = AiConfig.fromStore(uiStore)
     }
 }
 
@@ -84,6 +90,7 @@ class SettingsActivity : BaseComposeActivity() {
 private fun SettingsHubHudScreen(
     currentVersionTag: String,
     cachedRelease: AppUpdateManager.ReleaseInfo?,
+    aiConfig: AiConfig,
     onBack: () -> Unit,
     onStartProfiles: () -> Unit,
     onStartApp: () -> Unit,
@@ -92,6 +99,7 @@ private fun SettingsHubHudScreen(
     onStartMetaFeature: () -> Unit,
     onStartExtendedOverride: () -> Unit,
     onStartOnDemand: () -> Unit,
+    onStartAiSettings: () -> Unit,
     onStartBackupSync: () -> Unit,
     onCheckUpdate: () -> Unit,
     onOpenGithubRepo: () -> Unit,
@@ -188,6 +196,24 @@ private fun SettingsHubHudScreen(
                         subtitle = stringResource(DesignR.string.opt_on_demand_summary),
                         showDivider = true,
                         onClick = onStartOnDemand
+                    )
+                    val aiHostShort = aiConfig.baseUrl
+                        .substringAfter("://")
+                        .substringBefore('/')
+                        .ifBlank { "API" }
+                    HudPreferenceRow(
+                        icon = Icons.Rounded.AutoAwesome,
+                        title = stringResource(DesignR.string.opt_ai_settings_title),
+                        subtitle = if (aiConfig.isConfigured) {
+                            stringResource(DesignR.string.opt_ai_settings_sub_configured, aiConfig.model, aiHostShort)
+                        } else {
+                            stringResource(DesignR.string.opt_ai_settings_sub_unconfigured)
+                        },
+                        showDivider = true,
+                        onClick = onStartAiSettings,
+                        trailing = if (aiConfig.isConfigured) {
+                            { HudTechBadge(text = "AI", accent = ext.accentCyan) }
+                        } else null
                     )
                     HudPreferenceRow(
                         icon = Icons.Rounded.CloudSync,

@@ -122,6 +122,38 @@ class UiStore(context: Context) {
         defaultValue = "cmfa-backups"
     )
 
+    // AI Diagnostics (OpenAI-compatible endpoint) config
+    var aiBaseUrl: String by store.string(
+        key = "ai_base_url",
+        defaultValue = ""
+    )
+
+    var aiApiKey: String by store.string(
+        key = "ai_api_key",
+        defaultValue = ""
+    )
+
+    var aiModel: String by store.string(
+        key = "ai_model",
+        defaultValue = ""
+    )
+
+    // "auto" = smart anti-deadlock fallback, "direct" = bypass VPN physical network, "proxy" = follow system/VPN
+    var aiRouteMode: String by store.string(
+        key = "ai_route_mode",
+        defaultValue = "auto"
+    )
+
+    var aiSanitizeStrict: Boolean by store.boolean(
+        key = "ai_sanitize_strict",
+        defaultValue = true
+    )
+
+    var aiEnableTools: Boolean by store.boolean(
+        key = "ai_enable_tools",
+        defaultValue = true
+    )
+
     fun fontScaleMultiplier(): Float = when (fontScalePreset) {
         "small" -> 0.85f
         "large" -> 1.15f

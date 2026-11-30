@@ -1,0 +1,206 @@
+package com.github.kr328.clash.ai
+
+import com.github.kr328.clash.DiagStatus
+import com.github.kr328.clash.core.model.LogMessage
+import com.github.kr328.clash.design.store.UiStore
+import kotlinx.serialization.Serializable
+
+data class AiConfig(
+    val baseUrl: String,
+    val apiKey: String,
+    val model: String,
+    val routeMode: String = ROUTE_AUTO,
+    val sanitizeStrict: Boolean = true,
+    val enableTools: Boolean = true,
+) {
+    val isConfigured: Boolean
+        get() = baseUrl.trim().isNotBlank() && model.trim().isNotBlank()
+
+    fun resolveChatCompletionsUrl(): String {
+        val raw = baseUrl.trim().trimEnd('/')
+        if (raw.isEmpty()) return ""
+        val withScheme = if (raw.startsWith("http://", true) || raw.startsWith("https://", true)) {
+            raw
+        } else {
+            "https://$raw"
+        }
+        return when {
+            withScheme.endsWith("/chat/completions", ignoreCase = true) -> withScheme
+            withScheme.endsWith("/v1", ignoreCase = true) ||
+                withScheme.endsWith("/v4", ignoreCase = true) ||
+                withScheme.endsWith("/v3", ignoreCase = true) -> "$withScheme/chat/completions"
+            else -> "$withScheme/v1/chat/completions"
+        }
+    }
+
+    companion object {
+        const val ROUTE_AUTO = "auto"
+        const val ROUTE_DIRECT = "direct"
+        const val ROUTE_PROXY = "proxy"
+
+        fun fromStore(uiStore: UiStore): AiConfig = AiConfig(
+            baseUrl = uiStore.aiBaseUrl.trim(),
+            apiKey = uiStore.aiApiKey.trim(),
+            model = uiStore.aiModel.trim(),
+            routeMode = uiStore.aiRouteMode.ifBlank { ROUTE_AUTO },
+            sanitizeStrict = uiStore.aiSanitizeStrict,
+            enableTools = uiStore.aiEnableTools,
+        )
+
+        fun saveToStore(uiStore: UiStore, config: AiConfig) {
+            uiStore.aiBaseUrl = config.baseUrl.trim()
+            uiStore.aiApiKey = config.apiKey.trim()
+            uiStore.aiModel = config.model.trim()
+            uiStore.aiRouteMode = config.routeMode.ifBlank { ROUTE_AUTO }
+            uiStore.aiSanitizeStrict = config.sanitizeStrict
+            uiStore.aiEnableTools = config.enableTools
+        }
+    }
+}
+
+data class AiProviderPreset(
+    val id: String,
+    val label: String,
+    val baseUrl: String,
+    val defaultModel: String,
+    val recommendedRoute: String = AiConfig.ROUTE_AUTO,
+)
+
+val AI_PROVIDER_PRESETS: List<AiProviderPreset> = listOf(
+    AiProviderPreset(
+        id = "deepseek",
+        label = "DeepSeek",
+        baseUrl = "https://api.deepseek.com/v1",
+        defaultModel = "deepseek-chat",
+        recommendedRoute = AiConfig.ROUTE_AUTO,
+    ),
+    AiProviderPreset(
+        id = "siliconflow",
+        label = "SiliconFlow 硅基流动",
+        baseUrl = "https://api.siliconflow.cn/v1",
+        defaultModel = "deepseek-ai/DeepSeek-V3",
+        recommendedRoute = AiConfig.ROUTE_AUTO,
+    ),
+    AiProviderPreset(
+        id = "qwen",
+        label = "通义千问 (百炼)",
+        baseUrl = "https://dashscope.aliyuncs.com/compatible-mode/v1",
+        defaultModel = "qwen-plus",
+        recommendedRoute = AiConfig.ROUTE_AUTO,
+    ),
+    AiProviderPreset(
+        id = "zhipu",
+        label = "智谱 GLM",
+        baseUrl = "https://open.bigmodel.cn/api/paas/v4",
+        defaultModel = "glm-4-flash",
+        recommendedRoute = AiConfig.ROUTE_AUTO,
+    ),
+    AiProviderPreset(
+        id = "openai",
+        label = "OpenAI",
+        baseUrl = "https://api.openai.com/v1",
+        defaultModel = "gpt-4o-mini",
+        recommendedRoute = AiConfig.ROUTE_AUTO,
+    ),
+    AiProviderPreset(
+        id = "ollama",
+        label = "局域网 Ollama",
+        baseUrl = "http://192.168.1.100:11434/v1",
+        defaultModel = "qwen2.5:7b",
+        recommendedRoute = AiConfig.ROUTE_DIRECT,
+    ),
+)
+
+enum class AiScenario(val probeDomains: List<String>) {
+    FULL(emptyList()),
+    LOGS_ONLY(emptyList()),
+    GLOBAL_WEB(listOf("www.google.com", "github.com", "cp.cloudflare.com")),
+    MEDIA(listOf("www.netflix.com", "www.youtube.com", "googlevideo.com")),
+    DOMESTIC_CN(listOf("www.bilibili.com", "www.baidu.com", "connectivitycheck.platform.hicloud.com")),
+    CUSTOM_TARGET(emptyList()),
+}
+
+data class AiTargetCandidate(
+    val domainOrPkg: String,
+    val subtitle: String,
+    val isAppPackage: Boolean = false,
+)
+
+data class AiPreCheckItem(
+    val title: String,
+    val status: DiagStatus,
+    val summary: String,
+    val detail: String = "",
+)
+
+data class AiCollectedBundle(
+    val preChecks: List<AiPreCheckItem>,
+    val sanitizedPayloadJson: String,
+    val sanitizer: AiSanitizer,
+    val errorLogCount: Int,
+    val warnLogCount: Int,
+    val totalLogCount: Int,
+)
+
+@Serializable
+data class AiToolTraceEntry(
+    val toolName: String,
+    val argsSummary: String,
+    val resultSummary: String,
+    val durationMs: Long,
+)
+
+@Serializable
+data class AiSuggestion(
+    val title: String = "",
+    val reason: String = "",
+    // Supported: "switch_node", "switch_mode", "add_rule", "health_check",
+    // "open_proxies", "open_network_settings", "open_override", "open_profiles", "none"
+    val actionType: String = "none",
+    val group: String = "",
+    val node: String = "",
+    val mode: String = "",
+    val domain: String = "",
+    val targetOutbound: String = "",
+)
+
+@Serializable
+data class AiDiagnosisReport(
+    val severity: String = "WARNING", // HEALTHY | WARNING | CRITICAL
+    val headline: String = "",
+    val rootCause: String = "",
+    val confidence: Int = 80,
+    val evidence: List<String> = emptyList(),
+    val suggestions: List<AiSuggestion> = emptyList(),
+    val toolTraces: List<AiToolTraceEntry> = emptyList(),
+    val usedDirectRoute: Boolean = false,
+    val latencyMs: Long = 0L,
+)
+
+/**
+ * Lightweight in-memory handoff for passing live/historical [LogMessage] buffers
+ * from `LogcatActivity` / `QuickHudActivity` to `AiDiagnosticsActivity` without Binder IPC size limits.
+ */
+object AiLogContextHolder {
+    const val EXTRA_FROM_LOGCAT = "extra_ai_from_logcat"
+    const val EXTRA_TARGET_QUERY = "extra_ai_target_query"
+
+    @Volatile
+    private var snapshotMessages: List<LogMessage>? = null
+
+    @Volatile
+    private var snapshotSourceLabel: String? = null
+
+    fun putLogs(messages: List<LogMessage>, sourceLabel: String) {
+        snapshotMessages = messages.takeLast(200)
+        snapshotSourceLabel = sourceLabel
+    }
+
+    fun consumeLogs(): Pair<List<LogMessage>, String>? {
+        val msgs = snapshotMessages ?: return null
+        val src = snapshotSourceLabel ?: "Logcat"
+        snapshotMessages = null
+        snapshotSourceLabel = null
+        return msgs to src
+    }
+}

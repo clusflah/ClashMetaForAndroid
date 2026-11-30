@@ -74,7 +74,8 @@ class NetworkDiagnosticsActivity : BaseComposeActivity() {
                     items = items,
                     running = runningDiag,
                     onBack = { finish() },
-                    onRunAgain = ::runDiagnostics
+                    onRunAgain = ::runDiagnostics,
+                    onOpenAiDiag = { startActivity(AiDiagnosticsActivity::class.intent) }
                 )
             }
         }
@@ -362,6 +363,7 @@ private fun DiagnosticsScreen(
     running: Boolean,
     onBack: () -> Unit,
     onRunAgain: () -> Unit,
+    onOpenAiDiag: () -> Unit,
 ) {
     val extColors = LocalCmfaColors.current
     val listState = rememberLazyListState()
@@ -408,6 +410,16 @@ private fun DiagnosticsScreen(
                         )
                     },
                     actions = {
+                        IconButton(
+                            onClick = onOpenAiDiag,
+                            modifier = Modifier.tvFocusHighlight(24)
+                        ) {
+                            Icon(
+                                Icons.Rounded.AutoAwesome,
+                                contentDescription = stringResource(DesignR.string.opt_ai_diag_title),
+                                tint = extColors.accentCyan
+                            )
+                        }
                         IconButton(
                             onClick = onRunAgain,
                             enabled = !running,
@@ -558,6 +570,30 @@ private fun DiagnosticsScreen(
                                 }
                             }
                         }
+                    }
+                }
+
+                item(key = "ai_diag_banner") {
+                    HudGlassSurface(
+                        cornerRadius = 14.dp,
+                        highlighted = true,
+                        elevated = true,
+                        showReticles = true,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        HudPreferenceRow(
+                            icon = Icons.Rounded.AutoAwesome,
+                            title = stringResource(DesignR.string.opt_ai_diag_entry_banner_title),
+                            subtitle = stringResource(DesignR.string.opt_ai_diag_entry_banner_sub),
+                            showDivider = false,
+                            onClick = onOpenAiDiag,
+                            trailing = {
+                                HudTechBadge(
+                                    text = stringResource(DesignR.string.opt_ai_diag_short),
+                                    accent = extColors.accentCyan
+                                )
+                            }
+                        )
                     }
                 }
             }

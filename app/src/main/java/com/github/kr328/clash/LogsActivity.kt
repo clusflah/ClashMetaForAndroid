@@ -7,6 +7,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.DeleteSweep
 import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.PlayArrow
@@ -52,6 +53,9 @@ class LogsActivity : BaseComposeActivity() {
                     onStartLiveStream = {
                         startActivity(LogcatActivity::class.intent)
                         finish()
+                    },
+                    onOpenAiDiag = {
+                        startActivity(AiDiagnosticsActivity::class.intent)
                     },
                     onOpenFile = { file ->
                         startActivity(LogcatActivity::class.intent.setFileName(file.fileName))
@@ -110,6 +114,7 @@ private fun LogsHubHudScreen(
     files: List<LogFile>,
     onBack: () -> Unit,
     onStartLiveStream: () -> Unit,
+    onOpenAiDiag: () -> Unit,
     onOpenFile: (LogFile) -> Unit,
     onRequestDeleteAll: () -> Unit,
 ) {
@@ -185,6 +190,23 @@ private fun LogsHubHudScreen(
                             )
                         },
                         modifier = Modifier.focusRequester(firstFocus)
+                    )
+                }
+
+                // AI Smart Diagnostics Card
+                HudGlassSurface(
+                    cornerRadius = 14.dp,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    HudPreferenceRow(
+                        icon = Icons.Rounded.AutoAwesome,
+                        title = stringResource(DesignR.string.opt_ai_diag_title),
+                        subtitle = stringResource(DesignR.string.opt_ai_diag_summary),
+                        showDivider = false,
+                        onClick = onOpenAiDiag,
+                        trailing = {
+                            HudTechBadge(text = "AI", accent = ext.accentCyan)
+                        }
                     )
                 }
 

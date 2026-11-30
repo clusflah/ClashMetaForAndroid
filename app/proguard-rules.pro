@@ -62,4 +62,7 @@
 -keep class com.github.kr328.clash.util.BackupManifest** { *; }
 -keep class com.github.kr328.clash.util.BackupProfileEntry** { *; }
 -keep class com.github.kr328.clash.core.model.** { *; }
+-keep class com.github.kr328.clash.ai.** { *; }
+-keep class com.github.kr328.clash.ProxyDetailPayload** { *; }
+-keep class com.github.kr328.clash.ProxyHttpProbePayload** { *; }
 -keep class com.github.kr328.clash.ClashAppWidgetProvider { *; }

@@ -64,6 +64,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.getSystemService
+import com.github.kr328.clash.ai.AiLogContextHolder
 import com.github.kr328.clash.common.compat.startForegroundServiceCompat
 import com.github.kr328.clash.common.constants.Intents
 import com.github.kr328.clash.common.util.intent
@@ -749,6 +750,27 @@ class QuickHudController(
         onDismiss()
     }
 
+    fun openAiDiagnostics(
+        customLogs: List<LogMessage>? = null,
+        fromLogs: Boolean = false,
+        focusTarget: String = "",
+    ) {
+        val logsToPass = customLogs?.takeIf { it.isNotEmpty() } ?: logMessages
+        if (logsToPass.isNotEmpty()) {
+            AiLogContextHolder.putLogs(logsToPass, "quick_hud")
+        }
+        val intent = AiDiagnosticsActivity::class.intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK).apply {
+            if (fromLogs) {
+                putExtra(AiLogContextHolder.EXTRA_FROM_LOGCAT, true)
+            }
+            if (focusTarget.isNotBlank()) {
+                putExtra(AiLogContextHolder.EXTRA_TARGET_QUERY, focusTarget)
+            }
+        }
+        onLaunchActivity(intent)
+        onDismiss()
+    }
+
     fun openDashboard() {
         onLaunchActivity(MainActivity::class.intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         onDismiss()
@@ -1367,6 +1389,13 @@ internal fun QuickHudPodCard(
                     onCopy = controller::copyRecentLogs,
                     onClear = controller::clearLogsBuffer,
                     onFullscreen = controller::openFullLogs,
+                    onAiDiagnose = { targetMsgs ->
+                        controller.openAiDiagnostics(
+                            customLogs = targetMsgs,
+                            fromLogs = true,
+                            focusTarget = if (controller.onlyForegroundAppLogs) fgPkg else "",
+                        )
+                    },
                 )
                 QuickHudTab.SHORTCUTS -> QuickHudShortcutsPane(
                     controller = controller,
@@ -2130,6 +2159,7 @@ private fun QuickHudLogsPane(
     onCopy: () -> Unit,
     onClear: () -> Unit,
     onFullscreen: () -> Unit,
+    onAiDiagnose: (List<LogMessage>) -> Unit,
 ) {
     val ext = LocalCmfaColors.current
     val listState = rememberLazyListState()
@@ -2209,6 +2239,11 @@ private fun QuickHudLogsPane(
                 )
             }
 
+            SmallLogToolChip(
+                icon = Icons.Rounded.AutoAwesome,
+                label = stringResource(DesignR.string.opt_ai_diag_short),
+                onClick = { onAiDiagnose(displayedMessages) }
+            )
             SmallLogToolChip(
                 icon = if (paused) Icons.Rounded.PlayArrow else Icons.Rounded.Pause,
                 label = stringResource(if (paused) DesignR.string.opt_conn_resume else DesignR.string.opt_conn_pause),
@@ -2439,6 +2474,12 @@ private fun QuickHudShortcutsPane(
                         )
                     }
                     HudFilterPill(
+                        label = stringResource(DesignR.string.opt_ai_diag_short),
+                        selected = true,
+                        accentColor = ext.accentViolet,
+                        onClick = { controller.openAiDiagnostics(focusTarget = fgPkg) }
+                    )
+                    HudFilterPill(
                         label = stringResource(DesignR.string.opt_a11y_fg_btn_add_rule),
                         selected = true,
                         accentColor = accent,
@@ -2559,6 +2600,38 @@ private fun QuickHudShortcutsPane(
                 Spacer(Modifier.width(5.dp))
                 Text(
                     text = stringResource(DesignR.string.opt_qhud_sc_diag_title),
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.Center,
+                modifier = Modifier
+                    .weight(1f)
+                    .clip(RoundedCornerShape(11.dp))
+                    .background(accent.copy(alpha = if (ext.isDark) 0.14f else 0.10f))
+                    .border(0.9.dp, accent.copy(alpha = 0.40f), RoundedCornerShape(11.dp))
+                    .tvFocusHighlight(11)
+                    .bouncyClickable(
+                        pressedScale = 0.97f,
+                        onClick = { controller.openAiDiagnostics(focusTarget = fgPkg) }
+                    )
+                    .padding(vertical = 9.dp, horizontal = 8.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.AutoAwesome,
+                    contentDescription = null,
+                    tint = accent,
+                    modifier = Modifier.size(15.dp)
+                )
+                Spacer(Modifier.width(5.dp))
+                Text(
+                    text = stringResource(DesignR.string.opt_ai_diag_short),
                     style = MaterialTheme.typography.labelLarge,
                     fontWeight = FontWeight.SemiBold,
                     color = MaterialTheme.colorScheme.onSurface,

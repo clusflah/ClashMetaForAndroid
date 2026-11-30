@@ -201,6 +201,7 @@ class MainActivity : BaseComposeActivity() {
                     onOpenWorkshop = { startActivity(NodeWorkshopActivity::class.intent) },
                     onOpenConnections = { startActivity(ConnectionsActivity::class.intent) },
                     onOpenDiagnostics = { startActivity(NetworkDiagnosticsActivity::class.intent) },
+                    onOpenAiDiagnostics = { startActivity(AiDiagnosticsActivity::class.intent) },
                     onOpenProviders = { startActivity(ProvidersActivity::class.intent) },
                     onOpenLogs = {
                         if (LogcatService.running) {
@@ -961,6 +962,7 @@ private fun MainDashboardScreen(
     onOpenWorkshop: () -> Unit,
     onOpenConnections: () -> Unit,
     onOpenDiagnostics: () -> Unit,
+    onOpenAiDiagnostics: () -> Unit,
     onOpenProviders: () -> Unit,
     onOpenLogs: () -> Unit,
     onOpenExtendedOverride: () -> Unit,
@@ -1003,6 +1005,8 @@ private fun MainDashboardScreen(
     val overrideSubtitle = stringResource(DesignR.string.opt_extended_override_summary)
     val diagnosticsTitle = stringResource(DesignR.string.opt_diagnostics)
     val diagnosticsSubtitle = stringResource(DesignR.string.opt_diagnostics_summary)
+    val aiDiagTitle = stringResource(DesignR.string.opt_ai_diag_title)
+    val aiDiagSubtitle = stringResource(DesignR.string.opt_ai_diag_summary)
     val logsTitle = stringResource(DesignR.string.opt_tile_logs)
     val logsSubtitle = stringResource(DesignR.string.opt_tile_logs_sub)
     val onDemandTitle = stringResource(DesignR.string.opt_on_demand)
@@ -1080,6 +1084,15 @@ private fun MainDashboardScreen(
                     subtitle = diagnosticsSubtitle,
                     icon = Icons.Rounded.HealthAndSafety,
                     onClick = onOpenDiagnostics
+                )
+            )
+            add(
+                SecondaryToolTile(
+                    id = "ai_diagnostics",
+                    title = aiDiagTitle,
+                    subtitle = aiDiagSubtitle,
+                    icon = Icons.Rounded.AutoAwesome,
+                    onClick = onOpenAiDiagnostics
                 )
             )
             add(
@@ -1205,6 +1218,33 @@ private fun MainDashboardScreen(
                         }
                     },
                     actions = {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            modifier = Modifier
+                                .padding(end = 2.dp)
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(ext.accentCyan.copy(alpha = if (ext.isDark) 0.14f else 0.10f))
+                                .border(0.8.dp, ext.accentCyan.copy(alpha = 0.42f), RoundedCornerShape(10.dp))
+                                .tvFocusHighlight(10)
+                                .bouncyClickable(pressedScale = 0.94f, onClick = onOpenAiDiagnostics)
+                                .padding(horizontal = 10.dp, vertical = 6.dp)
+                        ) {
+                            Icon(
+                                Icons.Rounded.AutoAwesome,
+                                contentDescription = null,
+                                tint = ext.accentCyan,
+                                modifier = Modifier.size(15.dp)
+                            )
+                            Text(
+                                text = stringResource(DesignR.string.opt_ai_diag_short),
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                color = if (ext.isDark) ext.accentCyan else MaterialTheme.colorScheme.primary,
+                                maxLines = 1,
+                                softWrap = false
+                            )
+                        }
                         IconButton(
                             onClick = onOpenRemoteControl,
                             modifier = Modifier.tvFocusHighlight(24)
