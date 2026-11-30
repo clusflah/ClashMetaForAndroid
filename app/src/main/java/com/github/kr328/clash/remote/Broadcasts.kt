@@ -5,9 +5,14 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import com.github.kr328.clash.ClashAppWidgetProvider
+import com.github.kr328.clash.TileService
+import com.github.kr328.clash.common.Global
 import com.github.kr328.clash.common.compat.registerReceiverCompat
 import com.github.kr328.clash.common.constants.Intents
 import com.github.kr328.clash.common.log.Log
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import java.util.*
 
 class Broadcasts(private val context: Application) {
@@ -21,6 +26,7 @@ class Broadcasts(private val context: Application) {
         fun onProfileLoaded()
     }
 
+    @Volatile
     var clashRunning: Boolean = false
 
     private var registered = false
@@ -34,52 +40,62 @@ class Broadcasts(private val context: Application) {
                 Intents.ACTION_SERVICE_RECREATED -> {
                     clashRunning = false
 
-                    receivers.forEach {
+                    receivers.toList().forEach {
                         it.onServiceRecreated()
                     }
+                    ClashAppWidgetProvider.requestUpdate(this@Broadcasts.context)
+                    TileService.requestUpdate(this@Broadcasts.context)
                 }
                 Intents.ACTION_CLASH_STARTED -> {
                     clashRunning = true
 
-                    receivers.forEach {
+                    receivers.toList().forEach {
                         it.onStarted()
                     }
-                    com.github.kr328.clash.ClashAppWidgetProvider.requestUpdate(this@Broadcasts.context)
+                    ClashAppWidgetProvider.requestUpdate(this@Broadcasts.context)
+                    TileService.requestUpdate(this@Broadcasts.context)
                 }
                 Intents.ACTION_CLASH_STOPPED -> {
                     clashRunning = false
 
-                    receivers.forEach {
+                    receivers.toList().forEach {
                         it.onStopped(intent.getStringExtra(Intents.EXTRA_STOP_REASON))
                     }
-                    com.github.kr328.clash.ClashAppWidgetProvider.requestUpdate(this@Broadcasts.context)
+                    ClashAppWidgetProvider.requestUpdate(this@Broadcasts.context)
+                    TileService.requestUpdate(this@Broadcasts.context)
                 }
                 Intents.ACTION_PROFILE_CHANGED ->
-                    receivers.forEach {
+                    receivers.toList().forEach {
                         it.onProfileChanged()
                     }
                 Intents.ACTION_PROFILE_UPDATE_COMPLETED ->
-                    receivers.forEach {
+                    receivers.toList().forEach {
                         it.onProfileUpdateCompleted(
                             UUID.fromString(intent.getStringExtra(Intents.EXTRA_UUID)))
                     }
                 Intents.ACTION_PROFILE_UPDATE_FAILED ->
-                    receivers.forEach {
+                    receivers.toList().forEach {
                         it.onProfileUpdateFailed(
                             UUID.fromString(intent.getStringExtra(Intents.EXTRA_UUID)),
                             intent.getStringExtra(Intents.EXTRA_FAIL_REASON))
                     }
                 Intents.ACTION_PROFILE_LOADED -> {
-                    receivers.forEach {
+                    clashRunning = true
+
+                    receivers.toList().forEach {
                         it.onProfileLoaded()
                     }
+                    ClashAppWidgetProvider.requestUpdate(this@Broadcasts.context)
+                    TileService.requestUpdate(this@Broadcasts.context)
                 }
             }
         }
     }
 
     fun addObserver(observer: Observer) {
-        receivers.add(observer)
+        if (!receivers.contains(observer)) {
+            receivers.add(observer)
+        }
     }
 
     fun removeObserver(observer: Observer) {
@@ -103,16 +119,23 @@ class Broadcasts(private val context: Application) {
                 addAction(Intents.ACTION_PROFILE_LOADED)
             })
 
-            clashRunning = StatusClient(context).currentProfile() != null
             registered = true
+            refreshRunningState()
         } catch (e: Exception) {
             Log.w("Register global receiver: $e", e)
         }
     }
 
     fun refreshRunningState() {
-        runCatching {
-            clashRunning = StatusClient(context).currentProfile() != null
+        val syncSnap = StatusClient(context).queryRunningAndProfile()
+        if (syncSnap != null) {
+            clashRunning = syncSnap.first
+        } else {
+            Global.launch(Dispatchers.IO) {
+                StatusClient(context).queryRunningAndProfile()?.let { snap ->
+                    clashRunning = snap.first
+                }
+            }
         }
     }
 

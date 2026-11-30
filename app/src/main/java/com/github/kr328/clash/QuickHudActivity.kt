@@ -297,7 +297,9 @@ class QuickHudController(
         if (tab == QuickHudTab.PROXIES) refreshProxies()
     }
 
-    override fun onServiceRecreated() {}
+    override fun onServiceRecreated() {
+        isRunning = false
+    }
 
     override fun onStarted() {
         isRunning = true
@@ -326,10 +328,11 @@ class QuickHudController(
                     delay(2500L)
                     continue
                 }
-                val runningNow = Remote.broadcasts.clashRunning ||
-                    withContext(Dispatchers.IO) {
-                        runCatching { StatusClient(context).currentProfile() != null }.getOrDefault(false)
-                    }
+                val liveSnap = withContext(Dispatchers.IO) {
+                    StatusClient(context).queryRunningAndProfile()
+                }
+                val runningNow = liveSnap?.first ?: Remote.broadcasts.clashRunning
+                Remote.broadcasts.clashRunning = runningNow
                 isRunning = runningNow
                 bgLogRecording = LogcatService.running || serviceStore.logcatRunning
                 if (runningNow) {
@@ -608,21 +611,29 @@ class QuickHudController(
     }
 
     fun toggleCore() {
-        if (isRunning) {
-            context.stopClashService()
-            isRunning = false
-        } else {
-            when (context.startClashServiceChecked()) {
-                StartClashResult.Started -> {
-                    isRunning = true
-                    scope.launch {
+        scope.launch {
+            val liveSnap = withContext(Dispatchers.IO) {
+                StatusClient(context).queryRunningAndProfile()
+            }
+            val currentlyRunning = liveSnap?.first ?: isRunning
+            if (currentlyRunning) {
+                context.stopClashService()
+                Remote.broadcasts.clashRunning = false
+                isRunning = false
+                TileService.requestUpdate(context)
+            } else {
+                when (context.startClashServiceChecked()) {
+                    StartClashResult.Started -> {
+                        Remote.broadcasts.clashRunning = true
+                        isRunning = true
+                        TileService.requestUpdate(context)
                         delay(500L)
                         refreshProxies()
                     }
-                }
-                else -> {
-                    onLaunchActivity(MainActivity::class.intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-                    onDismiss()
+                    else -> {
+                        onLaunchActivity(MainActivity::class.intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                        onDismiss()
+                    }
                 }
             }
         }
@@ -786,12 +797,21 @@ class QuickHudController(
 
     fun toggleAppAutoStart(pkg: String) {
         if (pkg.isBlank()) return
+        val wasEmpty = serviceStore.appAutoStartPackages.isEmpty()
         val cur = serviceStore.appAutoStartPackages.toMutableSet()
         if (pkg in cur) {
             cur.remove(pkg)
+            if (cur.isEmpty()) {
+                serviceStore.appAutoStartEnabled = false
+            }
         } else {
             cur.add(pkg)
             if (!serviceStore.appAutoStartEnabled) {
+                // Quick HUD "自启" pill should default to wake-on-enter ("start_only") rather than
+                // unexpectedly shutting down manually-started Clash 15s after leaving the app.
+                if (wasEmpty && serviceStore.appAutoStartStrategy == "whitelist") {
+                    serviceStore.appAutoStartStrategy = "start_only"
+                }
                 serviceStore.appAutoStartEnabled = true
             }
         }

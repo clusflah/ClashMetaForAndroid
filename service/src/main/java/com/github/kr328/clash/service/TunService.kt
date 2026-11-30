@@ -113,6 +113,7 @@ class TunService : VpnService(), CoroutineScope by CoroutineScope(SupervisorJob(
         TunModule.requestStop()
 
         StatusProvider.serviceRunning = false
+        StatusProvider.currentProfile = null
 
         sendClashStopped(reason)
 
@@ -216,25 +217,29 @@ class TunService : VpnService(), CoroutineScope by CoroutineScope(SupervisorJob(
                 setMetered(false)
             }
 
-            // System Proxy: always exclude loopback & local proxy listener host to prevent EOF loops
+            // System Proxy: only use AOSP EXCL_REGEX-compliant host patterns ([a-zA-Z0-9*.-]+).
+            // Never put IPv6 literals like "::1" or "[::1]" in ProxyInfo exclusions, as colons/brackets
+            // make ProxyInfo.isValid() == false and wedge Android/ColorOS ProxyTracker across reconnects.
             if (Build.VERSION.SDK_INT >= 29 && store.systemProxy) {
                 listenHttp()?.let {
                     val host = it.address.hostAddress ?: "127.0.0.1"
                     val exclusions = buildList {
                         addAll(HTTP_PROXY_LOOPBACK_LIST)
-                        add(host)
                         addAll(HTTP_PROXY_BLACK_LIST)
                         if (store.bypassPrivateNetwork) {
                             addAll(HTTP_PROXY_LOCAL_LIST)
                         }
                     }.distinct()
-                    setHttpProxy(
-                        ProxyInfo.buildDirectProxy(
-                            host,
-                            it.port,
-                            exclusions
-                        )
+                    val proxyInfo = ProxyInfo.buildDirectProxy(
+                        host,
+                        it.port,
+                        exclusions
                     )
+                    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R || proxyInfo.isValid) {
+                        setHttpProxy(proxyInfo)
+                    } else {
+                        Log.w("Skipped invalid VpnService HttpProxy config for $host:${it.port}")
+                    }
                 }
             }
 
@@ -277,8 +282,6 @@ class TunService : VpnService(), CoroutineScope by CoroutineScope(SupervisorJob(
             "localhost",
             "*.local",
             "127.*",
-            "::1",
-            "[::1]"
         )
 
         private val HTTP_PROXY_LOCAL_LIST: List<String> = listOf(

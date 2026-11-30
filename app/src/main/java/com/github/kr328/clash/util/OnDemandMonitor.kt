@@ -1,5 +1,6 @@
 package com.github.kr328.clash.util
 
+import android.app.KeyguardManager
 import android.content.Context
 import android.content.Intent
 import android.net.ConnectivityManager
@@ -9,8 +10,10 @@ import android.net.NetworkRequest
 import android.net.wifi.WifiInfo
 import android.net.wifi.WifiManager
 import android.os.Build
+import android.os.PowerManager
 import androidx.core.content.getSystemService
 import com.github.kr328.clash.ClashAppWidgetProvider
+import com.github.kr328.clash.TileService
 import com.github.kr328.clash.common.Global
 import com.github.kr328.clash.common.constants.Intents
 import com.github.kr328.clash.common.log.Log
@@ -277,8 +280,12 @@ object OnDemandMonitor {
                             if (running && appStopOrResumeJob?.isActive != true) {
                                 appStopOrResumeJob = Global.launch(Dispatchers.IO) {
                                     delay(graceMs)
+                                    val screenInteractive = appCtx.getSystemService<PowerManager>()?.isInteractive != false
+                                    val screenUnlocked = appCtx.getSystemService<KeyguardManager>()?.isKeyguardLocked != true
                                     val latestPkg = ForegroundAppTracker.activeWindowPackage
-                                    if (cachedAutoStartEnabled &&
+                                    if (screenInteractive &&
+                                        screenUnlocked &&
+                                        cachedAutoStartEnabled &&
                                         cachedAutoStartStrategy == "whitelist" &&
                                         latestPkg != appCtx.packageName &&
                                         latestPkg !in cachedAutoStartPackages &&
@@ -451,7 +458,7 @@ object OnDemandMonitor {
     }
 
     private fun isClashRunning(context: Context): Boolean {
-        return runCatching { StatusClient(context).currentProfile() != null }.getOrDefault(false)
+        return StatusClient(context).queryRunningAndProfile()?.first ?: false
     }
 
     private fun parseTunnelMode(raw: String?): TunnelState.Mode? {
@@ -478,6 +485,7 @@ object OnDemandMonitor {
         runCatching {
             context.sendBroadcastSelf(Intent(Intents.ACTION_HUD_REFRESH))
             ClashAppWidgetProvider.requestUpdate(context)
+            TileService.requestUpdate(context)
         }
     }
 }

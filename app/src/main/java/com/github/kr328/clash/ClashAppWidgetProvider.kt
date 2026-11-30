@@ -144,7 +144,10 @@ class ClashAppWidgetProvider : AppWidgetProvider() {
                     )
                     setTextViewText(
                         R.id.widget_profile,
-                        currentProfile ?: context.getString(DesignR.string.opt_tap_start)
+                        currentProfile?.takeIf { it.isNotBlank() }
+                            ?: context.getString(
+                                if (running) DesignR.string.loading else DesignR.string.opt_tap_start
+                            )
                     )
                     setTextViewText(
                         R.id.widget_toggle_btn,

@@ -6,11 +6,14 @@ import android.app.KeyguardManager
 import android.content.Context
 import android.content.Intent
 import android.media.AudioManager
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.os.PowerManager
 import android.os.SystemClock
 import android.view.KeyEvent
 import android.view.accessibility.AccessibilityEvent
+import android.view.accessibility.AccessibilityWindowInfo
 import androidx.core.content.getSystemService
 import com.github.kr328.clash.common.Global
 import com.github.kr328.clash.common.log.Log
@@ -93,7 +96,9 @@ class CmfaAccessibilityService : AccessibilityService() {
         runCatching {
             val info = serviceInfo
             if (info != null) {
-                info.flags = info.flags or AccessibilityServiceInfo.FLAG_REQUEST_FILTER_KEY_EVENTS
+                info.flags = info.flags or
+                    AccessibilityServiceInfo.FLAG_REQUEST_FILTER_KEY_EVENTS or
+                    AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS
                 info.notificationTimeout = 0L
                 serviceInfo = info
             }
@@ -109,11 +114,60 @@ class CmfaAccessibilityService : AccessibilityService() {
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
         if (event == null || event.eventType != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) return
-        val pkg = event.packageName?.toString().orEmpty()
-        val cls = event.className?.toString().orEmpty()
-        if (pkg.isNotBlank()) {
-            ForegroundAppTracker.onForegroundWindowChanged(this, pkg, cls)
+        val pkg = event.packageName?.toString()?.trim().orEmpty()
+        if (pkg.isEmpty()) return
+        val cls = event.className?.toString()?.trim().orEmpty()
+
+        // Ignore transient Toast / PopupWindow state events
+        if (cls.startsWith("android.widget.Toast") ||
+            cls.startsWith("android.widget.PopupWindow")
+        ) {
+            return
         }
+
+        // Ignore AOD / lockscreen transitions while screen is off or locked
+        if (getSystemService<PowerManager>()?.isInteractive == false) return
+        if (getSystemService<KeyguardManager>()?.isKeyguardLocked == true) return
+
+        if (!isGenuineForegroundApplicationEvent(event, pkg, cls)) return
+
+        ForegroundAppTracker.onForegroundWindowChanged(this, pkg, cls)
+    }
+
+    private fun isGenuineForegroundApplicationEvent(
+        event: AccessibilityEvent,
+        pkg: String,
+        cls: String,
+    ): Boolean {
+        val winList = runCatching { windows }.getOrNull()
+        val winId = event.windowId
+        if (!winList.isNullOrEmpty() && winId >= 0) {
+            val targetWin = winList.firstOrNull { it.id == winId }
+            if (targetWin != null) {
+                // Reject SYSTEM_ALERT_WINDOW floating balls/translators (TYPE_SYSTEM),
+                // soft keyboards (TYPE_INPUT_METHOD), and accessibility overlays.
+                if (targetWin.type != AccessibilityWindowInfo.TYPE_APPLICATION) {
+                    return false
+                }
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && targetWin.isInPictureInPictureMode) {
+                    return false
+                }
+                if (!targetWin.isActive && !targetWin.isFocused) {
+                    val otherAppActive = winList.any { w ->
+                        w.id != targetWin.id &&
+                            w.type == AccessibilityWindowInfo.TYPE_APPLICATION &&
+                            (w.isActive || w.isFocused)
+                    }
+                    if (otherAppActive) return false
+                }
+                return true
+            } else {
+                // Window already disappeared from WindowManager (e.g. dismissing overlay/popup):
+                // only accept if className is an actual declared Activity component.
+                return ForegroundAppTracker.isDeclaredActivity(this, pkg, cls)
+            }
+        }
+        return true
     }
 
     override fun onKeyEvent(event: KeyEvent): Boolean {

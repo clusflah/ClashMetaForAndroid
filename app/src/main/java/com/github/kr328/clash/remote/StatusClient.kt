@@ -31,4 +31,28 @@ class StatusClient(private val context: Context) {
             null
         }
     }
+
+    /**
+     * Authoritatively queries `:background` [StatusProvider] for live service state.
+     * Returns `null` ONLY if the ContentProvider IPC call itself threw an exception;
+     * otherwise returns `(isRunning, loadedProfileNameOrNull)`.
+     */
+    fun queryRunningAndProfile(): Pair<Boolean, String?>? {
+        return try {
+            val result = context.contentResolver.call(
+                uri,
+                StatusProvider.METHOD_CURRENT_PROFILE,
+                null,
+                null
+            )
+            if (result == null) {
+                false to null
+            } else {
+                true to result.getString("name")?.takeIf { it.isNotBlank() }
+            }
+        } catch (e: Exception) {
+            Log.w("Query running state: $e", e)
+            null
+        }
+    }
 }

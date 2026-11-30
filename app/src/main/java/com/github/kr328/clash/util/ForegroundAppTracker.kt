@@ -3,18 +3,21 @@ package com.github.kr328.clash.util
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.drawable.Drawable
+import android.os.Build
 import android.provider.Settings
 import android.util.LruCache
 import android.view.KeyEvent
 import android.view.inputmethod.InputMethodManager
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
@@ -78,6 +81,8 @@ object ForegroundAppTracker {
 
     private val labelCache = LruCache<String, String>(160)
     private val iconCache = LruCache<String, ImageBitmap>(96)
+    private val trackableAppCache = LruCache<String, Boolean>(200)
+    private val declaredActivityCache = LruCache<String, Boolean>(256)
 
     private val IGNORED_TRANSIENT_PACKAGES = setOf(
         "android",
@@ -88,6 +93,26 @@ object ForegroundAppTracker {
         "com.android.packageinstaller",
         "com.google.android.packageinstaller",
         "com.android.vpndialogs",
+        "com.android.intentresolver",
+        "com.oplus.pantanal.ums",
+        "com.oplus.aod",
+        "com.oplus.screenshot",
+        "com.oplus.gesture",
+        "com.oplus.notificationmanager",
+        "com.oplus.safecenter",
+        "com.oplus.securitypermission",
+        "com.oplus.exsystemservice",
+        "com.oplus.uxdesign",
+        "com.coloros.smartsidebar",
+        "com.coloros.floatassistant",
+        "com.heytap.quicksearchbox",
+        "com.miui.aod",
+        "com.miui.securitycenter",
+        "com.miui.contentextension",
+        "com.miui.freeform",
+        "com.samsung.android.app.cocktailbarservice",
+        "com.vivo.smartmultiwindow",
+        "com.huawei.android.FloatTasks",
     )
 
     fun onServiceStateChanged(context: Context, connected: Boolean) {
@@ -145,20 +170,69 @@ object ForegroundAppTracker {
         }
     }
 
+    fun isDeclaredActivity(context: Context, pkg: String, cls: String): Boolean {
+        if (pkg.isBlank() || cls.isBlank()) return false
+        if (cls.startsWith("android.widget.") || cls.startsWith("android.view.")) return false
+        val fullCls = if (cls.startsWith(".")) "$pkg$cls" else cls
+        val key = "$pkg/$fullCls"
+        declaredActivityCache.get(key)?.let { return it }
+        val exists = runCatching {
+            val cn = ComponentName(pkg, fullCls)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                context.packageManager.getActivityInfo(cn, PackageManager.ComponentInfoFlags.of(0L))
+            } else {
+                @Suppress("DEPRECATION")
+                context.packageManager.getActivityInfo(cn, 0)
+            }
+            true
+        }.getOrDefault(false)
+        declaredActivityCache.put(key, exists)
+        return exists
+    }
+
+    fun isTrackableTargetApp(context: Context, pkg: String): Boolean {
+        if (pkg.isBlank() || pkg == context.packageName || pkg in IGNORED_TRANSIENT_PACKAGES) return false
+        if (pkg in cachedImePackages || isHomeLauncherPackage(context, pkg)) return false
+        trackableAppCache.get(pkg)?.let { return it }
+        val valid = runCatching {
+            val pm = context.packageManager
+            val ai = pm.getApplicationInfo(pkg, 0)
+            val isUserApp = (ai.flags and ApplicationInfo.FLAG_SYSTEM) == 0 ||
+                (ai.flags and ApplicationInfo.FLAG_UPDATED_SYSTEM_APP) != 0
+            if (isUserApp && pm.getLaunchIntentForPackage(pkg) != null) {
+                true
+            } else if ((ai.flags and ApplicationInfo.FLAG_SYSTEM) == 0) {
+                true
+            } else {
+                pm.getLaunchIntentForPackage(pkg) != null ||
+                    (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP &&
+                        pm.getLeanbackLaunchIntentForPackage(pkg) != null)
+            }
+        }.getOrDefault(false)
+        trackableAppCache.put(pkg, valid)
+        return valid
+    }
+
     fun onForegroundWindowChanged(context: Context, packageName: String, className: String) {
         val pkg = packageName.trim()
         if (pkg.isBlank() || pkg in IGNORED_TRANSIENT_PACKAGES) return
 
+        val appCtx = context.applicationContext
+
         // Hot path: trigger instant synchronous TUN teardown for blacklisted apps (e.g. banking)
         // BEFORE any PackageManager / IME cache lookups or coroutine hops.
-        OnDemandMonitor.tryFastBlacklistPause(context.applicationContext, pkg)
+        OnDemandMonitor.tryFastBlacklistPause(appCtx, pkg)
 
-        val now = System.currentTimeMillis()
-        if (now - lastImeCacheMs > 30_000L || now - lastHomeCacheMs > 60_000L) {
-            lastImeCacheMs = now
-            lastHomeCacheMs = now
-            com.github.kr328.clash.common.Global.launch(kotlinx.coroutines.Dispatchers.IO) {
-                refreshHomeAndImeCaches(context.applicationContext)
+        if (lastHomeCacheMs == 0L || lastImeCacheMs == 0L) {
+            refreshHomeAndImeCaches(appCtx)
+        } else {
+            val now = System.currentTimeMillis()
+            if (now - lastImeCacheMs > 30_000L || now - lastHomeCacheMs > 60_000L) {
+                lastImeCacheMs = now
+                lastHomeCacheMs = now
+                Global.launch(Dispatchers.IO) {
+                    refreshHomeAndImeCaches(appCtx)
+                }
             }
         }
 
@@ -166,24 +240,31 @@ object ForegroundAppTracker {
         if (pkg in cachedImePackages) return
 
         // Ignore our own non-Activity floating overlay window state events
-        if (pkg == context.packageName && className.contains("FrameLayout")) return
+        if (pkg == context.packageName && !isDeclaredActivity(appCtx, pkg, className)) return
+
+        val isLauncher = isHomeLauncherPackage(appCtx, pkg)
+        val isOurApp = pkg == context.packageName
+        val isTrackable = !isOurApp && !isLauncher && isTrackableTargetApp(appCtx, pkg)
+
+        // Ignore headless background system services / OEM overlays so they neither pollute Quick HUD
+        // nor falsely trigger Smart Scene "left target app"
+        if (!isOurApp && !isLauncher && !isTrackable) return
 
         val changed = activeWindowPackage != pkg
         activeWindowPackage = pkg
 
         if (changed) {
-            OnDemandMonitor.onForegroundAppChanged(context.applicationContext, pkg)
+            OnDemandMonitor.onForegroundAppChanged(appCtx, pkg)
         }
 
         // Track the most recent meaningful external target app for Quick HUD & QuickRuleDialog
-        if (pkg != context.packageName && !isHomeLauncherPackage(context, pkg)) {
+        if (isTrackable) {
             lastTargetAppPackage = pkg
             val cachedLabel = labelCache.get(pkg)
             if (cachedLabel != null) {
                 lastTargetAppLabel = cachedLabel
             } else {
                 lastTargetAppLabel = pkg
-                val appCtx = context.applicationContext
                 Global.launch(Dispatchers.IO) {
                     val resolved = resolveAppLabel(appCtx, pkg)
                     if (lastTargetAppPackage == pkg) {
@@ -196,15 +277,17 @@ object ForegroundAppTracker {
 
     fun isHomeLauncherPackage(context: Context, pkg: String): Boolean {
         if (pkg.isBlank()) return false
-        if (cachedHomePackages.isEmpty()) {
-            val appCtx = context.applicationContext
-            Global.launch(Dispatchers.IO) {
-                refreshHomeAndImeCaches(appCtx)
-            }
+        if (cachedHomePackages.isEmpty() && lastHomeCacheMs == 0L) {
+            refreshHomeAndImeCaches(context.applicationContext)
         }
         if (pkg in cachedHomePackages) return true
         val lower = pkg.lowercase()
         return lower.contains("launcher") ||
+            lower == "com.miui.home" ||
+            lower == "com.oppo.launcher" ||
+            lower == "com.bbk.launcher2" ||
+            lower == "com.huawei.android.launcher" ||
+            lower == "com.hihonor.android.launcher" ||
             lower == "com.google.android.tvlauncher" ||
             lower == "com.google.android.leanbacklauncher" ||
             lower == "com.sony.dtv.homemenu" ||
@@ -239,33 +322,37 @@ object ForegroundAppTracker {
     @Composable
     fun rememberAppLabel(pkg: String): String {
         val context = LocalContext.current
-        val state by produceState(
-            initialValue = if (pkg.isBlank()) "" else (labelCache.get(pkg) ?: pkg),
-            key1 = pkg
-        ) {
-            if (pkg.isNotBlank() && labelCache.get(pkg) == null) {
-                value = withContext(Dispatchers.IO) {
+        var label by remember(pkg) {
+            mutableStateOf(if (pkg.isBlank()) "" else (labelCache.get(pkg) ?: pkg))
+        }
+        LaunchedEffect(pkg) {
+            label = if (pkg.isBlank()) {
+                ""
+            } else {
+                labelCache.get(pkg) ?: withContext(Dispatchers.IO) {
                     resolveAppLabel(context.applicationContext, pkg)
                 }
             }
         }
-        return state
+        return label
     }
 
     @Composable
     fun rememberAppIcon(pkg: String): ImageBitmap? {
         val context = LocalContext.current
-        val state by produceState<ImageBitmap?>(
-            initialValue = if (pkg.isBlank()) null else iconCache.get(pkg),
-            key1 = pkg
-        ) {
-            if (pkg.isNotBlank() && iconCache.get(pkg) == null) {
-                value = withContext(Dispatchers.IO) {
+        var icon by remember(pkg) {
+            mutableStateOf(if (pkg.isBlank()) null else iconCache.get(pkg))
+        }
+        LaunchedEffect(pkg) {
+            icon = if (pkg.isBlank()) {
+                null
+            } else {
+                iconCache.get(pkg) ?: withContext(Dispatchers.IO) {
                     resolveAppIcon(context.applicationContext, pkg)
                 }
             }
         }
-        return state
+        return icon
     }
 
     fun formatKeyCodeName(keyCode: Int): String {

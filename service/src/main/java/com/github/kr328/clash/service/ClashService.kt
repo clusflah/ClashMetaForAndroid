@@ -94,6 +94,7 @@ class ClashService : BaseService() {
 
     override fun onDestroy() {
         StatusProvider.serviceRunning = false
+        StatusProvider.currentProfile = null
 
         sendClashStopped(reason)
 

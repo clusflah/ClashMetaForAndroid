@@ -1,6 +1,7 @@
 package com.github.kr328.clash
 
 import android.content.BroadcastReceiver
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
@@ -140,6 +141,19 @@ class TileService : TileService() {
     private val receiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
             refreshStateAsync()
+        }
+    }
+
+    companion object {
+        fun requestUpdate(context: Context) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+                runCatching {
+                    requestListeningState(
+                        context.applicationContext,
+                        ComponentName(context.applicationContext, TileService::class.java)
+                    )
+                }
+            }
         }
     }
 }

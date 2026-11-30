@@ -5,6 +5,7 @@ import android.content.Intent
 import android.os.PowerManager
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.getSystemService
+import com.github.kr328.clash.common.compat.startForegroundCompat
 import com.github.kr328.clash.common.constants.Intents
 import com.github.kr328.clash.common.util.ticker
 import com.github.kr328.clash.service.R
@@ -17,9 +18,16 @@ class DynamicNotificationModule(service: Service) : Module<Unit>(service) {
     private val engine = HudNotificationEngine(service)
     private val notificationManager = NotificationManagerCompat.from(service)
 
+    private var promotedForeground = false
+
     private fun pushUpdate(forceTopology: Boolean = false) {
         val notification = engine.buildNotificationIfChanged(forceTopologyRefresh = forceTopology) ?: return
-        notificationManager.notify(R.id.nf_clash_status, notification)
+        if (!promotedForeground) {
+            promotedForeground = true
+            service.startForegroundCompat(R.id.nf_clash_status, notification)
+        } else {
+            notificationManager.notify(R.id.nf_clash_status, notification)
+        }
     }
 
     override suspend fun run() = coroutineScope {
