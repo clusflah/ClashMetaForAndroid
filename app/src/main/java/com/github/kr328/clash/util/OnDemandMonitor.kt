@@ -63,6 +63,27 @@ object OnDemandMonitor {
     @Volatile
     private var cachedAutoStartPackages: Set<String> = emptySet()
 
+    @Volatile
+    private var cachedAutoStopDelaySec: Int = 15
+
+    @Volatile
+    private var cachedAppModeSwitchEnabled = false
+
+    @Volatile
+    private var cachedAppModeFallback = "restore"
+
+    @Volatile
+    private var cachedAppModeRules: Map<String, String> = emptyMap()
+
+    @Volatile
+    private var cachedOnDemandEnabled = false
+
+    @Volatile
+    private var cachedOnDemandTrustedSsids: Set<String> = emptySet()
+
+    @Volatile
+    private var cachedOnDemandAction = "direct"
+
     // Per-App Mode Switching state
     @Volatile
     private var activeAppModePackage: String? = null
@@ -79,6 +100,13 @@ object OnDemandMonitor {
             cachedAutoStartEnabled = store.appAutoStartEnabled
             cachedAutoStartStrategy = store.appAutoStartStrategy
             cachedAutoStartPackages = store.appAutoStartPackages
+            cachedAutoStopDelaySec = store.appAutoStopDelaySec
+            cachedAppModeSwitchEnabled = store.appModeSwitchEnabled
+            cachedAppModeFallback = store.appModeFallback
+            cachedAppModeRules = store.appModeRules
+            cachedOnDemandEnabled = store.onDemandEnabled
+            cachedOnDemandTrustedSsids = store.onDemandTrustedSsids
+            cachedOnDemandAction = store.onDemandAction
         }
     }
 
@@ -113,9 +141,11 @@ object OnDemandMonitor {
     }
 
     fun start(context: Context) {
-        refreshConfigCache(context)
-        if (registered) return
         val appCtx = context.applicationContext
+        Global.launch(Dispatchers.IO) {
+            refreshConfigCache(appCtx)
+        }
+        if (registered) return
         val cm = appCtx.getSystemService<ConnectivityManager>() ?: return
 
         val request = NetworkRequest.Builder()
@@ -203,9 +233,8 @@ object OnDemandMonitor {
      */
     fun onForegroundAppChanged(context: Context, foregroundPkg: String) {
         val appCtx = context.applicationContext
-        val store = ServiceStore(appCtx)
 
-        if (!store.appAutoStartEnabled && !store.appModeSwitchEnabled) {
+        if (!cachedAutoStartEnabled && !cachedAppModeSwitchEnabled) {
             appStopOrResumeJob?.cancel()
             appStopOrResumeJob = null
             activeAppModePackage = null
@@ -222,16 +251,17 @@ object OnDemandMonitor {
 
         appSceneEvalJob?.cancel()
         appSceneEvalJob = Global.launch(Dispatchers.IO) {
+            val store = ServiceStore(appCtx)
             var startedJustNow = false
 
             // --- 1. Per-App Auto Start / Stop ---
-            if (store.appAutoStartEnabled && store.appAutoStartPackages.isNotEmpty()) {
-                val targets = store.appAutoStartPackages
+            if (cachedAutoStartEnabled && cachedAutoStartPackages.isNotEmpty()) {
+                val targets = cachedAutoStartPackages
                 val inTarget = foregroundPkg in targets
                 val running = isClashRunning(appCtx)
-                val graceMs = (store.appAutoStopDelaySec.coerceIn(3, 120) * 1000L)
+                val graceMs = (cachedAutoStopDelaySec.coerceIn(3, 120) * 1000L)
 
-                when (store.appAutoStartStrategy) {
+                when (cachedAutoStartStrategy) {
                     "whitelist" -> {
                         if (inTarget) {
                             appStopOrResumeJob?.cancel()
@@ -247,12 +277,11 @@ object OnDemandMonitor {
                             if (running && appStopOrResumeJob?.isActive != true) {
                                 appStopOrResumeJob = Global.launch(Dispatchers.IO) {
                                     delay(graceMs)
-                                    val latestStore = ServiceStore(appCtx)
                                     val latestPkg = ForegroundAppTracker.activeWindowPackage
-                                    if (latestStore.appAutoStartEnabled &&
-                                        latestStore.appAutoStartStrategy == "whitelist" &&
+                                    if (cachedAutoStartEnabled &&
+                                        cachedAutoStartStrategy == "whitelist" &&
                                         latestPkg != appCtx.packageName &&
-                                        latestPkg !in latestStore.appAutoStartPackages &&
+                                        latestPkg !in cachedAutoStartPackages &&
                                         isClashRunning(appCtx)
                                     ) {
                                         Log.i("AppScene[whitelist]: grace expired on $latestPkg, stopping Clash")
@@ -293,7 +322,7 @@ object OnDemandMonitor {
                                 val latestStore = ServiceStore(appCtx)
                                 val latestPkg = ForegroundAppTracker.activeWindowPackage
                                 if (pausedByAppBlacklist &&
-                                    latestPkg !in latestStore.appAutoStartPackages
+                                    latestPkg !in cachedAutoStartPackages
                                 ) {
                                     pausedByAppBlacklist = false
                                     if (!isClashRunning(appCtx) && latestStore.activeProfile != null) {
@@ -312,9 +341,8 @@ object OnDemandMonitor {
             }
 
             // --- 2. Per-App Tunnel Mode Switching ---
-            if (store.appModeSwitchEnabled) {
-                val rules = store.appModeRules
-                val mappedModeStr = rules[foregroundPkg]
+            if (cachedAppModeSwitchEnabled) {
+                val mappedModeStr = cachedAppModeRules[foregroundPkg]
                 val mappedMode = parseTunnelMode(mappedModeStr)
 
                 if (startedJustNow) {
@@ -343,7 +371,7 @@ object OnDemandMonitor {
                         notifyUiChanged(appCtx)
                     } else if (activeAppModePackage != null) {
                         // Left a mapped app -> apply fallback or restore baseline mode
-                        val targetFallback = when (store.appModeFallback) {
+                        val targetFallback = when (cachedAppModeFallback) {
                             "Rule" -> TunnelState.Mode.Rule
                             "Global" -> TunnelState.Mode.Global
                             "Direct" -> TunnelState.Mode.Direct
@@ -368,24 +396,24 @@ object OnDemandMonitor {
     }
 
     private fun evaluateWifi(context: Context, caps: NetworkCapabilities?) {
-        val store = ServiceStore(context)
-        if (!store.onDemandEnabled || store.onDemandTrustedSsids.isEmpty()) {
+        if (!cachedOnDemandEnabled || cachedOnDemandTrustedSsids.isEmpty()) {
             lastAppliedTrustedWifiState = null
             return
         }
 
         val isWifi = caps?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true
         val ssid = if (isWifi) readCurrentWifiSsid(context, caps) else null
-        val onTrustedWifi = ssid != null && store.onDemandTrustedSsids.any { it.equals(ssid, ignoreCase = true) }
+        val onTrustedWifi = ssid != null && cachedOnDemandTrustedSsids.any { it.equals(ssid, ignoreCase = true) }
 
         if (lastAppliedTrustedWifiState == onTrustedWifi) return
         lastAppliedTrustedWifiState = onTrustedWifi
 
         Global.launch(Dispatchers.IO) {
             val running = isClashRunning(context)
+            val action = cachedOnDemandAction
             if (onTrustedWifi) {
-                Log.i("OnDemand: entered trusted Wi-Fi '$ssid', action=${store.onDemandAction}")
-                if (store.onDemandAction == "pause") {
+                Log.i("OnDemand: entered trusted Wi-Fi '$ssid', action=$action")
+                if (action == "pause") {
                     if (running) {
                         pausedByOnDemandWifi = true
                         context.stopClashService()
@@ -448,7 +476,6 @@ object OnDemandMonitor {
 
     private fun notifyUiChanged(context: Context) {
         runCatching {
-            context.sendOverrideChanged()
             context.sendBroadcastSelf(Intent(Intents.ACTION_HUD_REFRESH))
             ClashAppWidgetProvider.requestUpdate(context)
         }

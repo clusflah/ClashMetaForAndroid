@@ -40,6 +40,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.core.content.getSystemService
+import com.github.kr328.clash.common.util.intent
 import com.github.kr328.clash.core.model.CustomNodeEntry
 import com.github.kr328.clash.core.model.CustomTopology
 import com.github.kr328.clash.core.model.Proxy
@@ -151,6 +152,7 @@ class NodeWorkshopActivity : BaseComposeActivity() {
                     manualInsecure = manualInsecure,
                     manualUdp = manualUdp,
                     onBack = { finish() },
+                    onOpenProxies = { startActivity(ProxyActivity::class.intent) },
                     onOpenRemote = ::openRemotePush,
                     onSelectTab = { activeTab = it },
                     onOpenFrontPicker = {
@@ -268,6 +270,16 @@ class NodeWorkshopActivity : BaseComposeActivity() {
                     onUseNodeAsLanding = { nodeName ->
                         landingNodeName = nodeName
                         activeTab = 0
+                    },
+                    onInspectNode = { node ->
+                        inspectingChainProxy = Proxy(
+                            name = node.name,
+                            title = node.name,
+                            subtitle = node.type.uppercase(),
+                            type = node.type,
+                            delay = 0,
+                            isGroup = false,
+                        )
                     },
                     onDeleteNode = { node ->
                         launch {
@@ -488,6 +500,7 @@ private fun NodeWorkshopScreen(
     manualInsecure: Boolean,
     manualUdp: Boolean,
     onBack: () -> Unit,
+    onOpenProxies: () -> Unit,
     onOpenRemote: () -> Unit,
     onSelectTab: (Int) -> Unit,
     onOpenFrontPicker: () -> Unit,
@@ -520,6 +533,7 @@ private fun NodeWorkshopScreen(
     onToggleNode: (String, Boolean) -> Unit,
     onUseNodeAsFront: (String) -> Unit,
     onUseNodeAsLanding: (String) -> Unit,
+    onInspectNode: (CustomNodeEntry) -> Unit,
     onDeleteNode: (CustomNodeEntry) -> Unit,
 ) {
     val ext = LocalCmfaColors.current
@@ -561,6 +575,13 @@ private fun NodeWorkshopScreen(
                         }
                     },
                     actions = {
+                        IconButton(onClick = onOpenProxies, modifier = Modifier.tvFocusHighlight(24)) {
+                            Icon(
+                                Icons.Rounded.Public,
+                                contentDescription = stringResource(DesignR.string.opt_tile_proxy),
+                                tint = ext.accentViolet
+                            )
+                        }
                         IconButton(onClick = onOpenRemote, modifier = Modifier.tvFocusHighlight(24)) {
                             Icon(
                                 Icons.Rounded.QrCode2,
@@ -664,6 +685,7 @@ private fun NodeWorkshopScreen(
                     )
                 } else {
                     SingleNodeTabContent(
+                        clashRunning = clashRunning,
                         nodes = topology.nodes,
                         busy = busy,
                         inputMode = inputMode,
@@ -702,6 +724,7 @@ private fun NodeWorkshopScreen(
                         onToggleNode = onToggleNode,
                         onUseNodeAsFront = onUseNodeAsFront,
                         onUseNodeAsLanding = onUseNodeAsLanding,
+                        onInspectNode = onInspectNode,
                         onDeleteNode = onDeleteNode,
                     )
                 }
@@ -1096,6 +1119,7 @@ private fun ChainHopSlotCard(
 
 @Composable
 private fun SingleNodeTabContent(
+    clashRunning: Boolean,
     nodes: List<CustomNodeEntry>,
     busy: Boolean,
     inputMode: AddNodeInputMode,
@@ -1134,6 +1158,7 @@ private fun SingleNodeTabContent(
     onToggleNode: (String, Boolean) -> Unit,
     onUseNodeAsFront: (String) -> Unit,
     onUseNodeAsLanding: (String) -> Unit,
+    onInspectNode: (CustomNodeEntry) -> Unit,
     onDeleteNode: (CustomNodeEntry) -> Unit,
 ) {
     val ext = LocalCmfaColors.current
@@ -1446,6 +1471,21 @@ private fun SingleNodeTabContent(
                             verticalAlignment = Alignment.CenterVertically,
                             modifier = Modifier.fillMaxWidth()
                         ) {
+                            if (clashRunning && node.enabled) {
+                                IconButton(
+                                    onClick = { onInspectNode(node) },
+                                    modifier = Modifier
+                                        .size(34.dp)
+                                        .tvFocusHighlight(17)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.TravelExplore,
+                                        contentDescription = stringResource(DesignR.string.opt_ni_title),
+                                        tint = ext.accentCyan,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
+                            }
                             HudModalSecondaryButton(
                                 text = stringResource(DesignR.string.opt_ni_set_front),
                                 icon = Icons.Rounded.FlightTakeoff,

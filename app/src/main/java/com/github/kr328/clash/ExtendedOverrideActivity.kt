@@ -12,6 +12,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.FactCheck
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -25,6 +26,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.github.kr328.clash.common.util.intent
 import com.github.kr328.clash.core.model.ExtendedOverride
 import com.github.kr328.clash.design.R as DesignR
 import com.github.kr328.clash.ui.BaseComposeActivity
@@ -45,6 +47,8 @@ class ExtendedOverrideActivity : BaseComposeActivity() {
     private var mergeYaml by mutableStateOf("")
     private var quickRules by mutableStateOf<List<String>>(emptyList())
     private var yamlError by mutableStateOf<String?>(null)
+    private var showQuickRulesManager by mutableStateOf(false)
+    private var quickRuleSeed by mutableStateOf<QuickRuleSeed?>(null)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -76,8 +80,11 @@ class ExtendedOverrideActivity : BaseComposeActivity() {
                     prependRulesText = prependRulesText,
                     appendRulesText = appendRulesText,
                     mergeYaml = mergeYaml,
+                    quickRulesCount = quickRules.size,
                     yamlError = yamlError,
                     onBack = { finish() },
+                    onOpenRules = { startActivity(RulesActivity::class.intent) },
+                    onOpenQuickRules = { showQuickRulesManager = true },
                     onEnabledChange = { enabled = it },
                     onUserAgentChange = { userAgent = it },
                     onDnsTemplateChange = { dnsTemplate = it },
@@ -156,6 +163,7 @@ class ExtendedOverrideActivity : BaseComposeActivity() {
                             prependRulesText = ""
                             appendRulesText = ""
                             mergeYaml = ""
+                            quickRules = emptyList()
                             yamlError = null
                             Toast.makeText(
                                 this@ExtendedOverrideActivity,
@@ -165,6 +173,43 @@ class ExtendedOverrideActivity : BaseComposeActivity() {
                         }
                     }
                 )
+
+                if (showQuickRulesManager) {
+                    QuickRulesManageDialog(
+                        rules = quickRules,
+                        onAddNew = {
+                            showQuickRulesManager = false
+                            quickRuleSeed = QuickRuleSeed()
+                        },
+                        onDeleteRule = { line ->
+                            launch {
+                                val ok = QuickRuleStore.removeQuickRule(line)
+                                if (ok) {
+                                    quickRules = QuickRuleStore.loadQuickRules()
+                                    Toast.makeText(
+                                        this@ExtendedOverrideActivity,
+                                        DesignR.string.opt_qr_deleted_toast,
+                                        Toast.LENGTH_SHORT
+                                    ).show()
+                                }
+                            }
+                        },
+                        onDismiss = { showQuickRulesManager = false }
+                    )
+                }
+
+                quickRuleSeed?.let { seed ->
+                    QuickRuleAddDialog(
+                        seed = seed,
+                        showJumpToRules = true,
+                        onDismiss = { quickRuleSeed = null },
+                        onRuleAdded = {
+                            launch {
+                                quickRules = QuickRuleStore.loadQuickRules()
+                            }
+                        }
+                    )
+                }
             }
         }
     }
@@ -182,8 +227,11 @@ private fun ExtendedOverrideScreen(
     prependRulesText: String,
     appendRulesText: String,
     mergeYaml: String,
+    quickRulesCount: Int,
     yamlError: String?,
     onBack: () -> Unit,
+    onOpenRules: () -> Unit,
+    onOpenQuickRules: () -> Unit,
     onEnabledChange: (Boolean) -> Unit,
     onUserAgentChange: (String) -> Unit,
     onDnsTemplateChange: (String) -> Unit,
@@ -226,6 +274,13 @@ private fun ExtendedOverrideScreen(
                     )
                 },
                 actions = {
+                    IconButton(onClick = onOpenRules, modifier = Modifier.tvFocusHighlight(24)) {
+                        Icon(
+                            Icons.AutoMirrored.Rounded.FactCheck,
+                            contentDescription = stringResource(DesignR.string.opt_rules_title),
+                            tint = extColors.accentCyan
+                        )
+                    }
                     IconButton(onClick = onReset, modifier = Modifier.tvFocusHighlight(24)) {
                         Icon(
                             Icons.Rounded.RestartAlt,
@@ -247,7 +302,6 @@ private fun ExtendedOverrideScreen(
                 .fillMaxSize()
                 .padding(padding)
                 .verticalScroll(rememberScrollState())
-                .animateContentSize()
                 .padding(horizontal = 16.dp, vertical = 10.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
@@ -421,11 +475,25 @@ private fun ExtendedOverrideScreen(
                     modifier = Modifier.padding(16.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    Text(
-                        text = stringResource(DesignR.string.opt_ext_rules_title),
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.SemiBold
-                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Text(
+                            text = stringResource(DesignR.string.opt_ext_rules_title),
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.weight(1f)
+                        )
+                        HudFilterPill(
+                            label = stringResource(DesignR.string.opt_qr_manage_title, quickRulesCount),
+                            selected = quickRulesCount > 0,
+                            leadingIcon = Icons.Rounded.AddModerator,
+                            accentColor = extColors.accentCyan,
+                            onClick = onOpenQuickRules
+                        )
+                    }
                     OutlinedTextField(
                         value = prependRulesText,
                         onValueChange = onPrependRulesChange,

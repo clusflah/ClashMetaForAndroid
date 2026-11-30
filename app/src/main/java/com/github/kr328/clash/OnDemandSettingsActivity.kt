@@ -48,6 +48,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import androidx.core.content.getSystemService
+import com.github.kr328.clash.common.util.intent
 import com.github.kr328.clash.design.R as DesignR
 import com.github.kr328.clash.service.store.ServiceStore
 import com.github.kr328.clash.ui.BaseComposeActivity
@@ -269,6 +270,12 @@ class OnDemandSettingsActivity : BaseComposeActivity() {
                         }
                     },
                     onOpenAccessibilitySettings = ::openSystemAccessibilitySettings,
+                    onOpenNetworkSettings = { startActivity(NetworkSettingsActivity::class.intent) },
+                    onOpenQuickHud = {
+                        if (!startQuickHudOverlay(this, null)) {
+                            startActivity(QuickHudActivity::class.intent)
+                        }
+                    },
                     onBack = { finish() }
                 )
             }
@@ -277,7 +284,13 @@ class OnDemandSettingsActivity : BaseComposeActivity() {
 
     override fun onResume() {
         super.onResume()
+        ForegroundAppTracker.observeHardwareKeysEnabled = true
         reloadStoreState()
+    }
+
+    override fun onPause() {
+        ForegroundAppTracker.observeHardwareKeysEnabled = false
+        super.onPause()
     }
 
     private fun reloadStoreState() {
@@ -395,6 +408,8 @@ private fun SmartScenesHubScreen(
     onRemoveSsid: (String) -> Unit,
     onDetectWifi: () -> Unit,
     onOpenAccessibilitySettings: () -> Boolean,
+    onOpenNetworkSettings: () -> Unit,
+    onOpenQuickHud: () -> Unit,
     onBack: () -> Unit,
 ) {
     val context = LocalContext.current
@@ -432,6 +447,15 @@ private fun SmartScenesHubScreen(
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
+                    },
+                    actions = {
+                        IconButton(onClick = onOpenNetworkSettings, modifier = Modifier.tvFocusHighlight(24)) {
+                            Icon(
+                                Icons.Rounded.VpnLock,
+                                contentDescription = stringResource(DesignR.string.network),
+                                tint = accent
+                            )
+                        }
                     }
                 )
             }
@@ -497,6 +521,7 @@ private fun SmartScenesHubScreen(
                         preferA11yOverlay = preferA11yOverlay,
                         tvOverlayCorner = tvOverlayCorner,
                         tvCloseToMini = tvCloseToMini,
+                        onOpenQuickHud = onOpenQuickHud,
                         onToggleTvShortcut = onToggleTvShortcut,
                         onSelectTvPreset = onSelectTvPreset,
                         onToggleCustomDoubleTap = { dbl ->
@@ -591,9 +616,7 @@ private fun AccessibilityStatusBanner(
     val ext = LocalCmfaColors.current
     val accent = if (ext.isDark) ext.accentCyan else ext.techAccent
     val statusColor = if (a11yActive) ext.success else ext.warning
-    val fgLabel = remember(lastFgPkg) {
-        if (lastFgPkg.isNotBlank()) ForegroundAppTracker.resolveAppLabel(context, lastFgPkg) else ""
-    }
+    val fgLabel = ForegroundAppTracker.rememberAppLabel(lastFgPkg)
 
     HudGlassSurface(
         cornerRadius = 15.dp,
@@ -613,7 +636,7 @@ private fun AccessibilityStatusBanner(
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
                 modifier = Modifier.fillMaxWidth()
             ) {
-                LivePulseDot(color = statusColor, dotSize = 8.dp)
+                LivePulseDot(color = statusColor, dotSize = 8.dp, active = a11yActive)
                 Text(
                     text = stringResource(DesignR.string.opt_a11y_status_title),
                     style = MaterialTheme.typography.titleMedium,
@@ -869,8 +892,8 @@ private fun AppScenesPane(
                         modifier = Modifier.animateContentSize()
                     ) {
                         appAutoStartPackages.sorted().forEach { pkg ->
-                            val label = remember(pkg) { ForegroundAppTracker.resolveAppLabel(context, pkg) }
-                            val icon = remember(pkg) { ForegroundAppTracker.resolveAppIcon(context, pkg) }
+                            val label = ForegroundAppTracker.rememberAppLabel(pkg)
+                            val icon = ForegroundAppTracker.rememberAppIcon(pkg)
                             ConfiguredAppRow(
                                 pkg = pkg,
                                 label = label,
@@ -960,8 +983,8 @@ private fun AppScenesPane(
                         modifier = Modifier.animateContentSize()
                     ) {
                         appModeRules.entries.sortedBy { it.key }.forEach { (pkg, mode) ->
-                            val label = remember(pkg) { ForegroundAppTracker.resolveAppLabel(context, pkg) }
-                            val icon = remember(pkg) { ForegroundAppTracker.resolveAppIcon(context, pkg) }
+                            val label = ForegroundAppTracker.rememberAppLabel(pkg)
+                            val icon = ForegroundAppTracker.rememberAppIcon(pkg)
                             ConfiguredAppModeRow(
                                 pkg = pkg,
                                 label = label,
@@ -1133,6 +1156,7 @@ private fun HotkeysAndOverlayPane(
     preferA11yOverlay: Boolean,
     tvOverlayCorner: String,
     tvCloseToMini: Boolean,
+    onOpenQuickHud: () -> Unit,
     onToggleTvShortcut: (Boolean) -> Unit,
     onSelectTvPreset: (String) -> Unit,
     onToggleCustomDoubleTap: (Boolean) -> Unit,
@@ -1147,6 +1171,13 @@ private fun HotkeysAndOverlayPane(
     val accent = if (ext.isDark) ext.accentCyan else ext.techAccent
 
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        HudModalPrimaryButton(
+            text = stringResource(DesignR.string.opt_a11y_launch_qhud_btn),
+            icon = Icons.Rounded.PictureInPictureAlt,
+            accentColor = accent,
+            onClick = onOpenQuickHud,
+            modifier = Modifier.fillMaxWidth()
+        )
         // 1. TV Remote 1-Key Quick HUD
         HudGlassSurface(cornerRadius = 15.dp, highlighted = tvShortcutEnabled, modifier = Modifier.fillMaxWidth()) {
             Column(
@@ -1821,9 +1852,7 @@ private fun AppPickerHudDialog(
                     items(filtered, key = { it.packageName }) { item ->
                         val isSelected = item.packageName in selectedPackages
                         val isRecent = item.packageName == recentFg
-                        val icon = remember(item.packageName) {
-                            ForegroundAppTracker.resolveAppIcon(context, item.packageName)
-                        }
+                        val icon = ForegroundAppTracker.rememberAppIcon(item.packageName)
                         val rowShape = RoundedCornerShape(10.dp)
 
                         Row(

@@ -71,7 +71,9 @@ class ProvidersActivity : BaseComposeActivity() {
         launch {
             while (isActive) {
                 delay(30_000)
-                nowTickMs = System.currentTimeMillis()
+                if (isActivityStarted) {
+                    nowTickMs = System.currentTimeMillis()
+                }
             }
         }
     }
@@ -284,16 +286,19 @@ private fun SpinningRefreshOrbButton(
     modifier: Modifier = Modifier,
 ) {
     val ext = LocalCmfaColors.current
-    val infinite = rememberInfiniteTransition(label = "providerSyncSpin")
-    val angle by infinite.animateFloat(
-        initialValue = 0f,
-        targetValue = 360f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 900, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart
-        ),
-        label = "spinDeg"
-    )
+    val angle = if (spinning) {
+        val infinite = rememberInfiniteTransition(label = "providerSyncSpin")
+        val anim by infinite.animateFloat(
+            initialValue = 0f,
+            targetValue = 360f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 900, easing = LinearEasing),
+                repeatMode = RepeatMode.Restart
+            ),
+            label = "spinDeg"
+        )
+        anim
+    } else 0f
 
     Box(
         contentAlignment = Alignment.Center,

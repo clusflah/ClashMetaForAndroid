@@ -10,7 +10,9 @@ import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.IBinder
+import android.os.PowerManager
 import android.provider.Settings
+import android.util.LruCache
 import android.widget.Toast
 import androidx.activity.compose.setContent
 import androidx.compose.animation.animateColorAsState
@@ -103,6 +105,7 @@ import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.Json
@@ -111,7 +114,6 @@ import java.util.Date
 import java.util.Locale
 import java.util.UUID
 import kotlin.coroutines.resume
-import kotlin.coroutines.suspendCoroutine
 import kotlin.math.roundToInt
 
 enum class QuickHudTab { PROXIES, CONNECTIONS, LOGS, SHORTCUTS }
@@ -220,6 +222,8 @@ class QuickHudController(
 ) : Broadcasts.Observer {
 
     private val uiStore = UiStore(context)
+    private val serviceStore = ServiceStore(context)
+    private val powerManager = context.getSystemService<PowerManager>()
     private val connJson = Json { ignoreUnknownKeys = true }
 
     var activeTab by mutableStateOf(QuickHudTab.PROXIES)
@@ -262,7 +266,7 @@ class QuickHudController(
     // Logs state
     var logMessages by mutableStateOf<List<LogMessage>>(emptyList())
     var logPaused by mutableStateOf(false)
-    var bgLogRecording by mutableStateOf(LogcatService.running || ServiceStore(context).logcatRunning)
+    var bgLogRecording by mutableStateOf(LogcatService.running || serviceStore.logcatRunning)
 
     private var telemetryJob: Job? = null
     private var liveLogJob: Job? = null
@@ -270,7 +274,7 @@ class QuickHudController(
     fun start(initialTab: QuickHudTab) {
         activeTab = initialTab
         isRunning = Remote.broadcasts.clashRunning
-        bgLogRecording = LogcatService.running || ServiceStore(context).logcatRunning
+        bgLogRecording = LogcatService.running || serviceStore.logcatRunning
         Remote.broadcasts.addObserver(this)
         startTelemetryLoop()
         startLiveLogLoop()
@@ -316,14 +320,22 @@ class QuickHudController(
     private fun startTelemetryLoop() {
         telemetryJob?.cancel()
         telemetryJob = scope.launch {
+            var tickCount = 0
             while (isActive) {
+                if (powerManager?.isInteractive == false) {
+                    delay(2500L)
+                    continue
+                }
                 val runningNow = Remote.broadcasts.clashRunning ||
                     withContext(Dispatchers.IO) {
                         runCatching { StatusClient(context).currentProfile() != null }.getOrDefault(false)
                     }
                 isRunning = runningNow
-                bgLogRecording = LogcatService.running || ServiceStore(context).logcatRunning
+                bgLogRecording = LogcatService.running || serviceStore.logcatRunning
                 if (runningNow) {
+                    val needFastConnections = !QuickHudOverlayHost.isMinimizedNow &&
+                        (activeTab == QuickHudTab.CONNECTIONS || activeTab == QuickHudTab.SHORTCUTS)
+                    val fetchConnectionsNow = needFastConnections || (tickCount % 4 == 0)
                     runCatching {
                         withClash {
                             val now = queryTrafficNow()
@@ -335,16 +347,18 @@ class QuickHudController(
                             downSpeed = "$down/s"
                             currentMode = queryTunnelState().mode
 
-                            val rawJson = queryConnectionsJson()
-                            val parsed = withContext(Dispatchers.Default) {
-                                runCatching {
-                                    connJson.decodeFromString(
-                                        ListSerializer(ConnectionInfo.serializer()),
-                                        rawJson
-                                    )
-                                }.getOrDefault(emptyList())
+                            if (fetchConnectionsNow) {
+                                val rawJson = queryConnectionsJson()
+                                val parsed = withContext(Dispatchers.Default) {
+                                    runCatching {
+                                        connJson.decodeFromString(
+                                            ListSerializer(ConnectionInfo.serializer()),
+                                            rawJson
+                                        )
+                                    }.getOrDefault(emptyList())
+                                }
+                                updateConnectionsWithRates(parsed)
                             }
-                            updateConnectionsWithRates(parsed)
                         }
                     }
                     if (groupNames.isEmpty() || activeGroup == null) {
@@ -360,6 +374,7 @@ class QuickHudController(
                     groupNames = emptyList()
                     activeGroup = null
                 }
+                tickCount++
                 delay(1000L)
             }
         }
@@ -471,11 +486,11 @@ class QuickHudController(
 
     private suspend fun bindExistingLogcatService(
         assignConn: (ServiceConnection) -> Unit
-    ): LogcatService? = suspendCoroutine { cont ->
+    ): LogcatService? = suspendCancellableCoroutine { cont ->
         var resumed = false
         val sc = object : ServiceConnection {
             override fun onServiceConnected(name: ComponentName?, service: IBinder?) {
-                if (!resumed) {
+                if (!resumed && cont.isActive) {
                     resumed = true
                     val srv = runCatching { service?.queryLocalInterface("") as? LogcatService }.getOrNull()
                     cont.resume(srv)
@@ -485,8 +500,11 @@ class QuickHudController(
             override fun onServiceDisconnected(name: ComponentName?) {}
         }
         assignConn(sc)
+        cont.invokeOnCancellation {
+            runCatching { context.unbindService(sc) }
+        }
         val bound = runCatching { context.bindService(LogcatService::class.intent, sc, 0) }.getOrDefault(false)
-        if (!bound && !resumed) {
+        if (!bound && !resumed && cont.isActive) {
             resumed = true
             cont.resume(null)
         }
@@ -494,11 +512,11 @@ class QuickHudController(
 
     private suspend fun bindRemoteServiceBinder(
         assignConn: (ServiceConnection) -> Unit
-    ): IBinder? = suspendCoroutine { cont ->
+    ): IBinder? = suspendCancellableCoroutine { cont ->
         var resumed = false
         val sc = object : ServiceConnection {
             override fun onServiceConnected(name: ComponentName?, service: IBinder?) {
-                if (!resumed) {
+                if (!resumed && cont.isActive) {
                     resumed = true
                     cont.resume(service)
                 }
@@ -507,10 +525,13 @@ class QuickHudController(
             override fun onServiceDisconnected(name: ComponentName?) {}
         }
         assignConn(sc)
+        cont.invokeOnCancellation {
+            runCatching { context.unbindService(sc) }
+        }
         val bound = runCatching {
             context.bindService(RemoteService::class.intent, sc, Context.BIND_AUTO_CREATE)
         }.getOrDefault(false)
-        if (!bound && !resumed) {
+        if (!bound && !resumed && cont.isActive) {
             resumed = true
             cont.resume(null)
         }
@@ -616,7 +637,6 @@ class QuickHudController(
                     session.mode = target
                     patchOverride(Clash.OverrideSlot.Session, session)
                 }
-                context.sendOverrideChanged()
                 context.sendBroadcastSelf(Intent(Intents.ACTION_HUD_REFRESH))
                 refreshProxies()
             }
@@ -654,7 +674,7 @@ class QuickHudController(
         if (!isRunning) return
         if (bgLogRecording) {
             runCatching { context.stopService(LogcatService::class.intent) }
-            ServiceStore(context).logcatRunning = false
+            serviceStore.logcatRunning = false
             bgLogRecording = false
             context.sendBroadcastSelf(
                 Intent(Intents.ACTION_LOGCAT_STATE_CHANGED).putExtra(Intents.EXTRA_LOGCAT_RUNNING, false)
@@ -666,7 +686,7 @@ class QuickHudController(
                 true
             }.getOrDefault(false)
             if (ok) {
-                ServiceStore(context).logcatRunning = true
+                serviceStore.logcatRunning = true
                 bgLogRecording = true
                 context.sendBroadcastSelf(
                     Intent(Intents.ACTION_LOGCAT_STATE_CHANGED).putExtra(Intents.EXTRA_LOGCAT_RUNNING, true)
@@ -761,41 +781,39 @@ class QuickHudController(
 
     fun isAppInAutoStart(pkg: String): Boolean {
         if (pkg.isBlank()) return false
-        return pkg in ServiceStore(context).appAutoStartPackages
+        return pkg in serviceStore.appAutoStartPackages
     }
 
     fun toggleAppAutoStart(pkg: String) {
         if (pkg.isBlank()) return
-        val store = ServiceStore(context)
-        val cur = store.appAutoStartPackages.toMutableSet()
+        val cur = serviceStore.appAutoStartPackages.toMutableSet()
         if (pkg in cur) {
             cur.remove(pkg)
         } else {
             cur.add(pkg)
-            if (!store.appAutoStartEnabled) {
-                store.appAutoStartEnabled = true
+            if (!serviceStore.appAutoStartEnabled) {
+                serviceStore.appAutoStartEnabled = true
             }
         }
-        store.appAutoStartPackages = cur
+        serviceStore.appAutoStartPackages = cur
         fgSceneStateVersion++
         OnDemandMonitor.evaluateCurrent(context)
     }
 
     fun getAppSceneMode(pkg: String): String? {
         if (pkg.isBlank()) return null
-        return ServiceStore(context).appModeRules[pkg]
+        return serviceStore.appModeRules[pkg]
     }
 
     fun setAppSceneMode(pkg: String, mode: String?) {
         if (pkg.isBlank()) return
-        val store = ServiceStore(context)
-        val rules = store.appModeRules.toMutableMap()
+        val rules = serviceStore.appModeRules.toMutableMap()
         if (mode.isNullOrBlank()) {
             rules.remove(pkg)
         } else {
             rules[pkg] = mode
-            if (!store.appModeSwitchEnabled) {
-                store.appModeSwitchEnabled = true
+            if (!serviceStore.appModeSwitchEnabled) {
+                serviceStore.appModeSwitchEnabled = true
             }
             val parsed = when (mode) {
                 "Global" -> TunnelState.Mode.Global
@@ -806,7 +824,7 @@ class QuickHudController(
                 switchTunnelMode(parsed)
             }
         }
-        store.appModeRules = rules
+        serviceStore.appModeRules = rules
         fgSceneStateVersion++
         OnDemandMonitor.evaluateCurrent(context)
     }
@@ -993,9 +1011,7 @@ internal fun QuickHudPodCard(
     val accent = if (ext.isDark) ext.accentCyan else ext.techAccent
     val initialTabFocus = remember { FocusRequester() }
     val fgPkg = ForegroundAppTracker.lastTargetAppPackage
-    val fgLabel = remember(fgPkg) {
-        if (fgPkg.isNotBlank()) ForegroundAppTracker.resolveAppLabel(context, fgPkg) else ""
-    }
+    val fgLabel = ForegroundAppTracker.rememberAppLabel(fgPkg)
 
     LaunchedEffect(isTvOverlay, initialFocusTrigger) {
         if (isTvOverlay) {
@@ -1064,7 +1080,8 @@ internal fun QuickHudPodCard(
         ) {
             LivePulseDot(
                 color = if (controller.isRunning) ext.success else MaterialTheme.colorScheme.outline,
-                dotSize = 6.5.dp
+                dotSize = 6.5.dp,
+                active = controller.isRunning,
             )
             Column(modifier = Modifier.weight(1f)) {
                 Text(
@@ -1415,7 +1432,8 @@ internal fun QuickHudMiniCapsule(
     ) {
         LivePulseDot(
             color = if (controller.isRunning) ext.success else MaterialTheme.colorScheme.outline,
-            dotSize = 6.dp
+            dotSize = 6.dp,
+            active = false,
         )
         if (showActiveNode && controller.isRunning && controller.activeNodeDisplay.isNotBlank()) {
             Text(
@@ -2205,22 +2223,31 @@ private fun QuickHudLogsPane(
                     )
                 }
             } else {
+                val keyedLogs = remember(displayedMessages) {
+                    val counts = HashMap<Int, Int>(displayedMessages.size)
+                    displayedMessages.map { msg ->
+                        val baseHash = ((msg.time?.time ?: 0L).hashCode() * 31 + msg.level.ordinal) * 31 + msg.message.hashCode()
+                        val occ = (counts[baseHash] ?: 0) + 1
+                        counts[baseHash] = occ
+                        "${baseHash}_$occ" to msg
+                    }
+                }
                 LazyColumn(
                     state = listState,
                     verticalArrangement = Arrangement.spacedBy(3.5.dp),
                     modifier = Modifier.fillMaxSize()
                 ) {
-                    items(displayedMessages) { msg ->
+                    items(keyedLogs, key = { it.first }) { (_, msg) ->
                         val lvlColor = when (msg.level) {
                             LogMessage.Level.Error -> Color(0xFFFB7185)
                             LogMessage.Level.Warning -> Color(0xFFFBBF24)
                             LogMessage.Level.Debug -> Color(0xFF94A3B8)
                             else -> Color(0xFF38BDF8)
                         }
-                        val ts = remember(msg.time) { timeFmt.format(msg.time ?: Date()) }
                         val parsedSeed = remember(msg.message) { extractQuickRuleSeedFromLog(msg.message) }
-                        Text(
-                            text = buildAnnotatedString {
+                        val formattedLine = remember(msg.time, msg.level, msg.message) {
+                            val ts = timeFmt.format(msg.time ?: Date())
+                            buildAnnotatedString {
                                 pushStyle(SpanStyle(color = Color(0xFF64748B)))
                                 append(ts)
                                 append(" ")
@@ -2230,7 +2257,10 @@ private fun QuickHudLogsPane(
                                 append(" ")
                                 pop()
                                 append(highlightQuickLog(msg.message))
-                            },
+                            }
+                        }
+                        Text(
+                            text = formattedLine,
                             style = HudMonoTextStyle.copy(fontSize = 10.sp, lineHeight = 14.sp),
                             color = Color(0xFFE2E8F0),
                             modifier = if (parsedSeed != null) {
@@ -2317,7 +2347,7 @@ private fun QuickHudShortcutsPane(
     ) {
         // Foreground-App Context Console Pod (when Accessibility detected an external app)
         if (fgPkg.isNotBlank()) {
-            val fgIcon = remember(fgPkg) { ForegroundAppTracker.resolveAppIcon(context, fgPkg) }
+            val fgIcon = ForegroundAppTracker.rememberAppIcon(fgPkg)
             val fgConns = remember(controller.connections, fgPkg) {
                 controller.connections.filter { controller.doesConnMatchApp(it, fgPkg) }
             }
@@ -2479,37 +2509,73 @@ private fun QuickHudShortcutsPane(
         }
 
         Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.Center,
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(11.dp))
-                .background(
-                    Brush.horizontalGradient(
-                        listOf(
-                            accent.copy(alpha = if (ext.isDark) 0.18f else 0.12f),
-                            ext.accentViolet.copy(alpha = if (ext.isDark) 0.18f else 0.12f)
+            horizontalArrangement = Arrangement.spacedBy(7.dp),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.Center,
+                modifier = Modifier
+                    .weight(1f)
+                    .clip(RoundedCornerShape(11.dp))
+                    .background(ext.recessedSurface.copy(alpha = if (ext.isDark) 0.90f else 0.78f))
+                    .border(0.9.dp, ext.cardBorder, RoundedCornerShape(11.dp))
+                    .tvFocusHighlight(11)
+                    .bouncyClickable(pressedScale = 0.97f, onClick = onOpenDiagnostics)
+                    .padding(vertical = 9.dp, horizontal = 8.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.NetworkCheck,
+                    contentDescription = null,
+                    tint = ext.accentViolet,
+                    modifier = Modifier.size(15.dp)
+                )
+                Spacer(Modifier.width(5.dp))
+                Text(
+                    text = stringResource(DesignR.string.opt_qhud_sc_diag_title),
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.Center,
+                modifier = Modifier
+                    .weight(1.3f)
+                    .clip(RoundedCornerShape(11.dp))
+                    .background(
+                        Brush.horizontalGradient(
+                            listOf(
+                                accent.copy(alpha = if (ext.isDark) 0.18f else 0.12f),
+                                ext.accentViolet.copy(alpha = if (ext.isDark) 0.18f else 0.12f)
+                            )
                         )
                     )
+                    .border(0.9.dp, accent.copy(alpha = 0.38f), RoundedCornerShape(11.dp))
+                    .tvFocusHighlight(11)
+                    .bouncyClickable(pressedScale = 0.97f, onClick = onOpenDashboard)
+                    .padding(vertical = 9.dp, horizontal = 8.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.SpaceDashboard,
+                    contentDescription = null,
+                    tint = accent,
+                    modifier = Modifier.size(15.dp)
                 )
-                .border(0.9.dp, accent.copy(alpha = 0.38f), RoundedCornerShape(11.dp))
-                .tvFocusHighlight(11)
-                .bouncyClickable(pressedScale = 0.97f, onClick = onOpenDashboard)
-                .padding(vertical = 9.dp)
-        ) {
-            Icon(
-                imageVector = Icons.Rounded.SpaceDashboard,
-                contentDescription = null,
-                tint = accent,
-                modifier = Modifier.size(15.dp)
-            )
-            Spacer(Modifier.width(6.dp))
-            Text(
-                text = stringResource(DesignR.string.opt_qhud_open_console),
-                style = MaterialTheme.typography.labelLarge,
-                fontWeight = FontWeight.SemiBold,
-                color = MaterialTheme.colorScheme.onSurface,
-            )
+                Spacer(Modifier.width(6.dp))
+                Text(
+                    text = stringResource(DesignR.string.opt_qhud_open_console),
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
         }
     }
 }
@@ -2566,34 +2632,41 @@ private fun ShortcutBentoActionTile(
     }
 }
 
-private fun highlightQuickLog(raw: String): AnnotatedString = buildAnnotatedString {
-    append(raw)
-    QHUD_REGEX_PROTO.findAll(raw).forEach { m ->
-        addStyle(
-            SpanStyle(color = Color(0xFF00E5FF), fontWeight = FontWeight.Bold),
-            m.range.first,
-            m.range.last + 1
-        )
+private val quickLogHighlightCache = LruCache<String, AnnotatedString>(256)
+
+private fun highlightQuickLog(raw: String): AnnotatedString {
+    quickLogHighlightCache.get(raw)?.let { return it }
+    val built = buildAnnotatedString {
+        append(raw)
+        QHUD_REGEX_PROTO.findAll(raw).forEach { m ->
+            addStyle(
+                SpanStyle(color = Color(0xFF00E5FF), fontWeight = FontWeight.Bold),
+                m.range.first,
+                m.range.last + 1
+            )
+        }
+        QHUD_REGEX_TARGET.find(raw)?.groups?.get(1)?.let { g ->
+            addStyle(
+                SpanStyle(color = Color.White, fontWeight = FontWeight.SemiBold),
+                g.range.first,
+                g.range.last + 1
+            )
+        }
+        QHUD_REGEX_RULE.find(raw)?.groups?.get(1)?.let { g ->
+            addStyle(
+                SpanStyle(color = Color(0xFFA78BFA), fontWeight = FontWeight.SemiBold),
+                g.range.first,
+                g.range.last + 1
+            )
+        }
+        QHUD_REGEX_CHAIN.find(raw)?.groups?.get(1)?.let { g ->
+            addStyle(
+                SpanStyle(color = Color(0xFF34D399), fontWeight = FontWeight.SemiBold),
+                g.range.first,
+                g.range.last + 1
+            )
+        }
     }
-    QHUD_REGEX_TARGET.find(raw)?.groups?.get(1)?.let { g ->
-        addStyle(
-            SpanStyle(color = Color.White, fontWeight = FontWeight.SemiBold),
-            g.range.first,
-            g.range.last + 1
-        )
-    }
-    QHUD_REGEX_RULE.find(raw)?.groups?.get(1)?.let { g ->
-        addStyle(
-            SpanStyle(color = Color(0xFFA78BFA), fontWeight = FontWeight.SemiBold),
-            g.range.first,
-            g.range.last + 1
-        )
-    }
-    QHUD_REGEX_CHAIN.find(raw)?.groups?.get(1)?.let { g ->
-        addStyle(
-            SpanStyle(color = Color(0xFF34D399), fontWeight = FontWeight.SemiBold),
-            g.range.first,
-            g.range.last + 1
-        )
-    }
+    quickLogHighlightCache.put(raw, built)
+    return built
 }

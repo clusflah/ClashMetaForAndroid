@@ -41,6 +41,10 @@ object Clash {
         Bridge.nativeSetMemoryLimit(limitBytes, gcPercent)
     }
 
+    fun setDelayTestConfig(mode: String, url: String) {
+        Bridge.nativeSetDelayTestConfig(mode, url)
+    }
+
     fun suspendCore(suspended: Boolean) {
         Bridge.nativeSuspend(suspended)
     }
@@ -146,16 +150,10 @@ object Clash {
     }
 
     fun queryGroupNames(excludeNotSelectable: Boolean): List<String> {
-        val names = Json.Default.decodeFromString(
-            JsonArray.serializer(),
+        return Json.Default.decodeFromString(
+            ListSerializer(String.serializer()),
             Bridge.nativeQueryGroupNames(excludeNotSelectable)
         )
-
-        return names.map {
-            require(it.jsonPrimitive.isString)
-
-            it.jsonPrimitive.content
-        }
     }
 
     fun queryGroup(name: String, sort: ProxySort): ProxyGroup {
@@ -217,12 +215,10 @@ object Clash {
     }
 
     fun queryProviders(): List<Provider> {
-        val providers =
-            Json.Default.decodeFromString(JsonArray.serializer(), Bridge.nativeQueryProviders())
-
-        return List(providers.size) {
-            LenientJson.decodeFromJsonElement(Provider.serializer(), providers[it])
-        }
+        return LenientJson.decodeFromString(
+            ListSerializer(Provider.serializer()),
+            Bridge.nativeQueryProviders()
+        )
     }
 
     fun updateProvider(type: Provider.Type, name: String): CompletableDeferred<Unit> {
@@ -338,6 +334,9 @@ object Clash {
         return Channel<LogMessage>(32).apply {
             Bridge.nativeSubscribeLogcat(object : LogcatInterface {
                 override fun received(jsonPayload: String) {
+                    if (isClosedForSend) {
+                        throw kotlinx.coroutines.CancellationException("Logcat subscriber channel closed")
+                    }
                     trySend(LenientJson.decodeFromString(LogMessage.serializer(), jsonPayload))
                 }
             })

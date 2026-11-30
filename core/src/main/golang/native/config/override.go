@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"io"
 	"os"
+	"sync"
 
 	"cfa/native/app"
 
@@ -21,7 +22,12 @@ const defaultPersistOverride = `{}`
 const defaultSessionOverride = `{}`
 const defaultExtendedOverride = `{}`
 
-var sessionOverride = defaultSessionOverride
+var (
+	overrideMu            sync.RWMutex
+	sessionOverride       = defaultSessionOverride
+	cachedExtOverride     ExtendedOverride
+	cachedExtOverrideInit bool
+)
 
 type ExtendedOverride struct {
 	Enabled               bool     `json:"enabled"`
@@ -62,7 +68,10 @@ func ReadOverride(slot OverrideSlot) string {
 
 		return string(buf)
 	case OverrideSlotSession:
-		return sessionOverride
+		overrideMu.RLock()
+		s := sessionOverride
+		overrideMu.RUnlock()
+		return s
 	}
 
 	return ""
@@ -71,6 +80,8 @@ func ReadOverride(slot OverrideSlot) string {
 func WriteOverride(slot OverrideSlot, content string) {
 	switch slot {
 	case OverrideSlotPersist:
+		overrideMu.Lock()
+		defer overrideMu.Unlock()
 		file, err := os.OpenFile(overridePersistPath(), os.O_WRONLY|os.O_TRUNC|os.O_CREATE, 0600)
 		if err != nil {
 			return
@@ -79,20 +90,29 @@ func WriteOverride(slot OverrideSlot, content string) {
 
 		_, _ = file.Write([]byte(content))
 	case OverrideSlotSession:
+		overrideMu.Lock()
 		sessionOverride = content
+		overrideMu.Unlock()
 	}
 }
 
 func ClearOverride(slot OverrideSlot) {
 	switch slot {
 	case OverrideSlotPersist:
+		overrideMu.Lock()
 		_ = os.Remove(overridePersistPath())
+		overrideMu.Unlock()
 	case OverrideSlotSession:
+		overrideMu.Lock()
 		sessionOverride = defaultSessionOverride
+		overrideMu.Unlock()
 	}
 }
 
 func ReadExtendedOverride() string {
+	overrideMu.RLock()
+	defer overrideMu.RUnlock()
+
 	file, err := os.OpenFile(extendedOverridePath(), os.O_RDONLY, 0600)
 	if err != nil {
 		return defaultExtendedOverride
@@ -108,33 +128,60 @@ func ReadExtendedOverride() string {
 }
 
 func WriteExtendedOverride(content string) {
-	file, err := os.OpenFile(extendedOverridePath(), os.O_WRONLY|os.O_TRUNC|os.O_CREATE, 0600)
-	if err != nil {
-		return
+	var parsed ExtendedOverride
+	if content != "" && content != "{}" {
+		_ = json.Unmarshal([]byte(content), &parsed)
 	}
-	defer file.Close()
 
-	_, _ = file.Write([]byte(content))
+	overrideMu.Lock()
+	file, err := os.OpenFile(extendedOverridePath(), os.O_WRONLY|os.O_TRUNC|os.O_CREATE, 0600)
+	if err == nil {
+		_, _ = file.Write([]byte(content))
+		_ = file.Close()
+	}
+	cachedExtOverride = parsed
+	cachedExtOverrideInit = true
+	overrideMu.Unlock()
 
-	ext := ParseExtendedOverride()
-	if ext.Enabled {
-		app.SetSubscriptionUserAgent(ext.SubscriptionUserAgent)
+	if parsed.Enabled {
+		app.SetSubscriptionUserAgent(parsed.SubscriptionUserAgent)
 	} else {
 		app.SetSubscriptionUserAgent("")
 	}
 }
 
 func ClearExtendedOverride() {
+	overrideMu.Lock()
 	_ = os.Remove(extendedOverridePath())
+	cachedExtOverride = ExtendedOverride{}
+	cachedExtOverrideInit = true
+	overrideMu.Unlock()
+
 	app.SetSubscriptionUserAgent("")
 }
 
 func ParseExtendedOverride() ExtendedOverride {
-	var ext ExtendedOverride
-	raw := ReadExtendedOverride()
-	if raw == "" || raw == "{}" {
+	overrideMu.RLock()
+	if cachedExtOverrideInit {
+		ext := cachedExtOverride
+		overrideMu.RUnlock()
 		return ext
 	}
-	_ = json.Unmarshal([]byte(raw), &ext)
+	overrideMu.RUnlock()
+
+	raw := ReadExtendedOverride()
+	var ext ExtendedOverride
+	if raw != "" && raw != "{}" {
+		_ = json.Unmarshal([]byte(raw), &ext)
+	}
+
+	overrideMu.Lock()
+	if !cachedExtOverrideInit {
+		cachedExtOverride = ext
+		cachedExtOverrideInit = true
+	} else {
+		ext = cachedExtOverride
+	}
+	overrideMu.Unlock()
 	return ext
 }

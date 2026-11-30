@@ -8,6 +8,7 @@ import android.content.ServiceConnection
 import android.net.Uri
 import android.os.Bundle
 import android.os.IBinder
+import android.util.LruCache
 import android.widget.Toast
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
@@ -137,6 +138,9 @@ class LogcatActivity : BaseComposeActivity() {
                     onAddRuleFromLog = { msg, seed ->
                         quickRuleLogTarget = seed to msg
                     },
+                    onOpenHistoryLogs = {
+                        startActivity(LogsActivity::class.intent)
+                    },
                     onStopStreaming = {
                         stopService(LogcatService::class.intent)
                         startActivity(LogsActivity::class.intent)
@@ -184,7 +188,7 @@ class LogcatActivity : BaseComposeActivity() {
         launch {
             try {
                 messages = withContext(Dispatchers.IO) {
-                    LogcatReader(this@LogcatActivity, file).readAll()
+                    LogcatReader(this@LogcatActivity, file).use { it.readAll() }
                 }
             } catch (e: Exception) {
                 Log.e("Fail to read log file ${file.fileName}: ${e.message}")
@@ -200,10 +204,12 @@ class LogcatActivity : BaseComposeActivity() {
             val logcat = bindLogcatService()
             var initial = true
             while (isActive) {
-                val snapshot = logcat.snapshot(initial)
-                if (snapshot != null) {
-                    messages = snapshot.messages
-                    initial = false
+                if (isActivityStarted) {
+                    val snapshot = logcat.snapshot(initial)
+                    if (snapshot != null) {
+                        messages = snapshot.messages
+                        initial = false
+                    }
                 }
                 delay(500)
             }
@@ -238,6 +244,23 @@ private val REGEX_TARGET_ADDR = Regex("-->\\s*([^\\s]+)")
 private val REGEX_PROCESS = Regex("\\(([a-zA-Z0-9_.-]+\\.[a-zA-Z0-9_.-]+)\\)")
 private val REGEX_MATCH_RULE = Regex("match\\s+([A-Za-z0-9_-]+(?:\\([^)]*\\))?)")
 private val REGEX_USING_CHAIN = Regex("using\\s+(.+)$")
+
+private class CachedRuleSeed(val seed: QuickRuleSeed?)
+
+private val logSyntaxHighlightCache = LruCache<String, AnnotatedString>(512)
+private val logRuleSeedCache = LruCache<String, CachedRuleSeed>(512)
+
+private fun getCachedLogSyntax(raw: String): AnnotatedString {
+    logSyntaxHighlightCache.get(raw)?.let { return it }
+    return highlightLogSyntax(raw).also { logSyntaxHighlightCache.put(raw, it) }
+}
+
+private fun getCachedLogRuleSeed(raw: String): QuickRuleSeed? {
+    logRuleSeedCache.get(raw)?.let { return it.seed }
+    val seed = extractQuickRuleSeedFromLog(raw)
+    logRuleSeedCache.put(raw, CachedRuleSeed(seed))
+    return seed
+}
 
 private fun highlightLogSyntax(raw: String): AnnotatedString = buildAnnotatedString {
     append(raw)
@@ -307,6 +330,7 @@ private fun LogcatScreen(
     onToggleAutoScroll: () -> Unit,
     onCopyMessage: (LogMessage) -> Unit,
     onAddRuleFromLog: (LogMessage, QuickRuleSeed) -> Unit,
+    onOpenHistoryLogs: () -> Unit,
     onStopStreaming: () -> Unit,
     onExport: () -> Unit,
     onDelete: () -> Unit,
@@ -375,6 +399,12 @@ private fun LogcatScreen(
                     },
                     actions = {
                         if (streaming) {
+                            IconButton(onClick = onOpenHistoryLogs, modifier = Modifier.tvFocusHighlight(24)) {
+                                Icon(
+                                    imageVector = Icons.Rounded.History,
+                                    contentDescription = stringResource(DesignR.string.opt_logs_history_title)
+                                )
+                            }
                             IconButton(onClick = onToggleAutoScroll, modifier = Modifier.tvFocusHighlight(24)) {
                                 Icon(
                                     imageVector = if (autoScroll) Icons.Rounded.VerticalAlignTop else Icons.Rounded.Pause,
@@ -484,13 +514,29 @@ private fun LogcatScreen(
                     }
                     HorizontalDivider(thickness = 0.5.dp, color = ext.terminalDivider)
 
+                    val keyedFiltered = remember(filtered) {
+                        val counts = HashMap<Long, Int>(filtered.size)
+                        val keys = arrayOfNulls<String>(filtered.size)
+                        for (i in filtered.lastIndex downTo 0) {
+                            val m = filtered[i]
+                            val sig = (m.time.time xor (m.level.ordinal.toLong() shl 32)) * 31L + m.message.hashCode().toLong()
+                            val occ = (counts[sig] ?: 0) + 1
+                            counts[sig] = occ
+                            keys[i] = if (occ == 1) sig.toString() else "${sig}_$occ"
+                        }
+                        filtered.mapIndexed { i, m -> (keys[i] ?: i.toString()) to m }
+                    }
+
                     Box(modifier = Modifier.fillMaxSize()) {
                         LazyColumn(
                             state = listState,
                             contentPadding = PaddingValues(top = 4.dp, bottom = 22.dp),
                             modifier = Modifier.fillMaxSize()
                         ) {
-                            items(filtered) { msg ->
+                            items(
+                                items = keyedFiltered,
+                                key = { it.first }
+                            ) { (_, msg) ->
                                 val (levelColor, shortTag) = when (msg.level) {
                                     LogMessage.Level.Error -> Color(0xFFFB7185) to "ERR"
                                     LogMessage.Level.Warning -> Color(0xFFFBBF24) to "WRN"
@@ -498,8 +544,8 @@ private fun LogcatScreen(
                                     LogMessage.Level.Debug -> Color(0xFF94A3B8) to "DBG"
                                     else -> Color(0xFF94A3B8) to "LOG"
                                 }
-                                val highlighted = remember(msg.message) { highlightLogSyntax(msg.message) }
-                                val logRuleSeed = remember(msg.message) { extractQuickRuleSeedFromLog(msg.message) }
+                                val highlighted = remember(msg.message) { getCachedLogSyntax(msg.message) }
+                                val logRuleSeed = remember(msg.message) { getCachedLogRuleSeed(msg.message) }
 
                                 Column(
                                     modifier = Modifier

@@ -45,6 +45,8 @@ data class BackupManifest(
     val goMemoryLimitMb: Int = -1,
     val goGcPercent: Int = 50,
     val preferMrsBinary: Boolean = true,
+    val delayTestMode: String = ServiceStore.DELAY_TEST_MODE_HTTP,
+    val delayTestUrl: String = ServiceStore.DEFAULT_DELAY_TEST_URL,
     val backgroundProviderUpdateHours: Int = 12,
     val onDemandEnabled: Boolean = false,
     val onDemandTrustedSsids: List<String> = emptyList(),
@@ -79,8 +81,6 @@ object BackupManager {
     }
 
     suspend fun exportBackup(context: Context, out: OutputStream): Int {
-        val srv = ServiceStore(context)
-        val ui = UiStore(context)
         val profiles = withProfile { queryAll() }
         val filesClient = FilesClient(context)
 
@@ -108,38 +108,44 @@ object BackupManager {
             )
         }
 
-        val manifest = BackupManifest(
-            activeProfileName = profiles.firstOrNull { it.active }?.name,
-            bypassPrivateNetwork = srv.bypassPrivateNetwork,
-            dnsHijacking = srv.dnsHijacking,
-            allowBypass = srv.allowBypass,
-            allowIpv6 = srv.allowIpv6,
-            systemProxy = srv.systemProxy,
-            tunStackMode = srv.tunStackMode,
-            tunIpv4Cidr = srv.tunIpv4Cidr,
-            tunIpv6Cidr = srv.tunIpv6Cidr,
-            tunMtu = srv.tunMtu,
-            accessControlMode = srv.accessControlMode.name,
-            accessControlPackages = srv.accessControlPackages.sorted(),
-            dynamicNotification = srv.dynamicNotification,
-            tvLowMemoryMode = srv.tvLowMemoryMode,
-            goMemoryLimitMb = srv.goMemoryLimitMb,
-            goGcPercent = srv.goGcPercent,
-            preferMrsBinary = srv.preferMrsBinary,
-            backgroundProviderUpdateHours = srv.backgroundProviderUpdateHours,
-            onDemandEnabled = srv.onDemandEnabled,
-            onDemandTrustedSsids = srv.onDemandTrustedSsids.sorted(),
-            onDemandAction = srv.onDemandAction,
-            startOnBoot = srv.startOnBoot,
-            enableVpn = ui.enableVpn,
-            darkMode = ui.darkMode.name,
-            fontScalePreset = ui.fontScalePreset,
-            appLanguage = ui.appLanguage,
-            proxyHideTimeout = ui.proxyHideTimeout,
-            proxyFavorites = ui.proxyFavorites.sorted(),
-            proxySort = ui.proxySort.name,
-            profiles = entries,
-        )
+        val manifest = withContext(Dispatchers.IO) {
+            val srv = ServiceStore(context)
+            val ui = UiStore(context)
+            BackupManifest(
+                activeProfileName = profiles.firstOrNull { it.active }?.name,
+                bypassPrivateNetwork = srv.bypassPrivateNetwork,
+                dnsHijacking = srv.dnsHijacking,
+                allowBypass = srv.allowBypass,
+                allowIpv6 = srv.allowIpv6,
+                systemProxy = srv.systemProxy,
+                tunStackMode = srv.tunStackMode,
+                tunIpv4Cidr = srv.tunIpv4Cidr,
+                tunIpv6Cidr = srv.tunIpv6Cidr,
+                tunMtu = srv.tunMtu,
+                accessControlMode = srv.accessControlMode.name,
+                accessControlPackages = srv.accessControlPackages.sorted(),
+                dynamicNotification = srv.dynamicNotification,
+                tvLowMemoryMode = srv.tvLowMemoryMode,
+                goMemoryLimitMb = srv.goMemoryLimitMb,
+                goGcPercent = srv.goGcPercent,
+                preferMrsBinary = srv.preferMrsBinary,
+                delayTestMode = srv.delayTestMode,
+                delayTestUrl = srv.delayTestUrl,
+                backgroundProviderUpdateHours = srv.backgroundProviderUpdateHours,
+                onDemandEnabled = srv.onDemandEnabled,
+                onDemandTrustedSsids = srv.onDemandTrustedSsids.sorted(),
+                onDemandAction = srv.onDemandAction,
+                startOnBoot = srv.startOnBoot,
+                enableVpn = ui.enableVpn,
+                darkMode = ui.darkMode.name,
+                fontScalePreset = ui.fontScalePreset,
+                appLanguage = ui.appLanguage,
+                proxyHideTimeout = ui.proxyHideTimeout,
+                proxyFavorites = ui.proxyFavorites.sorted(),
+                proxySort = ui.proxySort.name,
+                profiles = entries,
+            )
+        }
 
         withContext(Dispatchers.IO) {
             ZipOutputStream(out).use { zos ->
@@ -183,39 +189,44 @@ object BackupManager {
             ?: throw IllegalArgumentException("Invalid backup archive: missing manifest.json")
         val manifest = json.decodeFromString(BackupManifest.serializer(), manifestBytes.decodeToString())
 
-        // Restore ServiceStore & UiStore settings
-        val srv = ServiceStore(context)
-        srv.bypassPrivateNetwork = manifest.bypassPrivateNetwork
-        srv.dnsHijacking = manifest.dnsHijacking
-        srv.allowBypass = manifest.allowBypass
-        srv.allowIpv6 = manifest.allowIpv6
-        srv.systemProxy = manifest.systemProxy
-        srv.tunStackMode = manifest.tunStackMode
-        srv.tunIpv4Cidr = manifest.tunIpv4Cidr
-        srv.tunIpv6Cidr = manifest.tunIpv6Cidr
-        srv.tunMtu = manifest.tunMtu
-        runCatching { AccessControlMode.valueOf(manifest.accessControlMode) }
-            .getOrNull()?.let { srv.accessControlMode = it }
-        srv.accessControlPackages = manifest.accessControlPackages.toSet()
-        srv.dynamicNotification = manifest.dynamicNotification
-        srv.tvLowMemoryMode = manifest.tvLowMemoryMode
-        srv.goMemoryLimitMb = manifest.goMemoryLimitMb
-        srv.goGcPercent = manifest.goGcPercent
-        srv.preferMrsBinary = manifest.preferMrsBinary
-        srv.backgroundProviderUpdateHours = manifest.backgroundProviderUpdateHours
-        srv.onDemandEnabled = manifest.onDemandEnabled
-        srv.onDemandTrustedSsids = manifest.onDemandTrustedSsids.toSet()
-        srv.onDemandAction = manifest.onDemandAction
-        srv.startOnBoot = manifest.startOnBoot
+        // Restore ServiceStore & UiStore settings off the main thread
+        withContext(Dispatchers.IO) {
+            val srv = ServiceStore(context)
+            srv.bypassPrivateNetwork = manifest.bypassPrivateNetwork
+            srv.dnsHijacking = manifest.dnsHijacking
+            srv.allowBypass = manifest.allowBypass
+            srv.allowIpv6 = manifest.allowIpv6
+            srv.systemProxy = manifest.systemProxy
+            srv.tunStackMode = manifest.tunStackMode
+            srv.tunIpv4Cidr = manifest.tunIpv4Cidr
+            srv.tunIpv6Cidr = manifest.tunIpv6Cidr
+            srv.tunMtu = manifest.tunMtu
+            runCatching { AccessControlMode.valueOf(manifest.accessControlMode) }
+                .getOrNull()?.let { srv.accessControlMode = it }
+            srv.accessControlPackages = manifest.accessControlPackages.toSet()
+            srv.dynamicNotification = manifest.dynamicNotification
+            srv.tvLowMemoryMode = manifest.tvLowMemoryMode
+            srv.goMemoryLimitMb = manifest.goMemoryLimitMb
+            srv.goGcPercent = manifest.goGcPercent
+            srv.preferMrsBinary = manifest.preferMrsBinary
+            srv.delayTestMode = manifest.delayTestMode
+            srv.delayTestUrl = manifest.delayTestUrl
+            srv.backgroundProviderUpdateHours = manifest.backgroundProviderUpdateHours
+            srv.onDemandEnabled = manifest.onDemandEnabled
+            srv.onDemandTrustedSsids = manifest.onDemandTrustedSsids.toSet()
+            srv.onDemandAction = manifest.onDemandAction
+            srv.startOnBoot = manifest.startOnBoot
 
-        val ui = UiStore(context)
-        ui.enableVpn = manifest.enableVpn
-        runCatching { DarkMode.valueOf(manifest.darkMode) }.getOrNull()?.let { ui.darkMode = it }
-        ui.fontScalePreset = manifest.fontScalePreset
-        ui.appLanguage = manifest.appLanguage
-        ui.proxyHideTimeout = manifest.proxyHideTimeout
-        ui.proxyFavorites = manifest.proxyFavorites.toSet()
-        runCatching { ProxySort.valueOf(manifest.proxySort) }.getOrNull()?.let { ui.proxySort = it }
+            val ui = UiStore(context)
+            ui.enableVpn = manifest.enableVpn
+            runCatching { DarkMode.valueOf(manifest.darkMode) }.getOrNull()?.let { ui.darkMode = it }
+            ui.fontScalePreset = manifest.fontScalePreset
+            ui.appLanguage = manifest.appLanguage
+            ui.proxyHideTimeout = manifest.proxyHideTimeout
+            ui.proxyFavorites = manifest.proxyFavorites.toSet()
+            runCatching { ProxySort.valueOf(manifest.proxySort) }.getOrNull()?.let { ui.proxySort = it }
+            OnDemandMonitor.refreshConfigCache(context)
+        }
 
         // Restore overrides
         zipContents["override_persist.json"]?.let { bytes ->

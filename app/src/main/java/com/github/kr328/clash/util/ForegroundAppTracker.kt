@@ -11,16 +11,20 @@ import android.provider.Settings
 import android.util.LruCache
 import android.view.KeyEvent
 import android.view.inputmethod.InputMethodManager
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.platform.LocalContext
 import androidx.core.content.getSystemService
 import com.github.kr328.clash.CmfaAccessibilityService
 import com.github.kr328.clash.common.Global
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
  * Lightweight, privacy-safe tracker for the active foreground application and global key capture.
@@ -69,6 +73,9 @@ object ForegroundAppTracker {
     @Volatile
     var remoteKeyCaptureListener: ((Int) -> Boolean)? = null
 
+    @Volatile
+    var observeHardwareKeysEnabled: Boolean = false
+
     private val labelCache = LruCache<String, String>(160)
     private val iconCache = LruCache<String, ImageBitmap>(96)
 
@@ -86,7 +93,10 @@ object ForegroundAppTracker {
     fun onServiceStateChanged(context: Context, connected: Boolean) {
         serviceConnected = connected
         if (connected) {
-            refreshHomeAndImeCaches(context)
+            val appCtx = context.applicationContext
+            Global.launch(Dispatchers.IO) {
+                refreshHomeAndImeCaches(appCtx)
+            }
         }
     }
 
@@ -168,14 +178,29 @@ object ForegroundAppTracker {
         // Track the most recent meaningful external target app for Quick HUD & QuickRuleDialog
         if (pkg != context.packageName && !isHomeLauncherPackage(context, pkg)) {
             lastTargetAppPackage = pkg
-            lastTargetAppLabel = resolveAppLabel(context, pkg)
+            val cachedLabel = labelCache.get(pkg)
+            if (cachedLabel != null) {
+                lastTargetAppLabel = cachedLabel
+            } else {
+                lastTargetAppLabel = pkg
+                val appCtx = context.applicationContext
+                Global.launch(Dispatchers.IO) {
+                    val resolved = resolveAppLabel(appCtx, pkg)
+                    if (lastTargetAppPackage == pkg) {
+                        lastTargetAppLabel = resolved
+                    }
+                }
+            }
         }
     }
 
     fun isHomeLauncherPackage(context: Context, pkg: String): Boolean {
         if (pkg.isBlank()) return false
         if (cachedHomePackages.isEmpty()) {
-            refreshHomeAndImeCaches(context)
+            val appCtx = context.applicationContext
+            Global.launch(Dispatchers.IO) {
+                refreshHomeAndImeCaches(appCtx)
+            }
         }
         if (pkg in cachedHomePackages) return true
         val lower = pkg.lowercase()
@@ -209,6 +234,38 @@ object ForegroundAppTracker {
             iconCache.put(pkg, bmp)
         }
         return bmp
+    }
+
+    @Composable
+    fun rememberAppLabel(pkg: String): String {
+        val context = LocalContext.current
+        val state by produceState(
+            initialValue = if (pkg.isBlank()) "" else (labelCache.get(pkg) ?: pkg),
+            key1 = pkg
+        ) {
+            if (pkg.isNotBlank() && labelCache.get(pkg) == null) {
+                value = withContext(Dispatchers.IO) {
+                    resolveAppLabel(context.applicationContext, pkg)
+                }
+            }
+        }
+        return state
+    }
+
+    @Composable
+    fun rememberAppIcon(pkg: String): ImageBitmap? {
+        val context = LocalContext.current
+        val state by produceState<ImageBitmap?>(
+            initialValue = if (pkg.isBlank()) null else iconCache.get(pkg),
+            key1 = pkg
+        ) {
+            if (pkg.isNotBlank() && iconCache.get(pkg) == null) {
+                value = withContext(Dispatchers.IO) {
+                    resolveAppIcon(context.applicationContext, pkg)
+                }
+            }
+        }
+        return state
     }
 
     fun formatKeyCodeName(keyCode: Int): String {
@@ -245,12 +302,6 @@ object ForegroundAppTracker {
             pm.queryIntentActivities(mainHome, PackageManager.MATCH_DEFAULT_ONLY).forEach { ri ->
                 ri.activityInfo?.packageName?.let { homePkgs.add(it) }
             }
-            val leanbackHome = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LEANBACK_LAUNCHER)
-            // Only treat dedicated leanback home apps as launchers, not all leanback apps
-            pm.queryIntentActivities(
-                Intent(Intent.ACTION_MAIN).addCategory("android.intent.category.LEANBACK_SETTINGS"),
-                0
-            )
             cachedHomePackages = homePkgs
             lastHomeCacheMs = now
         }

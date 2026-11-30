@@ -39,6 +39,7 @@ func coreInit(home, versionName, gitVersion C.c_string, sdkVersion C.int) {
 func reset() {
 	config.LoadDefault()
 	tunnel.ResetStatistic()
+	tunnel.ResetTcpDelays()
 	tunnel.CloseAllConnections()
 
 	runtime.GC()
@@ -74,4 +75,9 @@ func setMemoryLimit(limitBytes C.int64_t, gcPercent C.int) {
 		debug.SetGCPercent(gc)
 		log.Infoln("[APP] restored Go memory limit to unlimited (GOGC=%d)", gc)
 	}
+}
+
+//export setDelayTestConfig
+func setDelayTestConfig(mode, rawUrl C.c_string) {
+	tunnel.ApplyDelayTestConfig(C.GoString(mode), C.GoString(rawUrl))
 }

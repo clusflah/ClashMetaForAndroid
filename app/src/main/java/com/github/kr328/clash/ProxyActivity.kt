@@ -3,6 +3,7 @@ package com.github.kr328.clash
 import android.content.Intent
 import android.os.Bundle
 import android.view.KeyEvent
+import android.widget.Toast
 import androidx.activity.compose.setContent
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.animateContentSize
@@ -42,7 +43,10 @@ import com.github.kr328.clash.core.model.Proxy
 import com.github.kr328.clash.core.model.ProxyGroup
 import com.github.kr328.clash.core.model.ProxySort
 import com.github.kr328.clash.design.R as DesignR
+import com.github.kr328.clash.service.store.ServiceStore
 import com.github.kr328.clash.ui.BaseComposeActivity
+import com.github.kr328.clash.ui.DelayTestCombinedHudDialog
+import com.github.kr328.clash.ui.delayTestModeShortLabel
 import com.github.kr328.clash.ui.theme.*
 import com.github.kr328.clash.util.RemoteInputController
 import com.github.kr328.clash.util.withClash
@@ -63,12 +67,19 @@ class ProxyActivity : BaseComposeActivity() {
     private var inspectingNode by mutableStateOf<Pair<String, Proxy>?>(null)
     private var customNodeNames by mutableStateOf<Set<String>>(emptySet())
     private var chainNodeNames by mutableStateOf<Set<String>>(emptySet())
+    private var delayTestMode by mutableStateOf(ServiceStore.DELAY_TEST_MODE_HTTP)
+    private var delayTestUrl by mutableStateOf(ServiceStore.DEFAULT_DELAY_TEST_URL)
+    private var showDelayConfigDialog by mutableStateOf(false)
+    private lateinit var srvStore: ServiceStore
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        srvStore = ServiceStore(this)
         sortMode = uiStore.proxySort
         hideTimeout = uiStore.proxyHideTimeout
         favorites = uiStore.proxyFavorites
+        delayTestMode = srvStore.delayTestMode
+        delayTestUrl = srvStore.delayTestUrl
 
         setContent {
             CmfaTheme {
@@ -83,6 +94,7 @@ class ProxyActivity : BaseComposeActivity() {
                     customNodeNames = customNodeNames,
                     chainNodeNames = chainNodeNames,
                     testingGroup = testingGroup,
+                    delayTestMode = delayTestMode,
                     onBack = { finish() },
                     onOpenAddNode = {
                         startActivity(
@@ -131,6 +143,9 @@ class ProxyActivity : BaseComposeActivity() {
                     onRunUrlTest = { groupName ->
                         runUrlTest(groupName)
                     },
+                    onOpenDelayConfig = {
+                        showDelayConfigDialog = true
+                    },
                     onOpenRemote = {
                         launch {
                             RemoteInputController.showRemoteConsole(
@@ -153,10 +168,38 @@ class ProxyActivity : BaseComposeActivity() {
                         onDismiss = { inspectingNode = null },
                     )
                 }
+
+                if (showDelayConfigDialog) {
+                    DelayTestCombinedHudDialog(
+                        initialMode = delayTestMode,
+                        initialUrl = delayTestUrl,
+                        onSave = { nextMode, nextUrl, runNow ->
+                            showDelayConfigDialog = false
+                            delayTestMode = nextMode
+                            delayTestUrl = nextUrl
+                            srvStore.delayTestMode = nextMode
+                            srvStore.delayTestUrl = nextUrl
+                            launch {
+                                runCatching {
+                                    withClash { setDelayTestConfig(nextMode, nextUrl) }
+                                }
+                                Toast.makeText(
+                                    this@ProxyActivity,
+                                    DesignR.string.opt_delay_applied_toast,
+                                    Toast.LENGTH_SHORT
+                                ).show()
+                                if (runNow) {
+                                    groupNames.getOrNull(selectedTabIndex)?.let(::runUrlTest)
+                                } else {
+                                    reloadAllGroups()
+                                }
+                            }
+                        },
+                        onDismiss = { showDelayConfigDialog = false }
+                    )
+                }
             }
         }
-
-        loadGroups()
     }
 
     override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {
@@ -169,6 +212,8 @@ class ProxyActivity : BaseComposeActivity() {
 
     override fun onStart() {
         super.onStart()
+        delayTestMode = srvStore.delayTestMode
+        delayTestUrl = srvStore.delayTestUrl
         loadGroups()
     }
 
@@ -194,7 +239,30 @@ class ProxyActivity : BaseComposeActivity() {
     }
 
     private fun reloadAllGroups() {
-        groupNames.forEach(::reloadGroup)
+        val names = groupNames
+        if (names.isEmpty()) return
+        val activeName = names.getOrNull(selectedTabIndex)
+        launch {
+            // Fast-path: load currently visible tab first so initial render is instantaneous
+            if (activeName != null) {
+                runCatching {
+                    withClash { queryProxyGroup(activeName, sortMode) }
+                }.getOrNull()?.let { grp ->
+                    groupsData = groupsData + (activeName to grp)
+                }
+            }
+            // Batch-fetch all groups in a single service session and update Compose state once
+            val batch = runCatching {
+                withClash {
+                    names.mapNotNull { n ->
+                        runCatching { n to queryProxyGroup(n, sortMode) }.getOrNull()
+                    }.toMap()
+                }
+            }.getOrNull()
+            if (!batch.isNullOrEmpty()) {
+                groupsData = groupsData + batch
+            }
+        }
     }
 
     private fun reloadGroup(groupName: String) {
@@ -246,6 +314,7 @@ private fun ProxyManagerScreen(
     customNodeNames: Set<String>,
     chainNodeNames: Set<String>,
     testingGroup: String?,
+    delayTestMode: String,
     onBack: () -> Unit,
     onOpenAddNode: () -> Unit,
     onOpenChainBuilder: () -> Unit,
@@ -258,6 +327,7 @@ private fun ProxyManagerScreen(
     onInspectProxy: (String, Proxy) -> Unit,
     onClearFixedPin: (String) -> Unit,
     onRunUrlTest: (String) -> Unit,
+    onOpenDelayConfig: () -> Unit,
     onOpenRemote: () -> Unit,
 ) {
     val ext = LocalCmfaColors.current
@@ -492,6 +562,16 @@ private fun ProxyManagerScreen(
                             leadingIcon = if (hideTimeout) Icons.Rounded.VisibilityOff else null,
                             accentColor = ext.accentViolet
                         )
+                        HudFilterPill(
+                            label = stringResource(
+                                DesignR.string.opt_proxy_delay_pill_fmt,
+                                delayTestModeShortLabel(delayTestMode)
+                            ),
+                            selected = delayTestMode != ServiceStore.DELAY_TEST_MODE_HTTP,
+                            onClick = onOpenDelayConfig,
+                            leadingIcon = Icons.Rounded.Speed,
+                            accentColor = ext.accentCyan
+                        )
                     }
 
                     // URLTest / Fallback manual pin indicator banner
@@ -535,6 +615,15 @@ private fun ProxyManagerScreen(
                 }
 
                 val selectable = activeGroup?.type in listOf("Selector", "URLTest", "Fallback")
+                val keyedProxies = remember(filteredProxies) {
+                    val counts = HashMap<String, Int>(filteredProxies.size)
+                    filteredProxies.map { p ->
+                        val occ = (counts[p.name] ?: 0) + 1
+                        counts[p.name] = occ
+                        val key = if (occ == 1) p.name else "${p.name}#$occ"
+                        key to p
+                    }
+                }
 
                 LazyVerticalGrid(
                     columns = GridCells.Fixed(columns),
@@ -543,7 +632,10 @@ private fun ProxyManagerScreen(
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                     modifier = Modifier.fillMaxSize()
                 ) {
-                    items(filteredProxies, key = { it.name }) { proxy ->
+                    items(
+                        items = keyedProxies,
+                        key = { it.first }
+                    ) { (_, proxy) ->
                         val isSelected = activeGroup?.now == proxy.name
                         val isFixed = activeGroup?.fixed == proxy.name && proxy.name.isNotBlank()
                         val isFav = proxy.name in favorites

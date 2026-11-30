@@ -9,6 +9,13 @@ import (
 
 const perUserUidRange = 100000
 
+const (
+	DelayTestModeHttp    = "http"
+	DelayTestModeUnified = "unified"
+	DelayTestModeTcp     = "tcp"
+	DefaultDelayTestUrl  = "https://www.gstatic.com/generate_204"
+)
+
 var (
 	appVersionName   string
 	platformVersion  int
@@ -16,6 +23,9 @@ var (
 	installedAppsUid = map[int]string{}
 	customUaMu       sync.RWMutex
 	customUserAgent  string
+	delayCfgMu       sync.RWMutex
+	delayTestMode    = DelayTestModeHttp
+	delayTestUrl     = DefaultDelayTestUrl
 )
 
 func ApplyVersionName(versionName string) {
@@ -92,4 +102,40 @@ func QueryAppByUid(uid int) string {
 
 func NotifyTimeZoneChanged(name string, offset int) {
 	time.Local = time.FixedZone(name, offset)
+}
+
+func SetDelayTestConfig(mode, rawUrl string) {
+	normalizedMode := strings.ToLower(strings.TrimSpace(mode))
+	switch normalizedMode {
+	case DelayTestModeHttp, DelayTestModeUnified, DelayTestModeTcp:
+	default:
+		normalizedMode = DelayTestModeHttp
+	}
+
+	normalizedUrl := strings.TrimSpace(rawUrl)
+	if !strings.HasPrefix(normalizedUrl, "http://") && !strings.HasPrefix(normalizedUrl, "https://") {
+		normalizedUrl = DefaultDelayTestUrl
+	}
+
+	delayCfgMu.Lock()
+	delayTestMode = normalizedMode
+	delayTestUrl = normalizedUrl
+	delayCfgMu.Unlock()
+}
+
+func DelayTestMode() string {
+	delayCfgMu.RLock()
+	m := delayTestMode
+	delayCfgMu.RUnlock()
+	return m
+}
+
+func DelayTestUrl() string {
+	delayCfgMu.RLock()
+	u := delayTestUrl
+	delayCfgMu.RUnlock()
+	if u == "" {
+		return DefaultDelayTestUrl
+	}
+	return u
 }

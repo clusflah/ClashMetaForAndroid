@@ -44,8 +44,44 @@ class HudNotificationEngine(private val service: Service) {
     private var cachedConnCount: Int = 0
     private var cachedTopHost: String = ""
     private var lastTopologyRefreshMs: Long = 0L
+    private var lastRenderedSignature: String = ""
+
+    private val rulePi by lazy { buildModePendingIntent(201, "Rule") }
+    private val globalPi by lazy { buildModePendingIntent(202, "Global") }
+    private val directPi by lazy { buildModePendingIntent(203, "Direct") }
+    private val stopPi by lazy { buildServiceReceiverPendingIntent(204, Intents.ACTION_CLASH_REQUEST_STOP) }
+    private val cycleNodePi by lazy { buildServiceReceiverPendingIntent(205, Intents.ACTION_HUD_CYCLE_NODE) }
+    private val openProxiesPodPi by lazy { buildQuickHudPendingIntent(206, "proxies") }
+    private val cutConnPi by lazy { buildServiceReceiverPendingIntent(207, Intents.ACTION_HUD_CUT_CONNECTIONS) }
+    private val openConnsPodPi by lazy { buildQuickHudPendingIntent(208, "connections") }
+    private val openLogsPodPi by lazy { buildQuickHudPendingIntent(209, "logs") }
+    private val toggleLogPi by lazy { buildToggleLogcatPendingIntent(210) }
+    private val openShortcutsPodPi by lazy { buildQuickHudPendingIntent(211, "shortcuts") }
+    private val mainContentIntent by lazy {
+        PendingIntent.getActivity(
+            service,
+            R.id.nf_clash_status,
+            Intent().setComponent(Components.MAIN_ACTIVITY)
+                .setFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP),
+            pendingIntentFlags(PendingIntent.FLAG_UPDATE_CURRENT)
+        )
+    }
 
     fun buildNotification(forceTopologyRefresh: Boolean = false): Notification {
+        return buildNotificationInternal(forceTopologyRefresh = forceTopologyRefresh, skipIfUnchanged = false)!!
+    }
+
+    fun buildNotificationIfChanged(forceTopologyRefresh: Boolean = false): Notification? {
+        return buildNotificationInternal(
+            forceTopologyRefresh = forceTopologyRefresh,
+            skipIfUnchanged = !forceTopologyRefresh
+        )
+    }
+
+    private fun buildNotificationInternal(
+        forceTopologyRefresh: Boolean,
+        skipIfUnchanged: Boolean,
+    ): Notification? {
         val nowMs = System.currentTimeMillis()
         if (forceTopologyRefresh || nowMs - lastTopologyRefreshMs >= 1800L) {
             refreshTopologySnapshot()
@@ -94,6 +130,14 @@ class HudNotificationEngine(private val service: Service) {
         }
 
         val logRecording = store.logcatRunning
+
+        val sig = "$profileName|$mode|$compactUp|$compactDown|$totalAll|$activeNodeDisplay|$cachedNodeDelay|" +
+            "${if (hasNodeFeedback) transientNodeMessage else ""}|$cachedConnCount|$connDetailText|" +
+            "${if (hasConnFeedback) transientConnMessage else ""}|$logRecording"
+        if (skipIfUnchanged && sig == lastRenderedSignature) {
+            return null
+        }
+        lastRenderedSignature = sig
 
         val compactViews = RemoteViews(service.packageName, R.layout.notif_hud_collapsed).apply {
             setTextViewText(R.id.tv_hud_compact_mode, modeLabel)
@@ -162,10 +206,7 @@ class HudNotificationEngine(private val service: Service) {
             setViewVisibility(R.id.btn_hud_toggle_log_idle, if (logRecording) View.GONE else View.VISIBLE)
             setViewVisibility(R.id.btn_hud_toggle_log_rec, if (logRecording) View.VISIBLE else View.GONE)
 
-            // Bind PendingIntents
-            val rulePi = buildModePendingIntent(201, "Rule")
-            val globalPi = buildModePendingIntent(202, "Global")
-            val directPi = buildModePendingIntent(203, "Direct")
+            // Bind cached PendingIntents (zero per-second Binder IPC)
             setOnClickPendingIntent(R.id.btn_hud_mode_rule_active, rulePi)
             setOnClickPendingIntent(R.id.btn_hud_mode_rule_idle, rulePi)
             setOnClickPendingIntent(R.id.btn_hud_mode_global_active, globalPi)
@@ -173,43 +214,23 @@ class HudNotificationEngine(private val service: Service) {
             setOnClickPendingIntent(R.id.btn_hud_mode_direct_active, directPi)
             setOnClickPendingIntent(R.id.btn_hud_mode_direct_idle, directPi)
 
-            setOnClickPendingIntent(
-                R.id.btn_hud_stop,
-                buildServiceReceiverPendingIntent(204, Intents.ACTION_CLASH_REQUEST_STOP)
-            )
+            setOnClickPendingIntent(R.id.btn_hud_stop, stopPi)
 
-            setOnClickPendingIntent(
-                R.id.btn_hud_cycle_node,
-                buildServiceReceiverPendingIntent(205, Intents.ACTION_HUD_CYCLE_NODE)
-            )
-            val openProxiesPodPi = buildQuickHudPendingIntent(206, "proxies")
+            setOnClickPendingIntent(R.id.btn_hud_cycle_node, cycleNodePi)
             setOnClickPendingIntent(R.id.btn_hud_open_node_top, openProxiesPodPi)
             setOnClickPendingIntent(R.id.tv_hud_node_name, openProxiesPodPi)
             setOnClickPendingIntent(R.id.tv_hud_node_feedback, openProxiesPodPi)
 
-            setOnClickPendingIntent(
-                R.id.btn_hud_cut_conn,
-                buildServiceReceiverPendingIntent(207, Intents.ACTION_HUD_CUT_CONNECTIONS)
-            )
-            val openConnsPodPi = buildQuickHudPendingIntent(208, "connections")
+            setOnClickPendingIntent(R.id.btn_hud_cut_conn, cutConnPi)
             setOnClickPendingIntent(R.id.btn_hud_open_conn_top, openConnsPodPi)
             setOnClickPendingIntent(R.id.tv_hud_conn_summary, openConnsPodPi)
             setOnClickPendingIntent(R.id.tv_hud_conn_feedback, openConnsPodPi)
 
-            setOnClickPendingIntent(R.id.btn_hud_open_logs, buildQuickHudPendingIntent(209, "logs"))
-            val toggleLogPi = buildToggleLogcatPendingIntent(210)
+            setOnClickPendingIntent(R.id.btn_hud_open_logs, openLogsPodPi)
             setOnClickPendingIntent(R.id.btn_hud_toggle_log_idle, toggleLogPi)
             setOnClickPendingIntent(R.id.btn_hud_toggle_log_rec, toggleLogPi)
-            setOnClickPendingIntent(R.id.btn_hud_open_pod, buildQuickHudPendingIntent(211, "shortcuts"))
+            setOnClickPendingIntent(R.id.btn_hud_open_pod, openShortcutsPodPi)
         }
-
-        val mainContentIntent = PendingIntent.getActivity(
-            service,
-            R.id.nf_clash_status,
-            Intent().setComponent(Components.MAIN_ACTIVITY)
-                .setFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP),
-            pendingIntentFlags(PendingIntent.FLAG_UPDATE_CURRENT)
-        )
 
         return NotificationCompat.Builder(service, StaticNotificationModule.CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_logo_service)

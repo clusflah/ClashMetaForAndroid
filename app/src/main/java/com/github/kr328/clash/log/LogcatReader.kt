@@ -5,10 +5,11 @@ import com.github.kr328.clash.core.model.LogMessage
 import com.github.kr328.clash.design.model.LogFile
 import com.github.kr328.clash.util.logsDir
 import java.io.BufferedReader
+import java.io.Closeable
 import java.io.FileReader
 import java.util.*
 
-class LogcatReader(context: Context, file: LogFile) : AutoCloseable {
+class LogcatReader(context: Context, file: LogFile) : Closeable {
     private val reader = BufferedReader(FileReader(context.logsDir.resolve(file.fileName)))
 
     override fun close() {

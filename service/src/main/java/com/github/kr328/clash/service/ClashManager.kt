@@ -15,7 +15,7 @@ import kotlinx.coroutines.*
 import kotlinx.coroutines.channels.ReceiveChannel
 
 class ClashManager(private val context: Context) : IClashManager,
-    CoroutineScope by CoroutineScope(Dispatchers.IO) {
+    CoroutineScope by CoroutineScope(SupervisorJob() + Dispatchers.IO) {
     private val store = ServiceStore(context)
     private var logReceiver: ReceiveChannel<LogMessage>? = null
 
@@ -99,6 +99,8 @@ class ClashManager(private val context: Context) : IClashManager,
 
     override fun clearOverride(slot: Clash.OverrideSlot) {
         Clash.clearOverride(slot)
+
+        context.sendOverrideChanged()
     }
 
     override fun queryExtendedOverride(): ExtendedOverride {
@@ -172,6 +174,10 @@ class ClashManager(private val context: Context) : IClashManager,
 
     override suspend fun healthCheck(group: String) {
         return Clash.healthCheck(group).await()
+    }
+
+    override fun setDelayTestConfig(mode: String, url: String) {
+        Clash.setDelayTestConfig(mode, url)
     }
 
     override suspend fun updateProvider(type: Provider.Type, name: String) {

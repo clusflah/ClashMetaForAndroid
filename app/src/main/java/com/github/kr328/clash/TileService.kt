@@ -16,12 +16,14 @@ import com.github.kr328.clash.common.constants.Permissions
 import com.github.kr328.clash.core.model.ProxySort
 import com.github.kr328.clash.core.model.TunnelState
 import com.github.kr328.clash.design.R as DesignR
+import com.github.kr328.clash.remote.Remote
 import com.github.kr328.clash.remote.StatusClient
 import com.github.kr328.clash.service.R
 import com.github.kr328.clash.util.startClashService
 import com.github.kr328.clash.util.stopClashService
 import com.github.kr328.clash.util.withClash
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 
 @RequiresApi(Build.VERSION_CODES.N)
 class TileService : TileService() {
@@ -76,23 +78,30 @@ class TileService : TileService() {
 
         if (clashRunning && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             Global.launch {
-                val sub = runCatching {
-                    withClash {
-                        val mode = queryTunnelState().mode
-                        val modeText = when (mode) {
-                            TunnelState.Mode.Global -> getString(DesignR.string.opt_mode_global)
-                            TunnelState.Mode.Direct -> getString(DesignR.string.opt_mode_direct)
-                            else -> getString(DesignR.string.opt_mode_rule)
-                        }
-                        if (mode == TunnelState.Mode.Direct) {
-                            modeText
-                        } else {
-                            val firstGroup = queryProxyGroupNames(true).firstOrNull()
-                            val activeNode = firstGroup?.let { queryProxyGroup(it, ProxySort.Default).now }.orEmpty()
-                            if (activeNode.isNotBlank()) "$modeText · $activeNode" else modeText
-                        }
-                    }
-                }.getOrDefault("")
+                Remote.acquireOverlayBinding()
+                val sub = try {
+                    withTimeoutOrNull(2500L) {
+                        runCatching {
+                            withClash {
+                                val mode = queryTunnelState().mode
+                                val modeText = when (mode) {
+                                    TunnelState.Mode.Global -> getString(DesignR.string.opt_mode_global)
+                                    TunnelState.Mode.Direct -> getString(DesignR.string.opt_mode_direct)
+                                    else -> getString(DesignR.string.opt_mode_rule)
+                                }
+                                if (mode == TunnelState.Mode.Direct) {
+                                    modeText
+                                } else {
+                                    val firstGroup = queryProxyGroupNames(true).firstOrNull()
+                                    val activeNode = firstGroup?.let { queryProxyGroup(it, ProxySort.Default).now }.orEmpty()
+                                    if (activeNode.isNotBlank()) "$modeText · $activeNode" else modeText
+                                }
+                            }
+                        }.getOrNull()
+                    }.orEmpty()
+                } finally {
+                    Remote.releaseOverlayBinding()
+                }
                 currentSubtitle = sub
                 updateTile()
             }

@@ -9,6 +9,7 @@ import android.os.Build
 import com.github.kr328.clash.common.compat.pendingIntentFlags
 import com.github.kr328.clash.common.constants.Components
 import com.github.kr328.clash.common.log.Log
+import com.github.kr328.clash.common.util.TvDeviceInfo
 import com.github.kr328.clash.service.clash.clashRuntime
 import com.github.kr328.clash.service.clash.module.*
 import com.github.kr328.clash.service.model.AccessControlMode
@@ -24,7 +25,7 @@ import java.net.Inet4Address
 import java.net.Inet6Address
 import java.net.InetAddress
 
-class TunService : VpnService(), CoroutineScope by CoroutineScope(Dispatchers.Default) {
+class TunService : VpnService(), CoroutineScope by CoroutineScope(SupervisorJob() + Dispatchers.Default) {
     private val self: TunService
         get() = this
 
@@ -44,7 +45,7 @@ class TunService : VpnService(), CoroutineScope by CoroutineScope(Dispatchers.De
             val config = install(ConfigurationModule(self))
             val network = install(NetworkObserveModule(self))
 
-            if (store.dynamicNotification)
+            if (store.dynamicNotification && !TvDeviceInfo.isTelevisionHardware(self))
                 install(DynamicNotificationModule(self))
             else
                 install(StaticNotificationModule(self))

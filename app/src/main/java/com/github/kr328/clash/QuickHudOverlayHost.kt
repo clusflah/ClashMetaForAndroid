@@ -81,6 +81,9 @@ object QuickHudOverlayHost {
     val isExpandedAndInteractive: Boolean
         get() = isShowing && !isMinimized && interactiveDpadFocus
 
+    val isMinimizedNow: Boolean
+        get() = isShowing && isMinimized
+
     private var isMinimized by mutableStateOf(false)
     private var interactiveDpadFocus by mutableStateOf(false)
     private var initialFocusTrigger by mutableIntStateOf(0)
@@ -368,12 +371,12 @@ object QuickHudOverlayHost {
         if (!isShowing || !usingAccessibilityOverlay) return
         val currentTab = controller?.activeTab ?: QuickHudTab.PROXIES
         val wasInteractive = interactiveDpadFocus
+        val savedDismissCallback = onOverlayDismissedCallback
         dismiss(notifyOwner = false)
         if (hasSystemOverlayPermission(context)) {
-            show(context, currentTab, wasInteractive, onOverlayDismissedCallback)
+            show(context, currentTab, wasInteractive, savedDismissCallback)
         } else {
-            onOverlayDismissedCallback?.invoke()
-            onOverlayDismissedCallback = null
+            savedDismissCallback?.invoke()
         }
     }
 
@@ -387,6 +390,7 @@ object QuickHudOverlayHost {
             runCatching { windowManager?.removeViewImmediate(root) }
         }
         windowManager = null
+        hostContext = null
         usingAccessibilityOverlay = false
         controller?.stop()
         controller = null
@@ -398,9 +402,9 @@ object QuickHudOverlayHost {
             isShowing = false
             Remote.releaseOverlayBinding()
         }
+        val cb = onOverlayDismissedCallback
+        onOverlayDismissedCallback = null
         if (notifyOwner) {
-            val cb = onOverlayDismissedCallback
-            onOverlayDismissedCallback = null
             cb?.invoke()
         }
     }

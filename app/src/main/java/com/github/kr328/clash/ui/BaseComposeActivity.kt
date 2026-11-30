@@ -6,6 +6,9 @@ import android.content.res.Configuration
 import android.os.Build
 import android.os.Bundle
 import androidx.appcompat.app.AppCompatActivity
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.core.content.getSystemService
 import com.github.kr328.clash.design.store.UiStore
 import com.github.kr328.clash.remote.Broadcasts
@@ -22,6 +25,8 @@ abstract class BaseComposeActivity : AppCompatActivity(),
     protected val uiStore by lazy { UiStore(this) }
     protected val clashRunning: Boolean
         get() = Remote.broadcasts.clashRunning
+    protected var isActivityStarted by mutableStateOf(false)
+        private set
 
     override fun attachBaseContext(newBase: Context) {
         val wrapped = runCatching {
@@ -73,11 +78,13 @@ abstract class BaseComposeActivity : AppCompatActivity(),
 
     override fun onStart() {
         super.onStart()
+        isActivityStarted = true
         Remote.broadcasts.addObserver(this)
     }
 
     override fun onStop() {
         super.onStop()
+        isActivityStarted = false
         Remote.broadcasts.removeObserver(this)
     }
 

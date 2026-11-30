@@ -14,6 +14,7 @@ object Bridge {
     external fun nativeReset()
     external fun nativeForceGc()
     external fun nativeSetMemoryLimit(limitBytes: Long, gcPercent: Int)
+    external fun nativeSetDelayTestConfig(mode: String, url: String)
     external fun nativeSuspend(suspend: Boolean)
     external fun nativeQueryTunnelState(): String
     external fun nativeQueryTrafficNow(): Long

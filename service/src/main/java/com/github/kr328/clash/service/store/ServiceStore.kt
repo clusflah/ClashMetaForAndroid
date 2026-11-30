@@ -103,6 +103,18 @@ class ServiceStore(context: Context) {
         defaultValue = true
     )
 
+    // Delay test mode: "http" (standard HTTP HEAD), "unified" (Mihomo unified-delay), "tcp" (TCP dial ping)
+    var delayTestMode by store.string(
+        key = "delay_test_mode",
+        defaultValue = DELAY_TEST_MODE_HTTP
+    )
+
+    // Custom latency / speed test URL
+    var delayTestUrl by store.string(
+        key = "delay_test_url",
+        defaultValue = DEFAULT_DELAY_TEST_URL
+    )
+
     // Periodic background refresh interval for external rule/proxy providers in hours (0 = disabled)
     var backgroundProviderUpdateHours by store.int(
         key = "background_provider_update_hours",
@@ -246,4 +258,11 @@ class ServiceStore(context: Context) {
         key = "logcat_running_flag",
         defaultValue = false
     )
+
+    companion object {
+        const val DELAY_TEST_MODE_HTTP = "http"
+        const val DELAY_TEST_MODE_UNIFIED = "unified"
+        const val DELAY_TEST_MODE_TCP = "tcp"
+        const val DEFAULT_DELAY_TEST_URL = "https://www.gstatic.com/generate_204"
+    }
 }

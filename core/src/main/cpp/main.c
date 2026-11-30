@@ -48,6 +48,17 @@ Java_com_github_kr328_clash_core_bridge_Bridge_nativeSetMemoryLimit(JNIEnv *env,
 }
 
 JNIEXPORT void JNICALL
+Java_com_github_kr328_clash_core_bridge_Bridge_nativeSetDelayTestConfig(JNIEnv *env, jobject thiz,
+                                                                        jstring mode, jstring url) {
+    TRACE_METHOD();
+
+    scoped_string _mode = get_string(mode);
+    scoped_string _url = get_string(url);
+
+    setDelayTestConfig(_mode, _url);
+}
+
+JNIEXPORT void JNICALL
 Java_com_github_kr328_clash_core_bridge_Bridge_nativeSuspend(JNIEnv *env, jobject thiz,
                                                              jboolean suspended) {
     TRACE_METHOD();

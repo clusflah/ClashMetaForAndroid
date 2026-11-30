@@ -40,9 +40,14 @@ func Init(home, versionName, gitVersion string, platformVersion int) {
 		}
 
 		uid := app.QuerySocketUid(metadata.RawSrcAddr, metadata.RawDstAddr)
+		if uid >= 0 {
+			metadata.Uid = uint32(uid)
+		}
 		pkg := app.QueryAppByUid(uid)
 
-		log.Debugln("[PKG] %s --> %s by %d[%s]", metadata.SourceAddress(), metadata.RemoteAddress(), uid, pkg)
+		if log.Level() == log.DEBUG {
+			log.Debugln("[PKG] %s --> %s by %d[%s]", metadata.SourceAddress(), metadata.RemoteAddress(), uid, pkg)
+		}
 
 		return pkg, nil
 	}

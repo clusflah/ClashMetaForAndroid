@@ -54,6 +54,15 @@ class NetworkSettingsActivity : BaseComposeActivity() {
                     onChangeEnableVpn = { uiStore.enableVpn = it },
                     onOpenAccessControlList = {
                         startActivity(AccessControlActivity::class.intent)
+                    },
+                    onOpenSmartScenes = {
+                        startActivity(OnDemandSettingsActivity::class.intent)
+                    },
+                    onOpenOverrideSettings = {
+                        startActivity(OverrideSettingsActivity::class.intent)
+                    },
+                    onOpenDiagnostics = {
+                        startActivity(NetworkDiagnosticsActivity::class.intent)
                     }
                 )
             }
@@ -88,6 +97,9 @@ private fun NetworkSettingsHudScreen(
     onBack: () -> Unit,
     onChangeEnableVpn: (Boolean) -> Unit,
     onOpenAccessControlList: () -> Unit,
+    onOpenSmartScenes: () -> Unit,
+    onOpenOverrideSettings: () -> Unit,
+    onOpenDiagnostics: () -> Unit,
 ) {
     val ext = LocalCmfaColors.current
     val firstFocus = remember { FocusRequester() }
@@ -148,6 +160,15 @@ private fun NetworkSettingsHudScreen(
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
+                    },
+                    actions = {
+                        IconButton(onClick = onOpenDiagnostics, modifier = Modifier.tvFocusHighlight(24)) {
+                            Icon(
+                                Icons.Rounded.NetworkCheck,
+                                contentDescription = stringResource(DesignR.string.opt_diagnostics),
+                                tint = ext.accentCyan
+                            )
+                        }
                     }
                 )
             }
@@ -391,6 +412,31 @@ private fun NetworkSettingsHudScreen(
                         subtitle = stringResource(DesignR.string.access_control_packages_summary),
                         showDivider = false,
                         onClick = onOpenAccessControlList
+                    )
+                }
+
+                // Cross-Screen Routing & Diagnostics Group
+                HudPreferenceGroup(title = stringResource(DesignR.string.opt_net_related_section)) {
+                    HudPreferenceRow(
+                        icon = Icons.Rounded.AutoAwesomeMotion,
+                        title = stringResource(DesignR.string.opt_on_demand),
+                        subtitle = stringResource(DesignR.string.opt_on_demand_summary),
+                        showDivider = true,
+                        onClick = onOpenSmartScenes
+                    )
+                    HudPreferenceRow(
+                        icon = Icons.Rounded.Tune,
+                        title = stringResource(DesignR.string.override),
+                        subtitle = stringResource(DesignR.string.opt_settings_override_sub),
+                        showDivider = true,
+                        onClick = onOpenOverrideSettings
+                    )
+                    HudPreferenceRow(
+                        icon = Icons.Rounded.NetworkCheck,
+                        title = stringResource(DesignR.string.opt_diagnostics),
+                        subtitle = stringResource(DesignR.string.opt_diagnostics_summary),
+                        showDivider = false,
+                        onClick = onOpenDiagnostics
                     )
                 }
 

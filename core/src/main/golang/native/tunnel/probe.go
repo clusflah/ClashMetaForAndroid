@@ -102,13 +102,6 @@ func QueryProxyDetail(name string) *ProxyDetail {
 	}
 
 	info := leaf.ProxyInfo()
-	testURL := "https://www.gstatic.com/generate_204"
-	for k := range leaf.ExtraDelayHistories() {
-		if len(k) > 0 {
-			testURL = k
-			break
-		}
-	}
 
 	return &ProxyDetail{
 		Found:        true,
@@ -129,7 +122,7 @@ func QueryProxyDetail(name string) *ProxyDetail {
 		LeafType:     leaf.Type().String(),
 		LeafAddr:     leaf.Addr(),
 		Chain:        chain,
-		Delay:        int(leaf.LastDelayForTestUrl(testURL)),
+		Delay:        ResolveProxyDelay(leaf),
 	}
 }
 

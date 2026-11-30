@@ -4,6 +4,7 @@ import android.content.Intent
 import android.os.Binder
 import android.os.IBinder
 import com.github.kr328.clash.common.log.Log
+import com.github.kr328.clash.common.util.TvDeviceInfo
 import com.github.kr328.clash.service.clash.clashRuntime
 import com.github.kr328.clash.service.clash.module.*
 import com.github.kr328.clash.service.store.ServiceStore
@@ -28,7 +29,7 @@ class ClashService : BaseService() {
         val config = install(ConfigurationModule(self))
         val network = install(NetworkObserveModule(self))
 
-        if (store.dynamicNotification)
+        if (store.dynamicNotification && !TvDeviceInfo.isTelevisionHardware(self))
             install(DynamicNotificationModule(self))
         else
             install(StaticNotificationModule(self))

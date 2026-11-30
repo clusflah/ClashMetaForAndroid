@@ -14,6 +14,7 @@ import (
 	"strings"
 	"time"
 
+	"cfa/native/app"
 	"cfa/native/tunnel"
 
 	"github.com/metacubex/mihomo/adapter"
@@ -816,7 +817,7 @@ func patchCustomTopology(cfg *config.RawConfig, _ string) error {
 				"name":     "♻️ 自动选择",
 				"type":     "url-test",
 				"proxies":  autoNames,
-				"url":      "https://www.gstatic.com/generate_204",
+				"url":      app.DelayTestUrl(),
 				"interval": 300,
 			})
 		}
@@ -1058,11 +1059,18 @@ func PreviewOfflineRules(profilePath string, filterQuery string) *tunnel.RulesSn
 		}
 	}
 
-	qLower := strings.ToLower(strings.TrimSpace(filterQuery))
+	summaryOnly := filterQuery == "__SUMMARY_ONLY__"
+	qLower := ""
+	if !summaryOnly {
+		qLower = strings.ToLower(strings.TrimSpace(filterQuery))
+	}
 	const maxOfflineRules = 4000
-	capHint := len(rawCfg.Rule)
-	if capHint > maxOfflineRules {
-		capHint = maxOfflineRules
+	capHint := 0
+	if !summaryOnly {
+		capHint = len(rawCfg.Rule)
+		if capHint > maxOfflineRules {
+			capHint = maxOfflineRules
+		}
 	}
 	items := make([]*tunnel.RuleItem, 0, capHint)
 	totalValid := 0
@@ -1072,7 +1080,7 @@ func PreviewOfflineRules(profilePath string, filterQuery string) *tunnel.RulesSn
 			continue
 		}
 		totalValid++
-		if len(items) >= maxOfflineRules {
+		if summaryOnly || len(items) >= maxOfflineRules {
 			continue
 		}
 		cType := canonicalRuleTypeName(tp)

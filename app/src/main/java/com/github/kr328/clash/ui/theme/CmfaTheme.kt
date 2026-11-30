@@ -1,5 +1,10 @@
 package com.github.kr328.clash.ui.theme
 
+import android.graphics.Bitmap as AndroidBitmap
+import android.graphics.BitmapShader
+import android.graphics.Canvas as AndroidCanvas
+import android.graphics.Paint as AndroidPaint
+import android.graphics.Shader
 import android.os.Build
 import android.view.HapticFeedbackConstants
 import android.view.KeyEvent as NativeKeyEvent
@@ -84,16 +89,19 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.ShaderBrush
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.TextStyle
@@ -294,6 +302,50 @@ fun cmfaCardBorder(highlighted: Boolean = false): BorderStroke {
 }
 
 /**
+ * Pre-bakes a repeating HUD dot-matrix tile into a tiny hardware-accelerated [BitmapShader] brush
+ * so full-screen canvases and dialogs draw 1 tiled rect per frame instead of thousands of circles.
+ */
+@Composable
+fun rememberHudDotMatrixBrush(
+    isDark: Boolean,
+    darkStepDp: Dp = 28.dp,
+    lightStepDp: Dp = 20.dp,
+    darkRadiusDp: Dp = 0.8.dp,
+    lightRadiusDp: Dp = 0.85.dp,
+    darkAlpha: Float = 0.03f,
+    lightAlpha: Float = 0.10f,
+): ShaderBrush {
+    val density = LocalDensity.current
+    return remember(
+        isDark,
+        density.density,
+        darkStepDp,
+        lightStepDp,
+        darkRadiusDp,
+        lightRadiusDp,
+        darkAlpha,
+        lightAlpha
+    ) {
+        val stepPx = with(density) { (if (isDark) darkStepDp else lightStepDp).roundToPx().coerceAtLeast(8) }
+        val radiusPx = with(density) { (if (isDark) darkRadiusDp else lightRadiusDp).toPx().coerceAtLeast(1f) }
+        val dotColorInt = if (isDark) {
+            Color.White.copy(alpha = darkAlpha).toArgb()
+        } else {
+            Color(0xFF475569).copy(alpha = lightAlpha).toArgb()
+        }
+        val bmp = AndroidBitmap.createBitmap(stepPx, stepPx, AndroidBitmap.Config.ARGB_8888)
+        val c = AndroidCanvas(bmp)
+        val p = AndroidPaint(AndroidPaint.ANTI_ALIAS_FLAG).apply {
+            color = dotColorInt
+            style = AndroidPaint.Style.FILL
+        }
+        val center = stepPx * 0.5f
+        c.drawCircle(center, center, radiusPx, p)
+        ShaderBrush(BitmapShader(bmp, Shader.TileMode.REPEAT, Shader.TileMode.REPEAT))
+    }
+}
+
+/**
  * Full-screen futuristic canvas:
  * - Dark mode: Deep space #080B12 + soft radial Cyber Cyan / Electric Violet ambient glow orbs + subtle micro-grid.
  * - Light mode: Cool metallic silver #EAEFF5 + Nothing-OS style precision dot matrix + faint electric glow.
@@ -310,6 +362,8 @@ fun HudBackground(
         animationSpec = tween(durationMillis = 650, easing = FastOutSlowInEasing),
         label = "ambientGlow"
     )
+
+    val dotMatrixBrush = rememberHudDotMatrixBrush(isDark = ext.isDark)
 
     Box(
         modifier = modifier
@@ -347,18 +401,6 @@ fun HudBackground(
                     radius = w * 0.85f,
                     center = Offset(w * 0.92f, h * 0.32f)
                 )
-                // Subtle HUD technical dot texture (2.5% alpha)
-                val step = 28.dp.toPx()
-                val dotColor = Color.White.copy(alpha = 0.03f)
-                var y = step
-                while (y < h) {
-                    var x = step
-                    while (x < w) {
-                        drawCircle(dotColor, radius = 0.8.dp.toPx(), center = Offset(x, y))
-                        x += step
-                    }
-                    y += step
-                }
             } else {
                 // Light mode Route B: Cold metallic silver + precision dot matrix + faint electric glow
                 drawCircle(
@@ -385,18 +427,9 @@ fun HudBackground(
                     radius = w * 0.75f,
                     center = Offset(w * 0.88f, h * 0.28f)
                 )
-                val step = 20.dp.toPx()
-                val dotColor = Color(0xFF475569).copy(alpha = 0.10f)
-                var y = step * 0.5f
-                while (y < h) {
-                    var x = step * 0.5f
-                    while (x < w) {
-                        drawCircle(dotColor, radius = 0.85.dp.toPx(), center = Offset(x, y))
-                        x += step
-                    }
-                    y += step
-                }
             }
+
+            drawRect(brush = dotMatrixBrush)
         }
 
         CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.onSurface) {
@@ -852,6 +885,17 @@ fun HudSparkline(
     lineColor: Color,
     modifier: Modifier = Modifier,
 ) {
+    val linePath = remember { Path() }
+    val fillPath = remember { Path() }
+    val fillBrush = remember(lineColor) {
+        Brush.verticalGradient(
+            colors = listOf(
+                lineColor.copy(alpha = 0.24f),
+                lineColor.copy(alpha = 0.01f),
+            )
+        )
+    }
+
     Canvas(modifier = modifier) {
         if (samples.size < 2) return@Canvas
         val w = size.width
@@ -859,8 +903,8 @@ fun HudSparkline(
         val maxVal = (samples.maxOrNull() ?: 0f).coerceAtLeast(1024f)
         val stepX = w / (samples.size - 1).coerceAtLeast(1)
 
-        val linePath = Path()
-        val fillPath = Path()
+        linePath.reset()
+        fillPath.reset()
         samples.forEachIndexed { idx, value ->
             val ratio = (value / maxVal).coerceIn(0f, 1f)
             val x = idx * stepX
@@ -883,12 +927,7 @@ fun HudSparkline(
 
         drawPath(
             path = fillPath,
-            brush = Brush.verticalGradient(
-                colors = listOf(
-                    lineColor.copy(alpha = 0.24f),
-                    lineColor.copy(alpha = 0.01f),
-                )
-            )
+            brush = fillBrush,
         )
         drawPath(
             path = linePath,
@@ -938,40 +977,41 @@ fun HudEnergyOrb(
     modifier: Modifier = Modifier,
 ) {
     val ext = LocalCmfaColors.current
-    val infinite = rememberInfiniteTransition(label = "energyOrb")
-    val sweepAngle by infinite.animateFloat(
-        initialValue = 0f,
-        targetValue = 360f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 3600, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart
-        ),
-        label = "orbSweep"
-    )
-    val rippleScale by infinite.animateFloat(
-        initialValue = 0.92f,
-        targetValue = 1.48f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 2000, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Restart
-        ),
-        label = "orbRippleScale"
-    )
-    val rippleAlpha by infinite.animateFloat(
-        initialValue = 0.45f,
-        targetValue = 0f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 2000, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Restart
-        ),
-        label = "orbRippleAlpha"
-    )
 
     Box(
         contentAlignment = Alignment.Center,
         modifier = modifier.size(54.dp)
     ) {
         if (running) {
+            val infinite = rememberInfiniteTransition(label = "energyOrb")
+            val sweepAngle by infinite.animateFloat(
+                initialValue = 0f,
+                targetValue = 360f,
+                animationSpec = infiniteRepeatable(
+                    animation = tween(durationMillis = 3600, easing = LinearEasing),
+                    repeatMode = RepeatMode.Restart
+                ),
+                label = "orbSweep"
+            )
+            val rippleScale by infinite.animateFloat(
+                initialValue = 0.92f,
+                targetValue = 1.48f,
+                animationSpec = infiniteRepeatable(
+                    animation = tween(durationMillis = 2000, easing = FastOutSlowInEasing),
+                    repeatMode = RepeatMode.Restart
+                ),
+                label = "orbRippleScale"
+            )
+            val rippleAlpha by infinite.animateFloat(
+                initialValue = 0.45f,
+                targetValue = 0f,
+                animationSpec = infiniteRepeatable(
+                    animation = tween(durationMillis = 2000, easing = FastOutSlowInEasing),
+                    repeatMode = RepeatMode.Restart
+                ),
+                label = "orbRippleAlpha"
+            )
+
             Canvas(modifier = Modifier.fillMaxSize()) {
                 val center = Offset(size.width / 2f, size.height / 2f)
                 val baseRadius = size.minDimension * 0.40f
@@ -1160,48 +1200,52 @@ fun Modifier.bouncyCombinedClickable(
 
 /**
  * Subtle breathing status dot used when the proxy core or live radar is active.
+ * Pass [active] = false when idle or minimized to render a static status dot with zero 60fps wakeups.
  */
 @Composable
 fun LivePulseDot(
     color: Color,
     dotSize: Dp = 7.dp,
+    active: Boolean = true,
     modifier: Modifier = Modifier,
 ) {
-    val infiniteTransition = rememberInfiniteTransition(label = "livePulse")
-    val haloScale by infiniteTransition.animateFloat(
-        initialValue = 1f,
-        targetValue = 2.2f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 1500, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Restart
-        ),
-        label = "haloScale"
-    )
-    val haloAlpha by infiniteTransition.animateFloat(
-        initialValue = 0.50f,
-        targetValue = 0f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 1500, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Restart
-        ),
-        label = "haloAlpha"
-    )
-
     Box(
         contentAlignment = Alignment.Center,
         modifier = modifier.size(dotSize * 2.2f)
     ) {
-        Box(
-            modifier = Modifier
-                .size(dotSize)
-                .graphicsLayer {
-                    scaleX = haloScale
-                    scaleY = haloScale
-                    alpha = haloAlpha
-                }
-                .clip(CircleShape)
-                .background(color)
-        )
+        if (active) {
+            val infiniteTransition = rememberInfiniteTransition(label = "livePulse")
+            val haloScale by infiniteTransition.animateFloat(
+                initialValue = 1f,
+                targetValue = 2.2f,
+                animationSpec = infiniteRepeatable(
+                    animation = tween(durationMillis = 1500, easing = FastOutSlowInEasing),
+                    repeatMode = RepeatMode.Restart
+                ),
+                label = "haloScale"
+            )
+            val haloAlpha by infiniteTransition.animateFloat(
+                initialValue = 0.50f,
+                targetValue = 0f,
+                animationSpec = infiniteRepeatable(
+                    animation = tween(durationMillis = 1500, easing = FastOutSlowInEasing),
+                    repeatMode = RepeatMode.Restart
+                ),
+                label = "haloAlpha"
+            )
+
+            Box(
+                modifier = Modifier
+                    .size(dotSize)
+                    .graphicsLayer {
+                        scaleX = haloScale
+                        scaleY = haloScale
+                        alpha = haloAlpha
+                    }
+                    .clip(CircleShape)
+                    .background(color)
+            )
+        }
         Box(
             modifier = Modifier
                 .size(dotSize)

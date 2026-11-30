@@ -1,10 +1,8 @@
 package com.github.kr328.clash.design.util
 
-import android.app.UiModeManager
 import android.content.Context
-import android.content.pm.PackageManager
-import android.content.res.Configuration
 import android.view.KeyEvent
+import com.github.kr328.clash.common.util.TvDeviceInfo
 
 object TvCompat {
     @Volatile
@@ -12,18 +10,7 @@ object TvCompat {
 
     fun isTelevision(context: Context): Boolean {
         if (dpadSessionActive) return true
-        val uiModeManager = context.getSystemService(Context.UI_MODE_SERVICE) as? UiModeManager
-        if (uiModeManager?.currentModeType == Configuration.UI_MODE_TYPE_TELEVISION) {
-            return true
-        }
-        val pm = context.packageManager
-        if (pm.hasSystemFeature(PackageManager.FEATURE_LEANBACK)) {
-            return true
-        }
-        if (!pm.hasSystemFeature(PackageManager.FEATURE_TOUCHSCREEN)) {
-            return true
-        }
-        return false
+        return TvDeviceInfo.isTelevisionHardware(context)
     }
 
     fun isDpadKey(keyCode: Int): Boolean {

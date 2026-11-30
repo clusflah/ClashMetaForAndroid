@@ -35,6 +35,7 @@ import androidx.compose.ui.window.DialogProperties
 import androidx.core.content.getSystemService
 import com.github.kr328.clash.core.model.Proxy
 import com.github.kr328.clash.design.R as DesignR
+import com.github.kr328.clash.service.store.ServiceStore
 import com.github.kr328.clash.ui.HudDialogCard
 import com.github.kr328.clash.ui.theme.*
 import com.github.kr328.clash.util.withClash
@@ -219,6 +220,7 @@ private suspend fun probeHttp(
  */
 suspend fun runNodeDeepProbe(
     proxy: Proxy,
+    latencyTestUrl: String = ServiceStore.DEFAULT_DELAY_TEST_URL,
     onUpdate: (NodeProbeReport.() -> NodeProbeReport) -> Unit,
 ) = coroutineScope {
     val proxyName = proxy.name
@@ -230,11 +232,14 @@ suspend fun runNodeDeepProbe(
     }.getOrNull()
     onUpdate { copy(detail = detail) }
 
-    // 2. Direct Latency Probe (gstatic 204)
+    // 2. Direct Latency Probe (configured test URL)
     val latencyJob = async(Dispatchers.IO) {
+        val targetUrl = latencyTestUrl.trim().takeIf {
+            it.startsWith("http://") || it.startsWith("https://")
+        } ?: ServiceStore.DEFAULT_DELAY_TEST_URL
         val r = probeHttp(
             proxyName = proxyName,
-            url = "https://www.gstatic.com/generate_204",
+            url = targetUrl,
             timeoutMs = 6000,
             followRedirects = false
         )
@@ -1266,7 +1271,9 @@ private fun NodeInspectorBody(
     }
 
     LaunchedEffect(proxy.name, probeGeneration) {
-        runNodeDeepProbe(proxy) { reducer ->
+        val configuredUrl = runCatching { ServiceStore(context).delayTestUrl }
+            .getOrDefault(ServiceStore.DEFAULT_DELAY_TEST_URL)
+        runNodeDeepProbe(proxy, configuredUrl) { reducer ->
             report = report.reducer()
         }
     }

@@ -153,7 +153,11 @@ func QueryLiveRules(filterQuery string) *RulesSnapshot {
 		return nil
 	}
 
-	qLower := strings.ToLower(strings.TrimSpace(filterQuery))
+	summaryOnly := filterQuery == "__SUMMARY_ONLY__"
+	qLower := ""
+	if !summaryOnly {
+		qLower = strings.ToLower(strings.TrimSpace(filterQuery))
+	}
 	proxies := tunnel.Proxies()
 	ruleProviders := tunnel.RuleProviders()
 	resolvedCache := make(map[string]string, 32)
@@ -169,9 +173,12 @@ func QueryLiveRules(filterQuery string) *RulesSnapshot {
 		return leaf
 	}
 
-	capHint := len(rawRules)
-	if capHint > maxReturnedRules {
-		capHint = maxReturnedRules
+	capHint := 0
+	if !summaryOnly {
+		capHint = len(rawRules)
+		if capHint > maxReturnedRules {
+			capHint = maxReturnedRules
+		}
 	}
 	items := make([]*RuleItem, 0, capHint)
 	var totalHits uint64
@@ -199,7 +206,7 @@ func QueryLiveRules(filterQuery string) *RulesSnapshot {
 			totalHits += hitCount
 		}
 
-		if len(items) >= maxReturnedRules {
+		if summaryOnly || len(items) >= maxReturnedRules {
 			continue
 		}
 
@@ -367,8 +374,27 @@ func MatchLiveRules(rawTarget string, network string, dstPort int) *RuleMatchRes
 	var resolveOnce sync.Once
 	var resolvedIPStr string
 
+	res := &RuleMatchResult{
+		OK:                true,
+		Live:              true,
+		Mode:              modeStr,
+		NormalizedHost:    host,
+		Network:           netUpper,
+		Port:              port,
+		MatchedIndex:      -1,
+		AllMatchedIndices: make([]int, 0, 8),
+		MatchedRules:      make([]*RuleMatchHit, 0, 8),
+	}
+	if parsedIP.IsValid() {
+		res.NormalizedIP = parsedIP.String()
+	}
+
 	helper := C.RuleMatchHelper{
 		ResolveIP: func() {
+			// Skip expensive live DNS lookup if an earlier domain rule has already won routing
+			if res.Matched {
+				return
+			}
 			resolveOnce.Do(func() {
 				if metadata.Resolved() || metadata.Host == "" {
 					return
@@ -389,27 +415,12 @@ func MatchLiveRules(rawTarget string, network string, dstPort int) *RuleMatchRes
 				return false
 			}
 			for a := adapter; a != nil; a = a.Unwrap(metadata, false) {
-				if a.Type() == C.Pass {
+				if a.Type() == C.Pass || a.Type() == C.PassRule {
 					return true
 				}
 			}
 			return false
 		},
-	}
-
-	res := &RuleMatchResult{
-		OK:                true,
-		Live:              true,
-		Mode:              modeStr,
-		NormalizedHost:    host,
-		Network:           netUpper,
-		Port:              port,
-		MatchedIndex:      -1,
-		AllMatchedIndices: make([]int, 0, 8),
-		MatchedRules:      make([]*RuleMatchHit, 0, 8),
-	}
-	if parsedIP.IsValid() {
-		res.NormalizedIP = parsedIP.String()
 	}
 
 	for idx, r := range rawRules {
@@ -427,20 +438,21 @@ func MatchLiveRules(rawTarget string, network string, dstPort int) *RuleMatchRes
 		}
 
 		adapter, ok := proxies[ada]
-		if ok {
-			isPass := false
-			for a := adapter; a != nil; a = a.Unwrap(metadata, false) {
-				if a.Type() == C.Pass {
-					isPass = true
-					break
-				}
+		if !ok {
+			continue
+		}
+		isPass := false
+		for a := adapter; a != nil; a = a.Unwrap(metadata, false) {
+			if a.Type() == C.Pass || a.Type() == C.PassRule {
+				isPass = true
+				break
 			}
-			if isPass {
-				continue
-			}
-			if metadata.NetWork == C.UDP && !adapter.SupportUDP() {
-				continue
-			}
+		}
+		if isPass {
+			continue
+		}
+		if metadata.NetWork == C.UDP && !adapter.SupportUDP() {
+			continue
 		}
 
 		res.AllMatchedIndices = append(res.AllMatchedIndices, idx)
@@ -513,14 +525,7 @@ func QueryLiveSelectableNodes(customNames map[string]bool, chainNames map[string
 	}
 
 	extractDelay := func(px C.Proxy) int {
-		testURL := "https://www.gstatic.com/generate_204"
-		for k := range px.ExtraDelayHistories() {
-			if len(k) > 0 {
-				testURL = k
-				break
-			}
-		}
-		return int(px.LastDelayForTestUrl(testURL))
+		return ResolveProxyDelay(px)
 	}
 
 	// 1. Concrete proxies & selectable groups from top-level tunnel.Proxies()

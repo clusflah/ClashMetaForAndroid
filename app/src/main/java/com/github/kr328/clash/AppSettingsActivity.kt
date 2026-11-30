@@ -2,6 +2,7 @@ package com.github.kr328.clash
 
 import android.content.pm.PackageManager
 import android.os.Bundle
+import android.widget.Toast
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -10,6 +11,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -30,10 +32,15 @@ import com.github.kr328.clash.design.model.DarkMode
 import com.github.kr328.clash.design.store.UiStore.Companion.mainActivityAlias
 import com.github.kr328.clash.service.store.ServiceStore
 import com.github.kr328.clash.ui.BaseComposeActivity
+import com.github.kr328.clash.ui.DelayTestModeHudDialog
+import com.github.kr328.clash.ui.DelayTestUrlHudDialog
+import com.github.kr328.clash.ui.delayTestModeLabel
 import com.github.kr328.clash.ui.theme.*
 import com.github.kr328.clash.util.AppUpdateManager
 import com.github.kr328.clash.util.ApplicationObserver
 import com.github.kr328.clash.util.LinkOpener
+import com.github.kr328.clash.util.withClash
+import kotlinx.coroutines.launch
 
 private data class ChoiceDialogSpec<T>(
     val title: String,
@@ -68,6 +75,8 @@ class AppSettingsActivity : BaseComposeActivity() {
                     initialGoGc = srvStore.goGcPercent,
                     initialPreferMrs = srvStore.preferMrsBinary,
                     initialProviderHours = srvStore.backgroundProviderUpdateHours,
+                    initialDelayTestMode = srvStore.delayTestMode,
+                    initialDelayTestUrl = srvStore.delayTestUrl,
                     onBack = { finish() },
                     onChangeAutoRestart = ::writeAutoRestart,
                     onChangeDarkMode = { mode ->
@@ -96,6 +105,14 @@ class AppSettingsActivity : BaseComposeActivity() {
                     onChangeGoGc = { srvStore.goGcPercent = it },
                     onChangePreferMrs = { srvStore.preferMrsBinary = it },
                     onChangeProviderHours = { srvStore.backgroundProviderUpdateHours = it },
+                    onChangeDelayTestMode = { mode ->
+                        srvStore.delayTestMode = mode
+                        applyDelayTestConfigLive(mode, srvStore.delayTestUrl)
+                    },
+                    onChangeDelayTestUrl = { url ->
+                        srvStore.delayTestUrl = url
+                        applyDelayTestConfigLive(srvStore.delayTestMode, url)
+                    },
                     onCheckUpdate = {
                         AppUpdateManager.checkAndPromptUpdate(this@AppSettingsActivity, this@AppSettingsActivity)
                     },
@@ -128,6 +145,19 @@ class AppSettingsActivity : BaseComposeActivity() {
 
     override fun onServiceRecreated() {
         runningState = clashRunning
+    }
+
+    private fun applyDelayTestConfigLive(mode: String, url: String) {
+        launch {
+            runCatching {
+                withClash { setDelayTestConfig(mode, url) }
+            }
+            Toast.makeText(
+                this@AppSettingsActivity,
+                DesignR.string.opt_delay_applied_toast,
+                Toast.LENGTH_SHORT
+            ).show()
+        }
     }
 
     private fun recreateAllActivities() {
@@ -185,6 +215,8 @@ private fun AppSettingsHudScreen(
     initialGoGc: Int,
     initialPreferMrs: Boolean,
     initialProviderHours: Int,
+    initialDelayTestMode: String,
+    initialDelayTestUrl: String,
     onBack: () -> Unit,
     onChangeAutoRestart: (Boolean) -> Unit,
     onChangeDarkMode: (DarkMode) -> Unit,
@@ -198,6 +230,8 @@ private fun AppSettingsHudScreen(
     onChangeGoGc: (Int) -> Unit,
     onChangePreferMrs: (Boolean) -> Unit,
     onChangeProviderHours: (Int) -> Unit,
+    onChangeDelayTestMode: (String) -> Unit,
+    onChangeDelayTestUrl: (String) -> Unit,
     onCheckUpdate: () -> Unit,
     onOpenGithub: () -> Unit,
     onOpenReleases: () -> Unit,
@@ -217,8 +251,12 @@ private fun AppSettingsHudScreen(
     var goGc by remember { mutableIntStateOf(initialGoGc) }
     var preferMrs by remember { mutableStateOf(initialPreferMrs) }
     var providerHours by remember { mutableIntStateOf(initialProviderHours) }
+    var delayTestMode by remember { mutableStateOf(initialDelayTestMode) }
+    var delayTestUrl by remember { mutableStateOf(initialDelayTestUrl) }
 
     var activeDialog by remember { mutableStateOf<ChoiceDialogSpec<Any>?>(null) }
+    var showDelayModeDialog by remember { mutableStateOf(false) }
+    var showDelayUrlDialog by remember { mutableStateOf(false) }
 
     val darkOptions = listOf(
         DarkMode.Auto to stringResource(DesignR.string.follow_system_android_10),
@@ -423,6 +461,24 @@ private fun AppSettingsHudScreen(
                     )
                 }
 
+                // 2.5 Latency Test Settings Group (hot-applies immediately even while running)
+                HudPreferenceGroup(title = stringResource(DesignR.string.opt_delay_section_title)) {
+                    HudPreferenceRow(
+                        icon = Icons.Rounded.Speed,
+                        title = stringResource(DesignR.string.opt_delay_mode_title),
+                        subtitle = delayTestModeLabel(delayTestMode),
+                        showDivider = true,
+                        onClick = { showDelayModeDialog = true }
+                    )
+                    HudPreferenceRow(
+                        icon = Icons.Rounded.Link,
+                        title = stringResource(DesignR.string.opt_delay_url_title),
+                        subtitle = delayTestUrl,
+                        showDivider = false,
+                        onClick = { showDelayUrlDialog = true }
+                    )
+                }
+
                 // 3. Runtime Memory & Power Tuning Group
                 HudPreferenceGroup(title = stringResource(DesignR.string.opt_runtime_tuning)) {
                     if (running) {
@@ -577,7 +633,7 @@ private fun AppSettingsHudScreen(
                         onClick = onOpenGithub,
                         trailing = {
                             Icon(
-                                Icons.Rounded.OpenInNew,
+                                Icons.AutoMirrored.Rounded.OpenInNew,
                                 contentDescription = null,
                                 tint = MaterialTheme.colorScheme.outline,
                                 modifier = Modifier.size(16.dp)
@@ -592,7 +648,7 @@ private fun AppSettingsHudScreen(
                         onClick = onOpenReleases,
                         trailing = {
                             Icon(
-                                Icons.Rounded.OpenInNew,
+                                Icons.AutoMirrored.Rounded.OpenInNew,
                                 contentDescription = null,
                                 tint = MaterialTheme.colorScheme.outline,
                                 modifier = Modifier.size(16.dp)
@@ -646,6 +702,30 @@ private fun AppSettingsHudScreen(
                         Text(stringResource(DesignR.string.cancel))
                     }
                 }
+            )
+        }
+
+        if (showDelayModeDialog) {
+            DelayTestModeHudDialog(
+                selectedMode = delayTestMode,
+                onSelect = { nextMode ->
+                    delayTestMode = nextMode
+                    showDelayModeDialog = false
+                    onChangeDelayTestMode(nextMode)
+                },
+                onDismiss = { showDelayModeDialog = false }
+            )
+        }
+
+        if (showDelayUrlDialog) {
+            DelayTestUrlHudDialog(
+                initialUrl = delayTestUrl,
+                onConfirm = { nextUrl ->
+                    delayTestUrl = nextUrl
+                    showDelayUrlDialog = false
+                    onChangeDelayTestUrl(nextUrl)
+                },
+                onDismiss = { showDelayUrlDialog = false }
             )
         }
     }

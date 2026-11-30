@@ -219,14 +219,15 @@ class LanRemoteInputServer(
         var lastError: Exception? = null
 
         for (port in candidatePorts) {
+            val ss = ServerSocket()
             try {
-                val ss = ServerSocket()
                 ss.reuseAddress = true
                 ss.bind(InetSocketAddress("0.0.0.0", port))
                 serverSocket = ss
                 boundPort = ss.localPort
                 break
             } catch (e: Exception) {
+                runCatching { ss.close() }
                 lastError = e
             }
         }

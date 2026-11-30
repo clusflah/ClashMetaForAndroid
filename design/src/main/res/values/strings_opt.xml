@@ -135,6 +135,7 @@
     <string name="opt_providers_days_ago">%1$d d ago</string>
     <string name="opt_settings_hub_core">Core &amp; Network</string>
     <string name="opt_settings_hub_automation">Overrides &amp; Sync</string>
+    <string name="opt_settings_profiles_sub">Manage subscriptions, local YAML files &amp; LAN push</string>
     <string name="opt_settings_app_sub">Auto-start, theme, font, language &amp; Go runtime</string>
     <string name="opt_settings_net_sub">VPN routing, DNS hijack, TUN stack &amp; per-app proxy</string>
     <string name="opt_settings_override_sub">Ports, sniffer &amp; base core session overrides</string>
@@ -640,4 +641,50 @@
     <string name="opt_a11y_qr_recent_domains">Recent Domains of %1$s</string>
     <string name="opt_a11y_qhud_tap_rule_hint">Tap connection or log to quick-add rule</string>
     <string name="opt_a11y_scene_mode_toast">App scene switched to %1$s (%2$s)</string>
+
+    <!-- Profiles HUD Redesign -->
+    <string name="opt_profiles_subtitle_count">%1$d PROFILES</string>
+    <string name="opt_profiles_active_badge">ACTIVE</string>
+    <string name="opt_profiles_unsaved_badge">UNSAVED</string>
+    <string name="opt_profiles_empty_title">No Profiles Yet</string>
+    <string name="opt_profiles_empty_desc">Add a subscription URL, import a local YAML file, or push one from your phone over LAN.</string>
+    <string name="opt_profiles_btn_edit_yaml">Edit YAML</string>
+    <string name="opt_profiles_btn_view_yaml">View YAML</string>
+    <string name="opt_profiles_btn_files">Files</string>
+    <string name="opt_profiles_btn_properties">Properties</string>
+    <string name="opt_profiles_btn_more">More</string>
+    <string name="opt_profiles_yaml_committed">Config saved and applied</string>
+    <string name="opt_profiles_yaml_commit_failed">Saved draft, but validation failed: %1$s</string>
+    <string name="opt_profiles_delete_confirm_title">Delete Profile</string>
+    <string name="opt_profiles_delete_confirm_msg">Delete \"%1$s\"? This cannot be undone.</string>
+    <string name="opt_profiles_copy_url">Copy URL</string>
+    <string name="opt_profiles_url_copied">Subscription URL copied</string>
+    <string name="opt_profiles_expire_prefix">Exp %1$s</string>
+    <string name="opt_profiles_menu_title">Profile Actions</string>
+    <string name="opt_profiles_duplicate_editable">Duplicate as Local File</string>
+
+    <!-- Delay Test Method & Test URL -->
+    <string name="opt_delay_section_title">Latency Test</string>
+    <string name="opt_delay_mode_title">Latency Test Method</string>
+    <string name="opt_delay_mode_http">Standard HTTP</string>
+    <string name="opt_delay_mode_http_desc">Single HTTP HEAD request including tunnel &amp; TLS handshake time</string>
+    <string name="opt_delay_mode_unified">Unified Delay</string>
+    <string name="opt_delay_mode_unified_desc">Reuses tunnel for a 2nd request to eliminate handshake skew across protocols</string>
+    <string name="opt_delay_mode_tcp">TCP Handshake (TCP Ping)</string>
+    <string name="opt_delay_mode_tcp_desc">Measures proxy dial / TCP connection time only without HTTP requests</string>
+    <string name="opt_delay_mode_short_http">HTTP</string>
+    <string name="opt_delay_mode_short_unified">Unified</string>
+    <string name="opt_delay_mode_short_tcp">TCP</string>
+    <string name="opt_delay_url_title">Latency Test URL</string>
+    <string name="opt_delay_url_presets">Quick Presets</string>
+    <string name="opt_delay_url_custom_label">Custom Test URL</string>
+    <string name="opt_delay_url_invalid">Please enter a valid http:// or https:// URL</string>
+    <string name="opt_delay_url_reset">Reset Default</string>
+    <string name="opt_delay_config_title">Latency Test Settings</string>
+    <string name="opt_delay_save_and_test">Save &amp; Test</string>
+    <string name="opt_delay_applied_toast">Latency test settings updated</string>
+    <string name="opt_proxy_delay_pill_fmt">Test: %1$s</string>
+    <string name="opt_prop_edit_yaml_sub">Directly edit or inspect config.yaml in built-in YAML editor</string>
+    <string name="opt_a11y_launch_qhud_btn">Open Floating Quick HUD Now</string>
+    <string name="opt_net_related_section">Related Routing &amp; Diagnostics</string>
 </resources>

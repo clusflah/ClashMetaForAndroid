@@ -17,6 +17,7 @@ import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withContext
 import kotlin.coroutines.resume
 
 class MetaFeatureSettingsDesign(
@@ -30,8 +31,25 @@ class MetaFeatureSettingsDesign(
     private val binding = DesignSettingsMetaFeatureBinding
         .inflate(context.layoutInflater, context.root, false)
 
+    private lateinit var geoIpPreference: ClickablePreference
+    private lateinit var geoSitePreference: ClickablePreference
+    private lateinit var countryPreference: ClickablePreference
+    private lateinit var asnPreference: ClickablePreference
+
     override val root: View
         get() = binding.root
+
+    suspend fun patchGeoFilesStatus(
+        geoIp: CharSequence,
+        geoSite: CharSequence,
+        country: CharSequence,
+        asn: CharSequence,
+    ) = withContext(Dispatchers.Main) {
+        geoIpPreference.summary = geoIp
+        geoSitePreference.summary = geoSite
+        countryPreference.summary = country
+        asnPreference.summary = asn
+    }
 
     suspend fun requestResetConfirm(): Boolean {
         return suspendCancellableCoroutine { ctx ->
@@ -306,37 +324,37 @@ class MetaFeatureSettingsDesign(
 
             category(R.string.geox_files)
 
-            clickable (
+            geoIpPreference = clickable(
                 title = R.string.import_geoip_file,
                 summary = R.string.press_to_import,
-            ){
+            ) {
                 clicked {
                     requests.trySend(Request.ImportGeoIp)
                 }
             }
 
-            clickable (
+            geoSitePreference = clickable(
                 title = R.string.import_geosite_file,
                 summary = R.string.press_to_import,
-            ){
+            ) {
                 clicked {
                     requests.trySend(Request.ImportGeoSite)
                 }
             }
 
-            clickable (
+            countryPreference = clickable(
                 title = R.string.import_country_file,
                 summary = R.string.press_to_import,
-            ){
+            ) {
                 clicked {
                     requests.trySend(Request.ImportCountry)
                 }
             }
-            
-            clickable (
+
+            asnPreference = clickable(
                 title = R.string.import_asn_file,
                 summary = R.string.press_to_import,
-            ){
+            ) {
                 clicked {
                     requests.trySend(Request.ImportASN)
                 }

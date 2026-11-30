@@ -9,12 +9,14 @@ import kotlinx.serialization.encoding.CompositeDecoder
 import kotlinx.serialization.encoding.CompositeEncoder
 import kotlinx.serialization.encoding.Decoder
 import kotlinx.serialization.encoding.Encoder
-import kotlinx.serialization.modules.EmptySerializersModule
 import kotlinx.serialization.modules.SerializersModule
 
 object Parcelizer {
+    private val EMPTY_SERIALIZERS_MODULE: SerializersModule = SerializersModule {}
+
     private class ParcelDecoder(private val parcel: Parcel) : Decoder, CompositeDecoder {
-        override val serializersModule: SerializersModule = SerializersModule {}
+        override val serializersModule: SerializersModule
+            get() = EMPTY_SERIALIZERS_MODULE
 
         @ExperimentalSerializationApi
         override fun decodeSequentially(): Boolean = true
@@ -121,7 +123,8 @@ object Parcelizer {
     }
 
     private class ParcelEncoder(private val parcel: Parcel) : Encoder, CompositeEncoder {
-        override val serializersModule: SerializersModule = SerializersModule {}
+        override val serializersModule: SerializersModule
+            get() = EMPTY_SERIALIZERS_MODULE
 
         override fun encodeBooleanElement(
             descriptor: SerialDescriptor,

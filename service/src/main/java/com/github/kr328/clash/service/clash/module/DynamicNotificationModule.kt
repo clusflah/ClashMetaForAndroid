@@ -18,7 +18,7 @@ class DynamicNotificationModule(service: Service) : Module<Unit>(service) {
     private val notificationManager = NotificationManagerCompat.from(service)
 
     private fun pushUpdate(forceTopology: Boolean = false) {
-        val notification = engine.buildNotification(forceTopologyRefresh = forceTopology)
+        val notification = engine.buildNotificationIfChanged(forceTopologyRefresh = forceTopology) ?: return
         notificationManager.notify(R.id.nf_clash_status, notification)
     }
 

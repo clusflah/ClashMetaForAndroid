@@ -12,11 +12,14 @@ import android.os.SystemClock
 import android.view.KeyEvent
 import android.view.accessibility.AccessibilityEvent
 import androidx.core.content.getSystemService
+import com.github.kr328.clash.common.Global
 import com.github.kr328.clash.common.log.Log
 import com.github.kr328.clash.design.util.TvCompat
 import com.github.kr328.clash.service.store.ServiceStore
 import com.github.kr328.clash.util.ForegroundAppTracker
 import com.github.kr328.clash.util.OnDemandMonitor
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlin.math.abs
 
 /**
@@ -95,7 +98,10 @@ class CmfaAccessibilityService : AccessibilityService() {
                 serviceInfo = info
             }
         }
-        refreshConfigCache(this)
+        val appCtx = applicationContext
+        Global.launch(Dispatchers.IO) {
+            refreshConfigCache(appCtx)
+        }
         ForegroundAppTracker.onServiceStateChanged(this, true)
         OnDemandMonitor.start(this)
         Log.i("CmfaAccessibilityService connected")
@@ -113,13 +119,15 @@ class CmfaAccessibilityService : AccessibilityService() {
     override fun onKeyEvent(event: KeyEvent): Boolean {
         val keyCode = event.keyCode
         val action = event.action
+        val capture = ForegroundAppTracker.remoteKeyCaptureListener
 
-        if (action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
+        if (action == KeyEvent.ACTION_DOWN && event.repeatCount == 0 &&
+            (ForegroundAppTracker.observeHardwareKeysEnabled || capture != null)
+        ) {
             ForegroundAppTracker.onObservedHardwareKey(keyCode)
         }
 
         // 1. Allow custom remote key recorder dialog in Smart Scenes settings to capture key press
-        val capture = ForegroundAppTracker.remoteKeyCaptureListener
         if (capture != null && !ForegroundAppTracker.isReservedNavigationKey(keyCode)) {
             if (action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
                 if (capture.invoke(keyCode)) {
@@ -132,33 +140,54 @@ class CmfaAccessibilityService : AccessibilityService() {
             }
         }
 
-        // Never trigger overlays on locked screen
-        if (getSystemService<KeyguardManager>()?.isKeyguardLocked == true) {
-            return false
-        }
-
-        // 2. Phone Volume Key Trigger
-        if (keyCode == KeyEvent.KEYCODE_VOLUME_UP || keyCode == KeyEvent.KEYCODE_VOLUME_DOWN) {
-            if (cachedPhoneVolumeChordEnabled) {
-                return handleVolumeKeyTrigger(event)
-            }
-            return false
-        }
-
         // Consume matching ACTION_UP for non-volume keys whose ACTION_DOWN we consumed
         if (action == KeyEvent.ACTION_UP && consumedNonVolKeyUpCode == keyCode) {
             consumedNonVolKeyUpCode = 0
             return true
         }
 
+        // Fast-path filter: ignore 99.9% of regular D-Pad / keyboard keys BEFORE touching KeyguardManager IPC
+        val isVolumeTrigger = (keyCode == KeyEvent.KEYCODE_VOLUME_UP || keyCode == KeyEvent.KEYCODE_VOLUME_DOWN) &&
+            cachedPhoneVolumeChordEnabled
+        val isTvTrigger = cachedTvShortcutEnabled && isTvShortcutCandidateKey(keyCode)
+        if (!isVolumeTrigger && !isTvTrigger) {
+            return false
+        }
+
+        // Never trigger overlays on locked screen
+        if (getSystemService<KeyguardManager>()?.isKeyguardLocked == true) {
+            return false
+        }
+
+        // 2. Phone Volume Key Trigger
+        if (isVolumeTrigger) {
+            return handleVolumeKeyTrigger(event)
+        }
+
         // 3. TV Remote 1-Key Quick HUD Shortcut
-        if (cachedTvShortcutEnabled) {
+        if (isTvTrigger) {
             if (handleTvRemoteShortcut(event)) {
                 return true
             }
         }
 
         return false
+    }
+
+    private fun isTvShortcutCandidateKey(keyCode: Int): Boolean {
+        return when (cachedTvShortcutPreset) {
+            "double_menu", "long_menu" -> keyCode == KeyEvent.KEYCODE_MENU
+            "prog_red" -> keyCode == KeyEvent.KEYCODE_PROG_RED
+            "prog_green" -> keyCode == KeyEvent.KEYCODE_PROG_GREEN
+            "prog_yellow" -> keyCode == KeyEvent.KEYCODE_PROG_YELLOW
+            "prog_blue" -> keyCode == KeyEvent.KEYCODE_PROG_BLUE
+            "info" -> keyCode == KeyEvent.KEYCODE_INFO || keyCode == KeyEvent.KEYCODE_GUIDE
+            "custom" -> {
+                val target = cachedTvShortcutCustomKeyCode
+                target > 0 && keyCode == target
+            }
+            else -> false
+        }
     }
 
     private fun adjustVolumeStep(direction: Int) {

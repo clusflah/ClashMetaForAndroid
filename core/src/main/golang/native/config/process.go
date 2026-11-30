@@ -218,11 +218,14 @@ func patchLoopbackRules(cfg *config.RawConfig, _ string) error {
 	hasV4 := false
 	hasV6 := false
 	for _, r := range cfg.Rule {
-		u := strings.ToUpper(strings.TrimSpace(r))
-		if strings.HasPrefix(u, "IP-CIDR,127.0.0.0/8,") {
+		t := strings.TrimSpace(r)
+		if !hasV4 && len(t) >= 20 && strings.EqualFold(t[:20], "IP-CIDR,127.0.0.0/8,") {
 			hasV4 = true
-		} else if strings.HasPrefix(u, "IP-CIDR6,::1/128,") {
+		} else if !hasV6 && len(t) >= 17 && strings.EqualFold(t[:17], "IP-CIDR6,::1/128,") {
 			hasV6 = true
+		}
+		if hasV4 && hasV6 {
+			break
 		}
 	}
 

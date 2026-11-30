@@ -53,13 +53,16 @@ import com.github.kr328.clash.ui.HudComposeDialog
 import com.github.kr328.clash.ui.HudModalPrimaryButton
 import com.github.kr328.clash.ui.HudModalSecondaryButton
 import com.github.kr328.clash.ui.theme.*
+import com.github.kr328.clash.common.util.intent
 import com.github.kr328.clash.util.RemoteInputController
 import com.github.kr328.clash.util.withClash
 import com.github.kr328.clash.util.withProfile
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 
 enum class RuleCategoryFilter {
@@ -142,6 +145,12 @@ class RulesActivity : BaseComposeActivity() {
                                 onStateChanged = { reloadRules(searchQuery) }
                             )
                         }
+                    },
+                    onOpenConnections = {
+                        startActivity(ConnectionsActivity::class.intent)
+                    },
+                    onOpenExtendedOverride = {
+                        startActivity(ExtendedOverrideActivity::class.intent)
                     },
                     onSelectTab = { tab -> activeTab = tab },
                     onSearchChange = { q ->
@@ -277,7 +286,7 @@ class RulesActivity : BaseComposeActivity() {
         launch {
             while (isActive) {
                 delay(3000)
-                if (clashRunning && activeTab == 0 && !matchingInProgress) {
+                if (isActivityStarted && clashRunning && activeTab == 0 && !matchingInProgress) {
                     reloadRulesQuietly(searchQuery)
                 }
             }
@@ -328,9 +337,13 @@ class RulesActivity : BaseComposeActivity() {
         val effectiveBackendFilter = if (snapshot.totalCount > 4000) filterForLargeSet else ""
         val snap = runCatching {
             val raw = withClash { queryRulesJson(effectiveBackendFilter) }
-            json.decodeFromString(RulesSnapshot.serializer(), raw)
+            withContext(Dispatchers.Default) {
+                json.decodeFromString(RulesSnapshot.serializer(), raw)
+            }
         }.getOrDefault(RulesSnapshot())
-        snapshot = snap
+        if (snap != snapshot) {
+            snapshot = snap
+        }
     }
 
     private fun executeMatchTest(target: String, network: String) {
@@ -341,7 +354,9 @@ class RulesActivity : BaseComposeActivity() {
             try {
                 val res = runCatching {
                     val raw = withClash { matchRuleJson(trimmed, network, 443) }
-                    json.decodeFromString(RuleMatchResult.serializer(), raw)
+                    withContext(Dispatchers.Default) {
+                        json.decodeFromString(RuleMatchResult.serializer(), raw)
+                    }
                 }.getOrElse {
                     RuleMatchResult(ok = false, error = it.message ?: "Match error")
                 }
@@ -419,6 +434,8 @@ private fun RulesScreen(
     onRefresh: () -> Unit,
     onOpenQuickRules: () -> Unit,
     onOpenRemote: () -> Unit,
+    onOpenConnections: () -> Unit,
+    onOpenExtendedOverride: () -> Unit,
     onSelectTab: (Int) -> Unit,
     onSearchChange: (String) -> Unit,
     onSelectCategory: (RuleCategoryFilter) -> Unit,
@@ -529,6 +546,19 @@ private fun RulesScreen(
                                     tint = ext.accentCyan
                                 )
                             }
+                        }
+                        IconButton(onClick = onOpenConnections, modifier = Modifier.tvFocusHighlight(24)) {
+                            Icon(
+                                Icons.Rounded.SwapVert,
+                                contentDescription = stringResource(DesignR.string.opt_connections),
+                                tint = ext.accentViolet
+                            )
+                        }
+                        IconButton(onClick = onOpenExtendedOverride, modifier = Modifier.tvFocusHighlight(24)) {
+                            Icon(
+                                Icons.Rounded.Tune,
+                                contentDescription = stringResource(DesignR.string.opt_extended_override),
+                            )
                         }
                         IconButton(onClick = onOpenRemote, modifier = Modifier.tvFocusHighlight(24)) {
                             Icon(

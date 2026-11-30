@@ -1,6 +1,7 @@
 package com.github.kr328.clash
 
 import android.view.KeyEvent
+import androidx.activity.result.contract.ActivityResultContracts
 import com.github.kr328.clash.common.util.intent
 import com.github.kr328.clash.common.util.setUUID
 import com.github.kr328.clash.common.util.uuid
@@ -8,6 +9,7 @@ import com.github.kr328.clash.design.PropertiesDesign
 import com.github.kr328.clash.design.R
 import com.github.kr328.clash.design.ui.ToastDuration
 import com.github.kr328.clash.design.util.showExceptionToast
+import com.github.kr328.clash.remote.FilesClient
 import com.github.kr328.clash.service.model.Profile
 import com.github.kr328.clash.util.RemoteInputController
 import com.github.kr328.clash.util.withProfile
@@ -59,6 +61,21 @@ class PropertiesActivity : BaseActivity<PropertiesDesign>() {
                 }
                 design.requests.onReceive {
                     when (it) {
+                        PropertiesDesign.Request.EditYaml -> {
+                            val docUri = FilesClient(this@PropertiesActivity)
+                                .buildDocumentUri("$uuid/config.yaml")
+                            val readOnly = design.profile.type == Profile.Type.Url
+                            val titleName = design.profile.name.ifBlank { "config.yaml" }
+                            startActivityForResult(
+                                ActivityResultContracts.StartActivityForResult(),
+                                YamlEditorActivity.createIntent(
+                                    context = this@PropertiesActivity,
+                                    uri = docUri,
+                                    title = "$titleName · config.yaml",
+                                    readOnly = readOnly,
+                                )
+                            )
+                        }
                         PropertiesDesign.Request.BrowseFiles -> {
                             startActivity(FilesActivity::class.intent.setUUID(uuid))
                         }

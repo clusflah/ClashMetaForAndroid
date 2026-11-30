@@ -13,9 +13,12 @@ import com.github.kr328.clash.common.constants.Intents
 import com.github.kr328.clash.core.Clash
 import com.github.kr328.clash.core.model.TunnelState
 import com.github.kr328.clash.design.R as DesignR
+import com.github.kr328.clash.remote.Remote
 import com.github.kr328.clash.remote.StatusClient
+import com.github.kr328.clash.service.remote.IClashManager
 import com.github.kr328.clash.util.withClash
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 
 class ClashAppWidgetProvider : AppWidgetProvider() {
 
@@ -34,18 +37,16 @@ class ClashAppWidgetProvider : AppWidgetProvider() {
                 val pendingResult = goAsync()
                 Global.launch {
                     try {
-                        runCatching {
-                            withClash {
-                                val current = queryTunnelState().mode
-                                val next = when (current) {
-                                    TunnelState.Mode.Rule -> TunnelState.Mode.Global
-                                    TunnelState.Mode.Global -> TunnelState.Mode.Direct
-                                    else -> TunnelState.Mode.Rule
-                                }
-                                val o = queryOverride(Clash.OverrideSlot.Session)
-                                o.mode = next
-                                patchOverride(Clash.OverrideSlot.Session, o)
+                        withBoundClash {
+                            val current = queryTunnelState().mode
+                            val next = when (current) {
+                                TunnelState.Mode.Rule -> TunnelState.Mode.Global
+                                TunnelState.Mode.Global -> TunnelState.Mode.Direct
+                                else -> TunnelState.Mode.Rule
                             }
+                            val o = queryOverride(Clash.OverrideSlot.Session)
+                            o.mode = next
+                            patchOverride(Clash.OverrideSlot.Session, o)
                         }
                         requestUpdate(context)
                     } finally {
@@ -62,6 +63,17 @@ class ClashAppWidgetProvider : AppWidgetProvider() {
     companion object {
         fun actionCycleMode(context: Context) = "${context.packageName}.widget.CYCLE_MODE"
         fun actionRefresh(context: Context) = "${context.packageName}.widget.REFRESH"
+
+        private suspend fun <T> withBoundClash(block: suspend IClashManager.() -> T): T? {
+            Remote.acquireOverlayBinding()
+            return try {
+                withTimeoutOrNull(2500L) {
+                    runCatching { withClash { block() } }.getOrNull()
+                }
+            } finally {
+                Remote.releaseOverlayBinding()
+            }
+        }
 
         fun requestUpdate(context: Context) {
             val manager = AppWidgetManager.getInstance(context)
@@ -86,7 +98,7 @@ class ClashAppWidgetProvider : AppWidgetProvider() {
                 val currentProfile = runCatching { StatusClient(context).currentProfile() }.getOrNull()
                 val running = currentProfile != null
                 val mode = if (running) {
-                    runCatching { withClash { queryTunnelState().mode } }.getOrDefault(TunnelState.Mode.Rule)
+                    withBoundClash { queryTunnelState().mode } ?: TunnelState.Mode.Rule
                 } else {
                     TunnelState.Mode.Rule
                 }

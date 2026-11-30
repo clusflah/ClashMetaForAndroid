@@ -7,6 +7,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
@@ -42,6 +43,7 @@ class SettingsActivity : BaseComposeActivity() {
                     currentVersionTag = AppUpdateManager.currentReleaseTag(),
                     cachedRelease = cachedRelease,
                     onBack = { finish() },
+                    onStartProfiles = { startActivity(ProfilesActivity::class.intent) },
                     onStartApp = { startActivity(AppSettingsActivity::class.intent) },
                     onStartNetwork = { startActivity(NetworkSettingsActivity::class.intent) },
                     onStartOverride = { startActivity(OverrideSettingsActivity::class.intent) },
@@ -83,6 +85,7 @@ private fun SettingsHubHudScreen(
     currentVersionTag: String,
     cachedRelease: AppUpdateManager.ReleaseInfo?,
     onBack: () -> Unit,
+    onStartProfiles: () -> Unit,
     onStartApp: () -> Unit,
     onStartNetwork: () -> Unit,
     onStartOverride: () -> Unit,
@@ -134,12 +137,19 @@ private fun SettingsHubHudScreen(
             ) {
                 HudPreferenceGroup(title = stringResource(DesignR.string.opt_settings_hub_core)) {
                     HudPreferenceRow(
+                        icon = Icons.Rounded.Description,
+                        title = stringResource(DesignR.string.opt_tile_profiles),
+                        subtitle = stringResource(DesignR.string.opt_settings_profiles_sub),
+                        showDivider = true,
+                        onClick = onStartProfiles,
+                        modifier = Modifier.focusRequester(firstFocus)
+                    )
+                    HudPreferenceRow(
                         icon = Icons.Rounded.AppSettingsAlt,
                         title = stringResource(DesignR.string.app),
                         subtitle = stringResource(DesignR.string.opt_settings_app_sub),
                         showDivider = true,
-                        onClick = onStartApp,
-                        modifier = Modifier.focusRequester(firstFocus)
+                        onClick = onStartApp
                     )
                     HudPreferenceRow(
                         icon = Icons.Rounded.Lan,
@@ -189,11 +199,12 @@ private fun SettingsHubHudScreen(
                 }
 
                 HudPreferenceGroup(title = stringResource(DesignR.string.opt_settings_hub_about)) {
+                    val activeUpdate = cachedRelease?.takeIf { it.hasUpdate }
                     HudPreferenceRow(
                         icon = Icons.Rounded.SystemUpdateAlt,
                         title = stringResource(DesignR.string.tv_check_update),
-                        subtitle = if (hasNewVersion && cachedRelease != null) {
-                            stringResource(DesignR.string.opt_update_found_ver, cachedRelease.tagName, currentVersionTag)
+                        subtitle = if (activeUpdate != null) {
+                            stringResource(DesignR.string.opt_update_found_ver, activeUpdate.tagName, currentVersionTag)
                         } else {
                             stringResource(DesignR.string.opt_update_current_ver, currentVersionTag)
                         },
@@ -211,7 +222,7 @@ private fun SettingsHubHudScreen(
                         onClick = onOpenGithubRepo,
                         trailing = {
                             Icon(
-                                Icons.Rounded.OpenInNew,
+                                Icons.AutoMirrored.Rounded.OpenInNew,
                                 contentDescription = null,
                                 tint = MaterialTheme.colorScheme.outline,
                                 modifier = Modifier.size(16.dp)
@@ -226,7 +237,7 @@ private fun SettingsHubHudScreen(
                         onClick = onOpenGithubReleases,
                         trailing = {
                             Icon(
-                                Icons.Rounded.OpenInNew,
+                                Icons.AutoMirrored.Rounded.OpenInNew,
                                 contentDescription = null,
                                 tint = MaterialTheme.colorScheme.outline,
                                 modifier = Modifier.size(16.dp)

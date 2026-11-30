@@ -261,9 +261,13 @@ class NetworkDiagnosticsActivity : BaseComposeActivity() {
 
             // 4. Connectivity & Exit IP / Geo Lookup
             val exitItem = withContext(Dispatchers.IO) {
+                val testUrl = ServiceStore(this@NetworkDiagnosticsActivity).delayTestUrl
+                    .trim()
+                    .takeIf { it.startsWith("http://") || it.startsWith("https://") }
+                    ?: ServiceStore.DEFAULT_DELAY_TEST_URL
                 val t0 = System.currentTimeMillis()
                 val http204 = runCatching {
-                    val conn = URL("https://www.gstatic.com/generate_204").openConnection() as HttpURLConnection
+                    val conn = URL(testUrl).openConnection() as HttpURLConnection
                     conn.connectTimeout = 5000
                     conn.readTimeout = 5000
                     conn.instanceFollowRedirects = false
@@ -440,7 +444,7 @@ private fun DiagnosticsScreen(
                     .fillMaxSize()
                     .padding(padding)
             ) {
-                itemsIndexed(items) { index, item ->
+                itemsIndexed(items, key = { _, item -> item.title }) { index, item ->
                     val (icon, tint, badgeText) = when (item.status) {
                         DiagStatus.PASS -> Triple(
                             Icons.Rounded.CheckCircle,

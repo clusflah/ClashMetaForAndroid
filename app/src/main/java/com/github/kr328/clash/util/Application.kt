@@ -73,9 +73,13 @@ fun Context.verifyApk(): Boolean {
         val apkAbi = sources
             .asSequence()
             .filter { File(it).exists() }
-            .flatMap { ZipFile(it).entries().asSequence() }
-            .mapNotNull { regexNativeLibrary.matchEntire(it.name) }
-            .mapNotNull { it.groups[1]?.value }
+            .flatMap { path ->
+                ZipFile(path).use { zf ->
+                    zf.entries().asSequence()
+                        .mapNotNull { regexNativeLibrary.matchEntire(it.name)?.groups?.get(1)?.value }
+                        .toList()
+                }.asSequence()
+            }
             .toSet()
 
         availableAbi.intersect(apkAbi).isNotEmpty()

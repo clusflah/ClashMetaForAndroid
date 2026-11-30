@@ -20,6 +20,7 @@ import kotlin.coroutines.resume
 class PropertiesDesign(context: Context) : Design<PropertiesDesign.Request>(context) {
     sealed class Request {
         object Commit : Request()
+        object EditYaml : Request()
         object BrowseFiles : Request()
         object RemoteInput : Request()
     }
@@ -162,6 +163,10 @@ class PropertiesDesign(context: Context) : Design<PropertiesDesign.Request>(cont
 
     fun requestCommit() {
         requests.trySend(Request.Commit)
+    }
+
+    fun requestEditYaml() {
+        requests.trySend(Request.EditYaml)
     }
 
     fun requestBrowseFiles() {

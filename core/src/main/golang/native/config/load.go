@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"cfa/native/app"
+	"cfa/native/tunnel"
 
 	"github.com/metacubex/mihomo/common/yaml"
 	"github.com/metacubex/mihomo/config"
@@ -75,10 +76,6 @@ func applyMergeYamlIfEnabled(configData []byte) ([]byte, error) {
 }
 
 func ValidateYaml(content string) error {
-	var parsed map[string]any
-	if err := yaml.Unmarshal([]byte(content), &parsed); err != nil {
-		return err
-	}
 	_, err := config.UnmarshalRawConfig([]byte(content))
 	return err
 }
@@ -136,6 +133,7 @@ func Load(path string) error {
 
 	// like hub.Parse()
 	hub.ApplyConfig(cfg)
+	tunnel.ResetTcpDelays()
 
 	app.ApplySubtitlePattern(rawCfg.ClashForAndroid.UiSubtitlePattern)
 

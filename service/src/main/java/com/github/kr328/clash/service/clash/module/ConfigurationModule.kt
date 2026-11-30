@@ -24,7 +24,7 @@ class ConfigurationModule(service: Service) : Module<ConfigurationModule.LoadExc
     private val reload = Channel<Unit>(Channel.CONFLATED)
 
     override suspend fun run() {
-        val broadcasts = receiveBroadcast {
+        val broadcasts = receiveBroadcast(capacity = Channel.CONFLATED) {
             addAction(Intents.ACTION_PROFILE_CHANGED)
             addAction(Intents.ACTION_OVERRIDE_CHANGED)
         }
@@ -114,6 +114,7 @@ class ConfigurationModule(service: Service) : Module<ConfigurationModule.LoadExc
         }
         val gcPercent = store.goGcPercent.coerceIn(10, 200)
         Clash.setMemoryLimit(limitBytes, gcPercent)
+        Clash.setDelayTestConfig(store.delayTestMode, store.delayTestUrl)
 
         val session = Clash.queryOverride(Clash.OverrideSlot.Session)
         if (store.tvLowMemoryMode) {
@@ -126,6 +127,11 @@ class ConfigurationModule(service: Service) : Module<ConfigurationModule.LoadExc
         } else {
             session.geodataLoader = null
             session.findProcessMode = null
+        }
+        session.unifiedDelay = when (store.delayTestMode) {
+            ServiceStore.DELAY_TEST_MODE_UNIFIED -> true
+            ServiceStore.DELAY_TEST_MODE_HTTP -> false
+            else -> null
         }
         if (store.allowIpv6) {
             session.ipv6 = true

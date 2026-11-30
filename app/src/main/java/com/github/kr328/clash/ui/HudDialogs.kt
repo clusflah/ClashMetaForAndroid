@@ -95,6 +95,16 @@ fun HudDialogCard(
         )
     )
 
+    val dotMatrixBrush = rememberHudDotMatrixBrush(
+        isDark = ext.isDark,
+        darkStepDp = 24.dp,
+        lightStepDp = 18.dp,
+        darkRadiusDp = 0.75.dp,
+        lightRadiusDp = 0.75.dp,
+        darkAlpha = 0.03f,
+        lightAlpha = 0.07f,
+    )
+
     Box(
         modifier = modifier
             .fillMaxWidth()
@@ -108,7 +118,7 @@ fun HudDialogCard(
                 strokeWidth = 1.4.dp,
             )
     ) {
-        // Subtle ambient top glow + precision dot matrix matching HudBackground
+        // Subtle ambient top glow + hardware-tiled dot matrix matching HudBackground
         Canvas(modifier = Modifier.matchParentSize()) {
             val w = size.width
             val h = size.height
@@ -136,22 +146,7 @@ fun HudDialogCard(
                 radius = w * 0.65f,
                 center = Offset(w * 0.90f, h * 0.18f)
             )
-
-            val step = (if (ext.isDark) 24.dp else 18.dp).toPx()
-            val dotColor = if (ext.isDark) {
-                Color.White.copy(alpha = 0.03f)
-            } else {
-                Color(0xFF475569).copy(alpha = 0.07f)
-            }
-            var y = step * 0.5f
-            while (y < h) {
-                var x = step * 0.5f
-                while (x < w) {
-                    drawCircle(dotColor, radius = 0.75.dp.toPx(), center = Offset(x, y))
-                    x += step
-                }
-                y += step
-            }
+            drawRect(brush = dotMatrixBrush)
         }
 
         Column(

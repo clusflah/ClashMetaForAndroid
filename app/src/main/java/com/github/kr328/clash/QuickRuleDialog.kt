@@ -409,12 +409,8 @@ private fun QuickRuleEditorBody(
     val effectiveFgPkg = remember(seed.process, detectedFgPkg) {
         seed.process.ifBlank { detectedFgPkg }
     }
-    val fgLabel = remember(effectiveFgPkg) {
-        if (effectiveFgPkg.isNotBlank()) ForegroundAppTracker.resolveAppLabel(context, effectiveFgPkg) else ""
-    }
-    val fgIcon = remember(effectiveFgPkg) {
-        if (effectiveFgPkg.isNotBlank()) ForegroundAppTracker.resolveAppIcon(context, effectiveFgPkg) else null
-    }
+    val fgLabel = ForegroundAppTracker.rememberAppLabel(effectiveFgPkg)
+    val fgIcon = ForegroundAppTracker.rememberAppIcon(effectiveFgPkg)
 
     val availableTypes = remember(seed) {
         buildList {

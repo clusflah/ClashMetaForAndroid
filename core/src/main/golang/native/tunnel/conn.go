@@ -73,16 +73,11 @@ func QueryConnections() []*ConnectionItem {
 }
 
 func CloseConnection(id string) bool {
-	closed := false
-	statistic.DefaultManager.Range(func(c statistic.Tracker) bool {
-		if c.ID() == id {
-			_ = c.Close()
-			closed = true
-			return false
-		}
+	if c := statistic.DefaultManager.Get(id); c != nil {
+		_ = c.Close()
 		return true
-	})
-	return closed
+	}
+	return false
 }
 
 func CloseAllConnections() {

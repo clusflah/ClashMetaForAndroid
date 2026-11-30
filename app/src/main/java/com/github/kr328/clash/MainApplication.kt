@@ -27,14 +27,19 @@ class MainApplication : Application() {
         super.onCreate()
 
         val processName = currentProcessName
-        extractGeoFiles()
-
         Log.d("Process $processName started")
+
+        // Run bundled GeoData / MRS extraction asynchronously on IO thread so cold start
+        // never blocks the UI or Service main thread with multi-megabyte disk I/O.
+        Global.launch(Dispatchers.IO) {
+            runCatching { extractGeoFiles() }
+                .onFailure { Log.w("Extract bundled geo files failed: ${it.message}") }
+        }
 
         if (processName == packageName) {
             Remote.launch()
             Global.launch(Dispatchers.IO) {
-                delay(1500)
+                delay(1200)
                 runCatching {
                     com.github.kr328.clash.util.OnDemandMonitor.start(this@MainApplication)
                 }
@@ -47,46 +52,51 @@ class MainApplication : Application() {
     private fun extractGeoFiles() {
         clashDir.mkdirs()
 
-        val updateDate = packageManager.getPackageInfo(packageName, 0).lastUpdateTime
-        val geoipFile = File(clashDir, "geoip.metadb")
-        if (geoipFile.exists() && geoipFile.lastModified() < updateDate) {
-            geoipFile.delete()
+        val updateDate = runCatching {
+            packageManager.getPackageInfo(packageName, 0).lastUpdateTime
+        }.getOrDefault(0L)
+
+        val bundledAssets = listOf(
+            "geoip.metadb",
+            "geosite.dat",
+            "ASN.mmdb",
+            "BundleMRS.7z",
+        )
+
+        val prefs = getSharedPreferences("geo_assets_state", Context.MODE_PRIVATE)
+        val lastExtractedUpdate = prefs.getLong("last_package_update_time", -1L)
+        val allExist = bundledAssets.all { name ->
+            val f = File(clashDir, name)
+            f.isFile && f.length() > 0L
         }
-        if (!geoipFile.exists()) {
-            FileOutputStream(geoipFile).use {
-                assets.open("geoip.metadb").copyTo(it)
+        if (lastExtractedUpdate == updateDate && allExist) {
+            return
+        }
+
+        for (assetName in bundledAssets) {
+            val targetFile = File(clashDir, assetName)
+            if (targetFile.exists() && targetFile.lastModified() < updateDate) {
+                targetFile.delete()
+            }
+            if (!targetFile.exists() || targetFile.length() == 0L) {
+                val tempFile = File(clashDir, "$assetName.tmp")
+                runCatching {
+                    FileOutputStream(tempFile).use { out ->
+                        assets.open(assetName).use { input ->
+                            input.copyTo(out)
+                        }
+                    }
+                    if (!tempFile.renameTo(targetFile)) {
+                        tempFile.copyTo(targetFile, overwrite = true)
+                        tempFile.delete()
+                    }
+                }.onFailure {
+                    tempFile.delete()
+                }
             }
         }
 
-        val geositeFile = File(clashDir, "geosite.dat")
-        if (geositeFile.exists() && geositeFile.lastModified() < updateDate) {
-            geositeFile.delete()
-        }
-        if (!geositeFile.exists()) {
-            FileOutputStream(geositeFile).use {
-                assets.open("geosite.dat").copyTo(it)
-            }
-        }
-
-        val asnFile = File(clashDir, "ASN.mmdb")
-        if (asnFile.exists() && asnFile.lastModified() < updateDate) {
-            asnFile.delete()
-        }
-        if (!asnFile.exists()) {
-            FileOutputStream(asnFile).use {
-                assets.open("ASN.mmdb").copyTo(it)
-            }
-        }
-
-        val bundleMRSFile = File(clashDir, "BundleMRS.7z")
-        if (bundleMRSFile.exists() && bundleMRSFile.lastModified() < updateDate) {
-            bundleMRSFile.delete()
-        }
-        if (!bundleMRSFile.exists()) {
-            FileOutputStream(bundleMRSFile).use {
-                assets.open("BundleMRS.7z").copyTo(it)
-            }
-        }
+        prefs.edit().putLong("last_package_update_time", updateDate).apply()
     }
 
     fun finalize() {

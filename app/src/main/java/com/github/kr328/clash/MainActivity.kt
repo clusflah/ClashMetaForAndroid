@@ -28,6 +28,7 @@ import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.AltRoute
 import androidx.compose.material.icons.automirrored.rounded.Article
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.*
@@ -433,6 +434,10 @@ class MainActivity : BaseComposeActivity() {
         launch {
             var tickCount = 0
             while (isActive) {
+                if (!isActivityStarted) {
+                    delay(1000)
+                    continue
+                }
                 if (clashRunning) {
                     runCatching {
                         val (nowTraffic, totalTraffic) = withClash {
@@ -450,7 +455,9 @@ class MainActivity : BaseComposeActivity() {
                         if (tickCount % 3 == 0) {
                             connCount = runCatching {
                                 val raw = withClash { queryConnectionsJson() }
-                                connJson.decodeFromString(ListSerializer(ConnectionInfo.serializer()), raw).size
+                                withContext(Dispatchers.Default) {
+                                    connJson.decodeFromString(ListSerializer(ConnectionInfo.serializer()), raw).size
+                                }
                             }.getOrDefault(connCount)
                         }
                         var currentDelay = state.activeNodeDelay
@@ -541,18 +548,23 @@ class MainActivity : BaseComposeActivity() {
                 }.getOrDefault(0)
             }
 
-            val tunnelMode = runCatching { withClash { queryTunnelState().mode } }
-                .getOrDefault(TunnelState.Mode.Rule)
-            val providers = runCatching { withClash { queryProviders() } }
-                .getOrDefault(emptyList())
             val profileName = runCatching { withProfile { queryActive()?.name } }
                 .getOrNull()
 
+            var tunnelMode = TunnelState.Mode.Rule
+            var hasProviders = false
             var activeNode = ""
             var activeDelay = 0
-            if (running) {
-                runCatching {
-                    withClash {
+            var rawConnsJson: String? = null
+            var rawRulesSummaryJson: String? = null
+            var topo = CustomTopology()
+
+            runCatching {
+                withClash {
+                    tunnelMode = queryTunnelState().mode
+                    hasProviders = queryProviders().isNotEmpty()
+                    topo = queryCustomTopology()
+                    if (running) {
                         val names = queryProxyGroupNames(true)
                         val first = names.firstOrNull()
                         if (first != null) {
@@ -560,31 +572,35 @@ class MainActivity : BaseComposeActivity() {
                             activeNode = "$first · ${group.now}"
                             activeDelay = resolveLeafDelay(first)
                         }
+                        rawConnsJson = queryConnectionsJson()
+                        rawRulesSummaryJson = queryRulesJson("__SUMMARY_ONLY__")
                     }
                 }
             }
 
-            val connCount = if (running) {
-                runCatching {
-                    val raw = withClash { queryConnectionsJson() }
-                    connJson.decodeFromString(ListSerializer(ConnectionInfo.serializer()), raw).size
-                }.getOrDefault(state.activeConnectionsCount)
-            } else 0
-
-            val topo = runCatching { withClash { queryCustomTopology() } }
-                .getOrDefault(CustomTopology())
-            val rulesSnap = if (running) {
-                runCatching {
-                    val raw = withClash { queryRulesJson("") }
-                    connJson.decodeFromString(RulesSnapshot.serializer(), raw)
-                }.getOrNull()
-            } else null
+            val (connCount, rulesSnap) = if (running) {
+                withContext(Dispatchers.Default) {
+                    val cCount = rawConnsJson?.let { raw ->
+                        runCatching {
+                            connJson.decodeFromString(ListSerializer(ConnectionInfo.serializer()), raw).size
+                        }.getOrNull()
+                    } ?: state.activeConnectionsCount
+                    val rSnap = rawRulesSummaryJson?.let { raw ->
+                        runCatching {
+                            connJson.decodeFromString(RulesSnapshot.serializer(), raw)
+                        }.getOrNull()
+                    }
+                    cCount to rSnap
+                }
+            } else {
+                0 to null
+            }
 
             state = state.copy(
                 running = running,
                 profileName = profileName,
                 mode = tunnelMode,
-                hasProviders = providers.isNotEmpty(),
+                hasProviders = hasProviders,
                 pureProxyEndpoint = pureProxy,
                 activeNodeSummary = activeNode,
                 activeNodeDelay = activeDelay,
@@ -784,128 +800,159 @@ private fun MainDashboardScreen(
     val columns = if (isWide) 3 else 2
     val ext = LocalCmfaColors.current
 
-    val secondaryTiles = buildList {
-        add(
-            SecondaryToolTile(
-                id = "profiles",
-                title = stringResource(DesignR.string.opt_tile_profiles),
-                subtitle = state.profileName ?: stringResource(DesignR.string.opt_tile_profiles_empty),
-                icon = Icons.Rounded.Description,
-                onClick = onOpenProfiles
-            )
+    val profilesTitle = stringResource(DesignR.string.opt_tile_profiles)
+    val profilesSubtitle = state.profileName ?: stringResource(DesignR.string.opt_tile_profiles_empty)
+    val rulesTitle = stringResource(DesignR.string.opt_rules_title)
+    val rulesSubtitle = if (state.running && state.rulesTotalCount > 0) {
+        stringResource(
+            DesignR.string.opt_rules_summary_live,
+            state.rulesTotalCount,
+            state.rulesTotalHits
         )
-        add(
-            SecondaryToolTile(
-                id = "rules",
-                title = stringResource(DesignR.string.opt_rules_title),
-                subtitle = if (state.running && state.rulesTotalCount > 0) {
-                    stringResource(
-                        DesignR.string.opt_rules_summary_live,
-                        state.rulesTotalCount,
-                        state.rulesTotalHits
-                    )
-                } else {
-                    stringResource(DesignR.string.opt_rules_summary)
-                },
-                icon = Icons.Rounded.AltRoute,
-                onClick = onOpenRules
-            )
+    } else {
+        stringResource(DesignR.string.opt_rules_summary)
+    }
+    val workshopTitle = stringResource(DesignR.string.opt_workshop_title)
+    val workshopSubtitle = if (state.customNodesCount > 0 || state.customChainsCount > 0) {
+        stringResource(
+            DesignR.string.opt_workshop_summary_counts,
+            state.customNodesCount,
+            state.customChainsCount
         )
-        add(
-            SecondaryToolTile(
-                id = "workshop",
-                title = stringResource(DesignR.string.opt_workshop_title),
-                subtitle = if (state.customNodesCount > 0 || state.customChainsCount > 0) {
-                    stringResource(
-                        DesignR.string.opt_workshop_summary_counts,
-                        state.customNodesCount,
-                        state.customChainsCount
-                    )
-                } else {
-                    stringResource(DesignR.string.opt_workshop_summary)
-                },
-                icon = Icons.Rounded.Hub,
-                onClick = onOpenWorkshop
-            )
-        )
-        add(
-            SecondaryToolTile(
-                id = "diagnostics",
-                title = stringResource(DesignR.string.opt_diagnostics),
-                subtitle = stringResource(DesignR.string.opt_diagnostics_summary),
-                icon = Icons.Rounded.HealthAndSafety,
-                onClick = onOpenDiagnostics
-            )
-        )
-        add(
-            SecondaryToolTile(
-                id = "override",
-                title = stringResource(DesignR.string.opt_extended_override),
-                subtitle = stringResource(DesignR.string.opt_extended_override_summary),
-                icon = Icons.Rounded.Tune,
-                onClick = onOpenExtendedOverride
-            )
-        )
-        add(
-            SecondaryToolTile(
-                id = "backup",
-                title = stringResource(DesignR.string.opt_backup_sync),
-                subtitle = stringResource(DesignR.string.opt_backup_sync_summary),
-                icon = Icons.Rounded.CloudSync,
-                onClick = onOpenBackupSync
-            )
-        )
-        add(
-            SecondaryToolTile(
-                id = "ondemand",
-                title = stringResource(DesignR.string.opt_on_demand),
-                subtitle = if (state.onDemandTrustedCount > 0) {
-                    stringResource(DesignR.string.opt_on_demand_badge, state.onDemandTrustedCount)
-                } else {
-                    stringResource(DesignR.string.opt_on_demand_summary)
-                },
-                icon = Icons.Rounded.Wifi,
-                onClick = onOpenOnDemand
-            )
-        )
-        if (state.hasProviders) {
+    } else {
+        stringResource(DesignR.string.opt_workshop_summary)
+    }
+    val providersTitle = stringResource(DesignR.string.opt_tile_providers)
+    val providersSubtitle = stringResource(DesignR.string.opt_tile_providers_sub)
+    val overrideTitle = stringResource(DesignR.string.opt_extended_override)
+    val overrideSubtitle = stringResource(DesignR.string.opt_extended_override_summary)
+    val diagnosticsTitle = stringResource(DesignR.string.opt_diagnostics)
+    val diagnosticsSubtitle = stringResource(DesignR.string.opt_diagnostics_summary)
+    val logsTitle = stringResource(DesignR.string.opt_tile_logs)
+    val logsSubtitle = stringResource(DesignR.string.opt_tile_logs_sub)
+    val onDemandTitle = stringResource(DesignR.string.opt_on_demand)
+    val onDemandSubtitle = if (state.onDemandTrustedCount > 0) {
+        stringResource(DesignR.string.opt_on_demand_badge, state.onDemandTrustedCount)
+    } else {
+        stringResource(DesignR.string.opt_on_demand_summary)
+    }
+    val backupTitle = stringResource(DesignR.string.opt_backup_sync)
+    val backupSubtitle = stringResource(DesignR.string.opt_backup_sync_summary)
+    val remoteTitle = stringResource(DesignR.string.opt_tile_remote)
+    val remoteSubtitle = stringResource(DesignR.string.opt_tile_remote_sub)
+    val settingsTitle = stringResource(DesignR.string.opt_tile_settings)
+    val settingsSubtitle = stringResource(DesignR.string.opt_tile_settings_sub)
+
+    val secondaryTiles = remember(
+        profilesSubtitle,
+        rulesSubtitle,
+        workshopSubtitle,
+        state.hasProviders,
+        onDemandSubtitle,
+    ) {
+        buildList {
             add(
                 SecondaryToolTile(
-                    id = "providers",
-                    title = stringResource(DesignR.string.opt_tile_providers),
-                    subtitle = stringResource(DesignR.string.opt_tile_providers_sub),
-                    icon = Icons.Rounded.Inventory2,
-                    onClick = onOpenProviders
+                    id = "profiles",
+                    title = profilesTitle,
+                    subtitle = profilesSubtitle,
+                    icon = Icons.Rounded.Description,
+                    onClick = onOpenProfiles
+                )
+            )
+            add(
+                SecondaryToolTile(
+                    id = "rules",
+                    title = rulesTitle,
+                    subtitle = rulesSubtitle,
+                    icon = Icons.AutoMirrored.Rounded.AltRoute,
+                    onClick = onOpenRules
+                )
+            )
+            add(
+                SecondaryToolTile(
+                    id = "workshop",
+                    title = workshopTitle,
+                    subtitle = workshopSubtitle,
+                    icon = Icons.Rounded.Hub,
+                    onClick = onOpenWorkshop
+                )
+            )
+            if (state.hasProviders) {
+                add(
+                    SecondaryToolTile(
+                        id = "providers",
+                        title = providersTitle,
+                        subtitle = providersSubtitle,
+                        icon = Icons.Rounded.Inventory2,
+                        onClick = onOpenProviders
+                    )
+                )
+            }
+            add(
+                SecondaryToolTile(
+                    id = "override",
+                    title = overrideTitle,
+                    subtitle = overrideSubtitle,
+                    icon = Icons.Rounded.Tune,
+                    onClick = onOpenExtendedOverride
+                )
+            )
+            add(
+                SecondaryToolTile(
+                    id = "diagnostics",
+                    title = diagnosticsTitle,
+                    subtitle = diagnosticsSubtitle,
+                    icon = Icons.Rounded.HealthAndSafety,
+                    onClick = onOpenDiagnostics
+                )
+            )
+            add(
+                SecondaryToolTile(
+                    id = "logs",
+                    title = logsTitle,
+                    subtitle = logsSubtitle,
+                    icon = Icons.AutoMirrored.Rounded.Article,
+                    onClick = onOpenLogs
+                )
+            )
+            add(
+                SecondaryToolTile(
+                    id = "ondemand",
+                    title = onDemandTitle,
+                    subtitle = onDemandSubtitle,
+                    icon = Icons.Rounded.Wifi,
+                    onClick = onOpenOnDemand
+                )
+            )
+            add(
+                SecondaryToolTile(
+                    id = "backup",
+                    title = backupTitle,
+                    subtitle = backupSubtitle,
+                    icon = Icons.Rounded.CloudSync,
+                    onClick = onOpenBackupSync
+                )
+            )
+            add(
+                SecondaryToolTile(
+                    id = "remote",
+                    title = remoteTitle,
+                    subtitle = remoteSubtitle,
+                    icon = Icons.Rounded.QrCode2,
+                    onClick = onOpenRemoteControl
+                )
+            )
+            add(
+                SecondaryToolTile(
+                    id = "settings",
+                    title = settingsTitle,
+                    subtitle = settingsSubtitle,
+                    icon = Icons.Rounded.Settings,
+                    onClick = onOpenSettings
                 )
             )
         }
-        add(
-            SecondaryToolTile(
-                id = "logs",
-                title = stringResource(DesignR.string.opt_tile_logs),
-                subtitle = stringResource(DesignR.string.opt_tile_logs_sub),
-                icon = Icons.AutoMirrored.Rounded.Article,
-                onClick = onOpenLogs
-            )
-        )
-        add(
-            SecondaryToolTile(
-                id = "remote",
-                title = stringResource(DesignR.string.opt_tile_remote),
-                subtitle = stringResource(DesignR.string.opt_tile_remote_sub),
-                icon = Icons.Rounded.QrCode2,
-                onClick = onOpenRemoteControl
-            )
-        )
-        add(
-            SecondaryToolTile(
-                id = "settings",
-                title = stringResource(DesignR.string.opt_tile_settings),
-                subtitle = stringResource(DesignR.string.opt_tile_settings_sub),
-                icon = Icons.Rounded.Settings,
-                onClick = onOpenSettings
-            )
-        )
     }
 
     val gridState = rememberLazyGridState()
@@ -953,17 +1000,32 @@ private fun MainDashboardScreen(
                                 overflow = TextOverflow.Ellipsis
                             )
                             state.profileName?.let {
-                                Text(
-                                    text = it,
-                                    style = HudMonoTextStyle.copy(
-                                        fontSize = 11.sp,
-                                        fontWeight = FontWeight.Medium,
-                                        letterSpacing = 0.4.sp
-                                    ),
-                                    color = if (state.running) ext.accentCyan else MaterialTheme.colorScheme.onSurfaceVariant,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(3.dp),
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(6.dp))
+                                        .bouncyClickable(pressedScale = 0.96f, onClick = onOpenProfiles)
+                                        .padding(end = 4.dp)
+                                ) {
+                                    Text(
+                                        text = it,
+                                        style = HudMonoTextStyle.copy(
+                                            fontSize = 11.sp,
+                                            fontWeight = FontWeight.Medium,
+                                            letterSpacing = 0.4.sp
+                                        ),
+                                        color = if (state.running) ext.accentCyan else MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Icon(
+                                        imageVector = Icons.Rounded.ChevronRight,
+                                        contentDescription = null,
+                                        tint = if (state.running) ext.accentCyan else MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.size(13.dp)
+                                    )
+                                }
                             }
                         }
                     },
@@ -1349,7 +1411,11 @@ private fun FeaturedConnectionsHudCard(
                     horizontalArrangement = Arrangement.spacedBy(3.dp)
                 ) {
                     if (state.running) {
-                        LivePulseDot(color = ext.accentCyan, dotSize = 5.dp)
+                        LivePulseDot(
+                            color = ext.accentCyan,
+                            dotSize = 5.dp,
+                            active = state.activeConnectionsCount > 0,
+                        )
                     }
                     Text(
                         text = "${state.activeConnectionsCount}",
@@ -1686,13 +1752,16 @@ private fun SparklineMetricCell(
                 softWrap = false,
                 overflow = TextOverflow.Ellipsis
             )
-            AnimatedNumericText(
+            Text(
                 text = value,
                 style = MaterialTheme.typography.titleSmall.copy(
                     fontWeight = FontWeight.Bold,
                     fontSize = 13.sp
-                ),
-                color = MaterialTheme.colorScheme.onSurface
+                ).merge(HudMonoTextStyle),
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis,
             )
         }
     }

@@ -1,9 +1,5 @@
 package com.github.kr328.clash
 
-import android.content.pm.PackageManager
-import android.graphics.Bitmap
-import android.graphics.Canvas
-import android.graphics.drawable.Drawable
 import android.os.Bundle
 import androidx.activity.compose.setContent
 import androidx.compose.animation.AnimatedVisibility
@@ -26,6 +22,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.AltRoute
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.ViewList
 import androidx.compose.material.icons.rounded.*
@@ -38,17 +35,18 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
-import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.github.kr328.clash.common.util.intent
 import com.github.kr328.clash.core.model.ConnectionInfo
 import com.github.kr328.clash.design.R as DesignR
 import com.github.kr328.clash.ui.BaseComposeActivity
 import com.github.kr328.clash.ui.theme.*
+import com.github.kr328.clash.util.ForegroundAppTracker
 import com.github.kr328.clash.util.withClash
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -145,6 +143,9 @@ class ConnectionsActivity : BaseComposeActivity() {
                         if (seed.hasAnyTarget) {
                             quickRuleTarget = seed to conn.id
                         }
+                    },
+                    onOpenRules = {
+                        startActivity(RulesActivity::class.intent)
                     }
                 )
 
@@ -166,7 +167,7 @@ class ConnectionsActivity : BaseComposeActivity() {
 
         launch {
             while (isActive) {
-                if (!paused && clashRunning) {
+                if (isActivityStarted && !paused && clashRunning) {
                     refreshOnce()
                 }
                 delay(1200)
@@ -176,28 +177,35 @@ class ConnectionsActivity : BaseComposeActivity() {
 
     private suspend fun refreshOnce() {
         val nowMs = System.currentTimeMillis()
-        val list = runCatching {
-            val raw = withClash { queryConnectionsJson() }
-            json.decodeFromString(ListSerializer(ConnectionInfo.serializer()), raw)
-        }.getOrDefault(emptyList())
+        val raw = runCatching { withClash { queryConnectionsJson() } }.getOrDefault("[]")
+        val prevSnapshot = prevBytesById
+        val prevTime = prevSampleTimeMs
 
-        // Compute per-connection live upload/download byte/sec delta
-        val dtSec = ((nowMs - prevSampleTimeMs).coerceAtLeast(250L)) / 1000.0
-        val newRates = if (prevSampleTimeMs > 0L) {
-            list.associate { c ->
-                val prev = prevBytesById[c.id]
-                if (prev != null) {
-                    val dUp = ((c.upload - prev.first).coerceAtLeast(0L) / dtSec).toLong()
-                    val dDown = ((c.download - prev.second).coerceAtLeast(0L) / dtSec).toLong()
-                    c.id to ConnRate(dUp, dDown)
-                } else {
-                    c.id to ConnRate()
+        val (list, newRates, nextPrevBytes) = withContext(Dispatchers.Default) {
+            val decoded = runCatching {
+                json.decodeFromString(ListSerializer(ConnectionInfo.serializer()), raw)
+            }.getOrDefault(emptyList())
+
+            val dtSec = ((nowMs - prevTime).coerceAtLeast(250L)) / 1000.0
+            val rates = if (prevTime > 0L) {
+                decoded.associate { c ->
+                    val prev = prevSnapshot[c.id]
+                    if (prev != null) {
+                        val dUp = ((c.upload - prev.first).coerceAtLeast(0L) / dtSec).toLong()
+                        val dDown = ((c.download - prev.second).coerceAtLeast(0L) / dtSec).toLong()
+                        c.id to ConnRate(dUp, dDown)
+                    } else {
+                        c.id to ConnRate()
+                    }
                 }
+            } else {
+                emptyMap()
             }
-        } else {
-            emptyMap()
+            val nextBytes = decoded.associate { it.id to (it.upload to it.download) }
+            Triple(decoded, rates, nextBytes)
         }
-        prevBytesById = list.associate { it.id to (it.upload to it.download) }
+
+        prevBytesById = nextPrevBytes
         prevSampleTimeMs = nowMs
         connRates = newRates
 
@@ -205,19 +213,13 @@ class ConnectionsActivity : BaseComposeActivity() {
         val missingPkgs = list.map { it.packageKey }.distinct().filter { it !in appLabelCache }
         if (missingPkgs.isNotEmpty()) {
             val resolved = withContext(Dispatchers.IO) {
-                val pm = packageManager
                 missingPkgs.associateWith { pkg ->
                     if (pkg == SYSTEM_UNKNOWN_KEY) {
                         unknownLabel to null
                     } else {
-                        runCatching {
-                            val ai = pm.getApplicationInfo(pkg, PackageManager.MATCH_UNINSTALLED_PACKAGES)
-                            val label = pm.getApplicationLabel(ai).toString()
-                            val iconBitmap = runCatching {
-                                pm.getApplicationIcon(ai).toImageBitmap(72)
-                            }.getOrNull()
-                            label to iconBitmap
-                        }.getOrDefault(pkg to null)
+                        val label = ForegroundAppTracker.resolveAppLabel(this@ConnectionsActivity, pkg)
+                        val icon = ForegroundAppTracker.resolveAppIcon(this@ConnectionsActivity, pkg)
+                        label to icon
                     }
                 }
             }
@@ -228,14 +230,6 @@ class ConnectionsActivity : BaseComposeActivity() {
         }
         connections = list
     }
-}
-
-private fun Drawable.toImageBitmap(sizePx: Int): ImageBitmap {
-    val bmp = Bitmap.createBitmap(sizePx, sizePx, Bitmap.Config.ARGB_8888)
-    val canvas = Canvas(bmp)
-    setBounds(0, 0, sizePx, sizePx)
-    draw(canvas)
-    return bmp.asImageBitmap()
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -261,11 +255,13 @@ private fun ConnectionsScreen(
     onCloseAppConnections: (List<String>) -> Unit,
     onCloseAll: () -> Unit,
     onAddRule: (ConnectionInfo) -> Unit,
+    onOpenRules: () -> Unit,
 ) {
     val ext = LocalCmfaColors.current
     val unknownLabel = stringResource(DesignR.string.opt_conn_system_unknown)
+    val speedSortDependency = if (sortMode == ConnSortMode.SPEED) connRates else emptyMap()
 
-    val filtered = remember(connections, searchQuery, appLabels, protoFilter, sortMode, connRates) {
+    val filtered = remember(connections, searchQuery, appLabels, protoFilter, sortMode, speedSortDependency) {
         val q = searchQuery.trim()
         connections
             .filter { c ->
@@ -350,6 +346,12 @@ private fun ConnectionsScreen(
                         }
                     },
                     actions = {
+                        IconButton(onClick = onOpenRules, modifier = Modifier.tvFocusHighlight(24)) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Rounded.AltRoute,
+                                contentDescription = stringResource(DesignR.string.opt_rules_title)
+                            )
+                        }
                         IconButton(onClick = onTogglePause, modifier = Modifier.tvFocusHighlight(24)) {
                             Icon(
                                 imageVector = if (paused) Icons.Rounded.PlayArrow else Icons.Rounded.Pause,
@@ -506,7 +508,7 @@ private fun ConnectionsScreen(
                         )
                     }
                 } else if (groupByApp) {
-                    val grouped = remember(filtered, sortMode, connRates) {
+                    val grouped = remember(filtered, sortMode, speedSortDependency) {
                         filtered.groupBy { it.packageKey }
                             .entries
                             .let { entries ->
