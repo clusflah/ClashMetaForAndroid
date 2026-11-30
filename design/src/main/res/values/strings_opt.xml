@@ -110,7 +110,7 @@
     <string name="opt_proxy_favorite">Favorite</string>
 
     <!-- Connections -->
-    <string name="opt_conn_subtitle">%1$d active • ↑ %2$s  ↓ %3$s</string>
+    <string name="opt_conn_subtitle">%1$d active · ↑%2$s ↓%3$s</string>
     <string name="opt_conn_search_hint">Search host, app, rule, or node...</string>
     <string name="opt_conn_by_app">By App</string>
     <string name="opt_conn_all">All</string>
@@ -413,8 +413,8 @@
     <string name="opt_rules_title">Routing Rules</string>
     <string name="opt_rules_summary">Preview &amp; match simulator</string>
     <string name="opt_rules_summary_live">%1$d rules · %2$d hits</string>
-    <string name="opt_rules_sub_live">Live Engine · %1$d rules · %2$d matched (%3$d hits)</string>
-    <string name="opt_rules_sub_offline">Profile Preview · %1$d rules (Start service for live stats &amp; Rule-Set match)</string>
+    <string name="opt_rules_sub_live">%1$d rules · %2$d active · %3$d hits</string>
+    <string name="opt_rules_sub_offline">Preview · %1$d rules</string>
     <string name="opt_rules_search_hint">Search domain, keyword, rule type, policy group or #index…</string>
     <string name="opt_rules_tab_browse">Rule List</string>
     <string name="opt_rules_tab_matcher">Match Test</string>

@@ -12,41 +12,52 @@ object ApplicationObserver {
     private val _createdActivities: MutableSet<Activity> = mutableSetOf()
     private val _visibleActivities: MutableSet<Activity> = mutableSetOf()
 
+    @Volatile
     private var visibleChanged: (Boolean) -> Unit = {}
 
-    private var appVisible = false
-        private set(value) {
-            if (field != value) {
-                field = value
+    @Volatile
+    var isAppVisible: Boolean = false
+        private set
 
-                visibleChanged(value)
+    val createdActivities: Set<Activity>
+        @Synchronized get() = _createdActivities.toSet()
+
+    @Synchronized
+    private fun updateVisibleLocked() {
+        val next = _visibleActivities.isNotEmpty()
+        if (isAppVisible != next) {
+            isAppVisible = next
+            visibleChanged(next)
+        }
+    }
+
+    private val activityObserver = object : Application.ActivityLifecycleCallbacks {
+        override fun onActivityCreated(activity: Activity, savedInstanceState: Bundle?) {
+            synchronized(this@ApplicationObserver) {
+                _createdActivities.add(activity)
             }
         }
 
-    val createdActivities: Set<Activity>
-        get() = _createdActivities
-
-    private val activityObserver = object : Application.ActivityLifecycleCallbacks {
-        @Synchronized
-        override fun onActivityCreated(activity: Activity, savedInstanceState: Bundle?) {
-            _createdActivities.add(activity)
-        }
-
-        @Synchronized
         override fun onActivityDestroyed(activity: Activity) {
-            _createdActivities.remove(activity)
-            _visibleActivities.remove(activity)
-            appVisible = _visibleActivities.isNotEmpty()
+            synchronized(this@ApplicationObserver) {
+                _createdActivities.remove(activity)
+                _visibleActivities.remove(activity)
+                updateVisibleLocked()
+            }
         }
 
         override fun onActivityStarted(activity: Activity) {
-            _visibleActivities.add(activity)
-            appVisible = true
+            synchronized(this@ApplicationObserver) {
+                _visibleActivities.add(activity)
+                updateVisibleLocked()
+            }
         }
 
         override fun onActivityStopped(activity: Activity) {
-            _visibleActivities.remove(activity)
-            appVisible = _visibleActivities.isNotEmpty()
+            synchronized(this@ApplicationObserver) {
+                _visibleActivities.remove(activity)
+                updateVisibleLocked()
+            }
         }
 
         override fun onActivityPaused(activity: Activity) {}

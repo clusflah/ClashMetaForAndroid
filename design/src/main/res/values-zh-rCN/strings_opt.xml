@@ -110,7 +110,7 @@
     <string name="opt_proxy_favorite">收藏置顶</string>
 
     <!-- Connections -->
-    <string name="opt_conn_subtitle">%1$d 活跃 • ↑ %2$s  ↓ %3$s</string>
+    <string name="opt_conn_subtitle">%1$d 活跃 · ↑%2$s ↓%3$s</string>
     <string name="opt_conn_search_hint">搜索域名、应用、规则或节点...</string>
     <string name="opt_conn_by_app">按应用聚合</string>
     <string name="opt_conn_all">全部连接</string>
@@ -413,8 +413,8 @@
     <string name="opt_rules_title">分流规则</string>
     <string name="opt_rules_summary">预览与搜索匹配测试</string>
     <string name="opt_rules_summary_live">%1$d 条规则 · %2$d 次命中</string>
-    <string name="opt_rules_sub_live">实时引擎 · 共 %1$d 条规则 · %2$d 条活跃 (%3$d 次命中)</string>
-    <string name="opt_rules_sub_offline">静态预览 · 共 %1$d 条规则（启动服务后支持规则集匹配与命中统计）</string>
+    <string name="opt_rules_sub_live">%1$d 条 · %2$d 活跃 · %3$d 命中</string>
+    <string name="opt_rules_sub_offline">静态预览 · 共 %1$d 条规则</string>
     <string name="opt_rules_search_hint">搜索域名、关键词、规则类型、策略组或 #序号…</string>
     <string name="opt_rules_tab_browse">规则预览与检索</string>
     <string name="opt_rules_tab_matcher">目标匹配测试</string>

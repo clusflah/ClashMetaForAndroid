@@ -337,37 +337,53 @@ private fun ConnectionsScreen(
                                         formatCompactBytes(totalUp),
                                         formatCompactBytes(totalDown)
                                     ),
-                                    style = HudMonoTextStyle.copy(fontSize = 11.sp),
+                                    style = HudMonoTextStyle.copy(fontSize = 10.5.sp),
                                     color = if (clashRunning) ext.accentCyan else MaterialTheme.colorScheme.onSurfaceVariant,
                                     maxLines = 1,
+                                    softWrap = false,
                                     overflow = TextOverflow.Ellipsis
                                 )
                             }
                         }
                     },
                     actions = {
-                        IconButton(onClick = onOpenRules, modifier = Modifier.tvFocusHighlight(24)) {
+                        IconButton(
+                            onClick = onOpenRules,
+                            modifier = Modifier
+                                .size(38.dp)
+                                .tvFocusHighlight(19)
+                        ) {
                             Icon(
                                 imageVector = Icons.AutoMirrored.Rounded.AltRoute,
-                                contentDescription = stringResource(DesignR.string.opt_rules_title)
+                                contentDescription = stringResource(DesignR.string.opt_rules_title),
+                                modifier = Modifier.size(20.dp)
                             )
                         }
-                        IconButton(onClick = onTogglePause, modifier = Modifier.tvFocusHighlight(24)) {
+                        IconButton(
+                            onClick = onTogglePause,
+                            modifier = Modifier
+                                .size(38.dp)
+                                .tvFocusHighlight(19)
+                        ) {
                             Icon(
                                 imageVector = if (paused) Icons.Rounded.PlayArrow else Icons.Rounded.Pause,
                                 contentDescription = stringResource(
                                     if (paused) DesignR.string.opt_conn_resume else DesignR.string.opt_conn_pause
-                                )
+                                ),
+                                modifier = Modifier.size(20.dp)
                             )
                         }
                         IconButton(
                             onClick = onCloseAll,
                             enabled = connections.isNotEmpty(),
-                            modifier = Modifier.tvFocusHighlight(24)
+                            modifier = Modifier
+                                .size(38.dp)
+                                .tvFocusHighlight(19)
                         ) {
                             Icon(
                                 Icons.Rounded.DeleteSweep,
-                                contentDescription = stringResource(DesignR.string.opt_conn_close_all)
+                                contentDescription = stringResource(DesignR.string.opt_conn_close_all),
+                                modifier = Modifier.size(20.dp)
                             )
                         }
                     }
@@ -934,9 +950,9 @@ private fun ConnectionRowItem(
 
 private fun formatCompactBytes(bytes: Long): String {
     return when {
-        bytes >= 1024L * 1024L * 1024L -> String.format(Locale.US, "%.2f GB", bytes / (1024.0 * 1024.0 * 1024.0))
-        bytes >= 1024L * 1024L -> String.format(Locale.US, "%.1f MB", bytes / (1024.0 * 1024.0))
-        bytes >= 1024L -> String.format(Locale.US, "%.1f KB", bytes / 1024.0)
-        else -> "$bytes B"
+        bytes >= 1024L * 1024L * 1024L -> String.format(Locale.US, "%.2fGB", bytes / (1024.0 * 1024.0 * 1024.0))
+        bytes >= 1024L * 1024L -> String.format(Locale.US, "%.1fMB", bytes / (1024.0 * 1024.0))
+        bytes >= 1024L -> String.format(Locale.US, "%.1fKB", bytes / 1024.0)
+        else -> "${bytes}B"
     }
 }

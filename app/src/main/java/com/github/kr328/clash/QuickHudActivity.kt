@@ -1061,7 +1061,7 @@ internal fun QuickHudPodCard(
         // 1. Top Cockpit Header (also draggable in overlay mode)
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
             modifier = Modifier
                 .fillMaxWidth()
                 .then(
@@ -1080,29 +1080,31 @@ internal fun QuickHudPodCard(
         ) {
             LivePulseDot(
                 color = if (controller.isRunning) ext.success else MaterialTheme.colorScheme.outline,
-                dotSize = 6.5.dp,
+                dotSize = 6.dp,
                 active = controller.isRunning,
             )
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = if (fgLabel.isNotBlank()) {
-                        "${stringResource(DesignR.string.opt_qhud_title)} · $fgLabel"
-                    } else {
-                        stringResource(DesignR.string.opt_qhud_title)
+                    text = when {
+                        fgLabel.isNotBlank() && isFloatingOverlay -> "HUD · $fgLabel"
+                        fgLabel.isNotBlank() -> "${stringResource(DesignR.string.opt_qhud_title)} · $fgLabel"
+                        else -> stringResource(DesignR.string.opt_qhud_title)
                     },
                     style = MaterialTheme.typography.titleSmall.copy(
-                        fontSize = if (isFloatingOverlay) 13.sp else 14.sp
+                        fontSize = if (isFloatingOverlay) 12.5.sp else 14.sp
                     ),
                     fontWeight = FontWeight.Bold,
                     color = MaterialTheme.colorScheme.onSurface,
                     maxLines = 1,
+                    softWrap = false,
                     overflow = TextOverflow.Ellipsis,
                 )
                 Text(
-                    text = "↑${controller.upSpeed}  ↓${controller.downSpeed}",
+                    text = "↑${controller.upSpeed} ↓${controller.downSpeed}",
                     style = HudMonoTextStyle.copy(fontSize = 10.sp, fontWeight = FontWeight.SemiBold),
                     color = accent,
                     maxLines = 1,
+                    softWrap = false,
                     overflow = TextOverflow.Ellipsis,
                 )
             }
@@ -1140,28 +1142,30 @@ internal fun QuickHudPodCard(
             val powerColor = if (controller.isRunning) ext.danger else accent
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(3.dp),
+                horizontalArrangement = Arrangement.spacedBy(2.5.dp),
                 modifier = Modifier
-                    .clip(RoundedCornerShape(9.dp))
+                    .clip(RoundedCornerShape(8.dp))
                     .background(powerColor.copy(alpha = if (ext.isDark) 0.16f else 0.12f))
-                    .border(0.9.dp, powerColor.copy(alpha = 0.45f), RoundedCornerShape(9.dp))
-                    .tvFocusHighlight(9)
+                    .border(0.9.dp, powerColor.copy(alpha = 0.45f), RoundedCornerShape(8.dp))
+                    .tvFocusHighlight(8)
                     .bouncyClickable(pressedScale = 0.94f, onClick = controller::toggleCore)
-                    .padding(horizontal = if (isFloatingOverlay) 7.dp else 9.dp, vertical = 5.dp)
+                    .padding(horizontal = if (isFloatingOverlay) 6.dp else 9.dp, vertical = 4.5.dp)
             ) {
                 Icon(
                     imageVector = if (controller.isRunning) Icons.Rounded.Stop else Icons.Rounded.PlayArrow,
                     contentDescription = null,
                     tint = powerColor,
-                    modifier = Modifier.size(13.dp)
+                    modifier = Modifier.size(12.5.dp)
                 )
                 Text(
                     text = stringResource(
                         if (controller.isRunning) DesignR.string.opt_btn_stop else DesignR.string.opt_btn_start
                     ),
-                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp),
+                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
                     fontWeight = FontWeight.Bold,
                     color = powerColor,
+                    maxLines = 1,
+                    softWrap = false,
                 )
             }
 
@@ -1485,7 +1489,7 @@ private fun QuickHudHeaderIconButton(
     Box(
         contentAlignment = Alignment.Center,
         modifier = Modifier
-            .size(28.dp)
+            .size(26.dp)
             .clip(shape)
             .background(
                 if (highlighted) accent.copy(alpha = if (ext.isDark) 0.18f else 0.13f)
@@ -1503,7 +1507,7 @@ private fun QuickHudHeaderIconButton(
             imageVector = icon,
             contentDescription = null,
             tint = tint,
-            modifier = Modifier.size(15.dp)
+            modifier = Modifier.size(14.dp)
         )
     }
 }

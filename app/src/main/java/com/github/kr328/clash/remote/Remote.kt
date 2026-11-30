@@ -33,7 +33,13 @@ object Remote {
 
     private fun updateBindingLocked() {
         val shouldBind = appVisible || overlayHoldCount > 0
-        if (shouldBind == serviceBound) return
+        if (shouldBind == serviceBound) {
+            if (shouldBind) {
+                service.ensureBound()
+                broadcasts.register()
+            }
+            return
+        }
         serviceBound = shouldBind
         if (shouldBind) {
             Log.d("App/Overlay becomes active (appVisible=$appVisible, overlayHoldCount=$overlayHoldCount)")
@@ -43,6 +49,23 @@ object Remote {
             Log.d("App/Overlay becomes inactive")
             service.unbind()
             broadcasts.unregister()
+        }
+    }
+
+    /**
+     * Proactively verifies and heals the `:background` RemoteService binding whenever an Activity
+     * enters the foreground, preventing dead/frozen OEM bindings from stalling UI actions.
+     */
+    fun ensureBound() {
+        synchronized(bindingLock) {
+            if (ApplicationObserver.isAppVisible) {
+                appVisible = true
+            }
+            if (appVisible || overlayHoldCount > 0) {
+                serviceBound = true
+                service.ensureBound()
+                broadcasts.register()
+            }
         }
     }
 

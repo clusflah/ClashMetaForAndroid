@@ -87,8 +87,10 @@ class Broadcasts(private val context: Application) {
     }
 
     fun register() {
-        if (registered)
+        if (registered) {
+            refreshRunningState()
             return
+        }
 
         try {
             context.registerReceiverCompat(broadcastReceiver, IntentFilter().apply {
@@ -105,6 +107,12 @@ class Broadcasts(private val context: Application) {
             registered = true
         } catch (e: Exception) {
             Log.w("Register global receiver: $e", e)
+        }
+    }
+
+    fun refreshRunningState() {
+        runCatching {
+            clashRunning = StatusClient(context).currentProfile() != null
         }
     }
 

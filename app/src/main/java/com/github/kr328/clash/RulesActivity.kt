@@ -449,6 +449,7 @@ private fun RulesScreen(
     val ext = LocalCmfaColors.current
     val firstContentFocus = remember { FocusRequester() }
     val listState = rememberLazyListState()
+    var showOverflowMenu by remember { mutableStateOf(false) }
 
     val matchedIndicesSet = remember(matchResult) {
         matchResult?.allMatchedIndices?.toSet().orEmpty()
@@ -503,6 +504,7 @@ private fun RulesScreen(
                                 text = stringResource(DesignR.string.opt_rules_title),
                                 fontWeight = FontWeight.Bold,
                                 maxLines = 1,
+                                softWrap = false,
                                 overflow = TextOverflow.Ellipsis
                             )
                             if (snapshot.totalCount > 0) {
@@ -517,16 +519,22 @@ private fun RulesScreen(
                                     } else {
                                         stringResource(DesignR.string.opt_rules_sub_offline, snapshot.totalCount)
                                     },
-                                    style = HudMonoTextStyle.copy(fontSize = 11.sp),
+                                    style = HudMonoTextStyle.copy(fontSize = 10.5.sp),
                                     color = if (snapshot.live) ext.accentCyan else MaterialTheme.colorScheme.onSurfaceVariant,
                                     maxLines = 1,
+                                    softWrap = false,
                                     overflow = TextOverflow.Ellipsis
                                 )
                             }
                         }
                     },
                     actions = {
-                        IconButton(onClick = onOpenQuickRules, modifier = Modifier.tvFocusHighlight(24)) {
+                        IconButton(
+                            onClick = onOpenQuickRules,
+                            modifier = Modifier
+                                .size(38.dp)
+                                .tvFocusHighlight(19)
+                        ) {
                             BadgedBox(
                                 badge = {
                                     if (quickRulesCount > 0) {
@@ -543,35 +551,83 @@ private fun RulesScreen(
                                 Icon(
                                     Icons.Rounded.AddModerator,
                                     contentDescription = stringResource(DesignR.string.opt_qr_dialog_title),
-                                    tint = ext.accentCyan
+                                    tint = ext.accentCyan,
+                                    modifier = Modifier.size(20.dp)
                                 )
                             }
                         }
-                        IconButton(onClick = onOpenConnections, modifier = Modifier.tvFocusHighlight(24)) {
-                            Icon(
-                                Icons.Rounded.SwapVert,
-                                contentDescription = stringResource(DesignR.string.opt_connections),
-                                tint = ext.accentViolet
-                            )
-                        }
-                        IconButton(onClick = onOpenExtendedOverride, modifier = Modifier.tvFocusHighlight(24)) {
-                            Icon(
-                                Icons.Rounded.Tune,
-                                contentDescription = stringResource(DesignR.string.opt_extended_override),
-                            )
-                        }
-                        IconButton(onClick = onOpenRemote, modifier = Modifier.tvFocusHighlight(24)) {
-                            Icon(
-                                Icons.Rounded.QrCode2,
-                                contentDescription = stringResource(DesignR.string.opt_tile_remote)
-                            )
-                        }
-                        IconButton(onClick = onRefresh, modifier = Modifier.tvFocusHighlight(24)) {
+                        IconButton(
+                            onClick = onRefresh,
+                            modifier = Modifier
+                                .size(38.dp)
+                                .tvFocusHighlight(19)
+                        ) {
                             Icon(
                                 Icons.Rounded.Refresh,
                                 contentDescription = null,
-                                tint = ext.accentCyan
+                                tint = ext.accentCyan,
+                                modifier = Modifier.size(20.dp)
                             )
+                        }
+                        Box {
+                            IconButton(
+                                onClick = { showOverflowMenu = true },
+                                modifier = Modifier
+                                    .size(38.dp)
+                                    .tvFocusHighlight(19)
+                            ) {
+                                Icon(
+                                    Icons.Rounded.MoreVert,
+                                    contentDescription = stringResource(DesignR.string.opt_profiles_btn_more),
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            }
+                            DropdownMenu(
+                                expanded = showOverflowMenu,
+                                onDismissRequest = { showOverflowMenu = false }
+                            ) {
+                                DropdownMenuItem(
+                                    text = { Text(stringResource(DesignR.string.opt_connections)) },
+                                    leadingIcon = {
+                                        Icon(
+                                            Icons.Rounded.SwapVert,
+                                            contentDescription = null,
+                                            tint = ext.accentViolet
+                                        )
+                                    },
+                                    onClick = {
+                                        showOverflowMenu = false
+                                        onOpenConnections()
+                                    }
+                                )
+                                DropdownMenuItem(
+                                    text = { Text(stringResource(DesignR.string.opt_extended_override)) },
+                                    leadingIcon = {
+                                        Icon(
+                                            Icons.Rounded.Tune,
+                                            contentDescription = null,
+                                            tint = ext.accentCyan
+                                        )
+                                    },
+                                    onClick = {
+                                        showOverflowMenu = false
+                                        onOpenExtendedOverride()
+                                    }
+                                )
+                                DropdownMenuItem(
+                                    text = { Text(stringResource(DesignR.string.opt_tile_remote)) },
+                                    leadingIcon = {
+                                        Icon(
+                                            Icons.Rounded.QrCode2,
+                                            contentDescription = null
+                                        )
+                                    },
+                                    onClick = {
+                                        showOverflowMenu = false
+                                        onOpenRemote()
+                                    }
+                                )
+                            }
                         }
                     }
                 )

@@ -68,7 +68,10 @@ import com.github.kr328.clash.core.util.trafficTotal
 import com.github.kr328.clash.core.util.trafficUpload
 import com.github.kr328.clash.design.R as DesignR
 import com.github.kr328.clash.design.util.TvCompat
+import com.github.kr328.clash.remote.Remote
+import com.github.kr328.clash.remote.StatusClient
 import com.github.kr328.clash.service.store.ServiceStore
+import com.github.kr328.clash.service.util.importedDir
 import com.github.kr328.clash.ui.BaseComposeActivity
 import com.github.kr328.clash.ui.HudComposeDialog
 import com.github.kr328.clash.ui.HudModalPrimaryButton
@@ -80,6 +83,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.Json
 import java.util.Locale
@@ -530,11 +534,17 @@ class MainActivity : BaseComposeActivity() {
     override fun onProfileChanged() = refreshDashboard()
     override fun onServiceRecreated() = refreshDashboard()
 
+    private var togglingClash = false
+
     private fun refreshDashboard() {
         launch {
-            val running = clashRunning
+            Remote.ensureBound()
+            val statusProfileName = withContext(Dispatchers.IO) {
+                runCatching { StatusClient(this@MainActivity).currentProfile() }.getOrNull()
+            }
+            val running = clashRunning || statusProfileName != null
             val pureProxy = if (running && !uiStore.enableVpn) {
-                val port = queryPureProxyPort()
+                val port = withTimeoutOrNull(1500L) { queryPureProxyPort() } ?: DEFAULT_PURE_PROXY_PORT
                 val ip = withContext(Dispatchers.IO) {
                     NetworkIpUtils.listLanIpv4Addresses().firstOrNull() ?: "127.0.0.1"
                 }
@@ -548,32 +558,35 @@ class MainActivity : BaseComposeActivity() {
                 }.getOrDefault(0)
             }
 
-            val profileName = runCatching { withProfile { queryActive()?.name } }
-                .getOrNull()
+            val profileName = withTimeoutOrNull(2500L) {
+                runCatching { withProfile { queryActive()?.name } }.getOrNull()
+            } ?: statusProfileName ?: state.profileName
 
-            var tunnelMode = TunnelState.Mode.Rule
-            var hasProviders = false
+            var tunnelMode = state.mode
+            var hasProviders = state.hasProviders
             var activeNode = ""
             var activeDelay = 0
             var rawConnsJson: String? = null
             var rawRulesSummaryJson: String? = null
             var topo = CustomTopology()
 
-            runCatching {
-                withClash {
-                    tunnelMode = queryTunnelState().mode
-                    hasProviders = queryProviders().isNotEmpty()
-                    topo = queryCustomTopology()
-                    if (running) {
-                        val names = queryProxyGroupNames(true)
-                        val first = names.firstOrNull()
-                        if (first != null) {
-                            val group = queryProxyGroup(first, ProxySort.Default)
-                            activeNode = "$first · ${group.now}"
-                            activeDelay = resolveLeafDelay(first)
+            withTimeoutOrNull(2500L) {
+                runCatching {
+                    withClash {
+                        tunnelMode = queryTunnelState().mode
+                        hasProviders = queryProviders().isNotEmpty()
+                        topo = queryCustomTopology()
+                        if (running) {
+                            val names = queryProxyGroupNames(true)
+                            val first = names.firstOrNull()
+                            if (first != null) {
+                                val group = queryProxyGroup(first, ProxySort.Default)
+                                activeNode = "$first · ${group.now}"
+                                activeDelay = resolveLeafDelay(first)
+                            }
+                            rawConnsJson = queryConnectionsJson()
+                            rawRulesSummaryJson = queryRulesJson("__SUMMARY_ONLY__")
                         }
-                        rawConnsJson = queryConnectionsJson()
-                        rawRulesSummaryJson = queryRulesJson("__SUMMARY_ONLY__")
                     }
                 }
             }
@@ -616,24 +629,44 @@ class MainActivity : BaseComposeActivity() {
     }
 
     private fun toggleClash() {
-        if (clashRunning) {
+        if (togglingClash) return
+        if (clashRunning || state.running) {
             stopClashService()
+            state = state.copy(running = false)
             refreshDashboard()
         } else {
+            togglingClash = true
             launch {
-                val active = withProfile { queryActive() }
-                if (active == null || !active.imported) {
-                    Toast.makeText(this@MainActivity, DesignR.string.no_profile_selected, Toast.LENGTH_LONG).show()
-                    startActivity(ProfilesActivity::class.intent)
-                    return@launch
-                }
-                when (val startResult = startClashServiceChecked()) {
-                    StartClashResult.Started -> refreshDashboard()
-                    is StartClashResult.NeedsVpnConsent -> {
-                        runCatching { vpnConsentLauncher.launch(startResult.intent) }
-                            .onFailure { promptPureProxyFallback() }
+                try {
+                    Remote.ensureBound()
+                    val active = withTimeoutOrNull(2000L) {
+                        runCatching { withProfile { queryActive() } }.getOrNull()
                     }
-                    is StartClashResult.VpnUnsupported -> promptPureProxyFallback()
+                    val hasImportedProfile = if (active != null) {
+                        active.imported
+                    } else {
+                        withContext(Dispatchers.IO) {
+                            runCatching {
+                                val uuid = ServiceStore(this@MainActivity).activeProfile
+                                uuid != null && importedDir.resolve(uuid.toString()).exists()
+                            }.getOrDefault(false)
+                        }
+                    }
+                    if (!hasImportedProfile) {
+                        Toast.makeText(this@MainActivity, DesignR.string.no_profile_selected, Toast.LENGTH_LONG).show()
+                        startActivity(ProfilesActivity::class.intent)
+                        return@launch
+                    }
+                    when (val startResult = startClashServiceChecked()) {
+                        StartClashResult.Started -> refreshDashboard()
+                        is StartClashResult.NeedsVpnConsent -> {
+                            runCatching { vpnConsentLauncher.launch(startResult.intent) }
+                                .onFailure { promptPureProxyFallback() }
+                        }
+                        is StartClashResult.VpnUnsupported -> promptPureProxyFallback()
+                    }
+                } finally {
+                    togglingClash = false
                 }
             }
         }

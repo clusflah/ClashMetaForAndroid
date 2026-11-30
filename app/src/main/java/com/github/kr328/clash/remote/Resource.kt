@@ -16,7 +16,9 @@ class Resource<T> {
         return suspendCancellableCoroutine { ctx ->
             val callback = object : Callback<T> {
                 override fun accept(value: T) {
-                    ctx.resume(value)
+                    if (ctx.isActive) {
+                        ctx.resume(value)
+                    }
                 }
             }
 
@@ -27,6 +29,9 @@ class Resource<T> {
             get(callback)
         }
     }
+
+    @Synchronized
+    fun peek(): T? = value
 
     fun set(v: T?) {
         setAndNotify(v)

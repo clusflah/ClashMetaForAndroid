@@ -157,6 +157,7 @@ abstract class BaseActivity<D : Design<*>> : AppCompatActivity(),
     override fun onStart() {
         super.onStart()
         activityStarted = true
+        Remote.ensureBound()
         Remote.broadcasts.addObserver(this)
         events.trySend(Event.ActivityStart)
     }

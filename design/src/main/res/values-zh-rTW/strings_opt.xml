@@ -110,7 +110,7 @@
     <string name="opt_proxy_favorite">收藏置頂</string>
 
     <!-- Connections -->
-    <string name="opt_conn_subtitle">%1$d 活躍 • ↑ %2$s  ↓ %3$s</string>
+    <string name="opt_conn_subtitle">%1$d 活躍 · ↑%2$s ↓%3$s</string>
     <string name="opt_conn_search_hint">搜尋網域、應用、規則或節點...</string>
     <string name="opt_conn_by_app">依應用彙整</string>
     <string name="opt_conn_all">全部連線</string>
@@ -413,8 +413,8 @@
     <string name="opt_rules_title">分流規則</string>
     <string name="opt_rules_summary">預覽與搜尋匹配測試</string>
     <string name="opt_rules_summary_live">%1$d 條規則 · %2$d 次命中</string>
-    <string name="opt_rules_sub_live">即時引擎 · 共 %1$d 條規則 · %2$d 條活躍 (%3$d 次命中)</string>
-    <string name="opt_rules_sub_offline">靜態預覽 · 共 %1$d 條規則（啟動服務後支援規則集匹配與命中統計）</string>
+    <string name="opt_rules_sub_live">%1$d 條 · %2$d 活躍 · %3$d 命中</string>
+    <string name="opt_rules_sub_offline">靜態預覽 · 共 %1$d 條規則</string>
     <string name="opt_rules_search_hint">搜尋網域、關鍵字、規則類型、策略組或 #序號…</string>
     <string name="opt_rules_tab_browse">規則預覽與檢索</string>
     <string name="opt_rules_tab_matcher">目標匹配測試</string>

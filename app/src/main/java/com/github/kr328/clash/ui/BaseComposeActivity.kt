@@ -79,6 +79,7 @@ abstract class BaseComposeActivity : AppCompatActivity(),
     override fun onStart() {
         super.onStart()
         isActivityStarted = true
+        Remote.ensureBound()
         Remote.broadcasts.addObserver(this)
     }
 

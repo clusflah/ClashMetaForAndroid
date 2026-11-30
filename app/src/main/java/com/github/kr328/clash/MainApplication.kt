@@ -98,8 +98,4 @@ class MainApplication : Application() {
 
         prefs.edit().putLong("last_package_update_time", updateDate).apply()
     }
-
-    fun finalize() {
-        Global.destroy()
-    }
 }
