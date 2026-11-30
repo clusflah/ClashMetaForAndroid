@@ -339,7 +339,7 @@ class AiDiagnosticsActivity : BaseComposeActivity() {
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 private fun AiDiagnosticsScreen(
     aiConfig: AiConfig,
@@ -468,14 +468,13 @@ private fun AiDiagnosticsScreen(
                     .fillMaxSize()
                     .padding(padding)
             ) {
-                // 1. Scenario Selector Bar
+                // 1. Scenario Selector Bar (FlowRow avoids right-edge border clipping and exposes all scenarios)
                 item(key = "scenarios") {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Row(
+                        FlowRow(
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .horizontalScroll(rememberScrollState())
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier.fillMaxWidth()
                         ) {
                             val scenarios = listOf(
                                 Triple(AiScenario.FULL, stringResource(DesignR.string.opt_ai_scenario_full), Icons.Rounded.HealthAndSafety),
@@ -548,6 +547,7 @@ private fun AiDiagnosticsScreen(
                                     Button(
                                         onClick = onScanQrSetup,
                                         interactionSource = qrInt,
+                                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 11.dp),
                                         shape = RoundedCornerShape(12.dp),
                                         modifier = Modifier
                                             .weight(1f)
@@ -555,14 +555,19 @@ private fun AiDiagnosticsScreen(
                                             .tvFocusHighlight(12)
                                     ) {
                                         Icon(Icons.Rounded.QrCodeScanner, contentDescription = null, modifier = Modifier.size(16.dp))
-                                        Spacer(Modifier.width(6.dp))
-                                        Text(stringResource(DesignR.string.opt_ai_qr_btn), maxLines = 1, softWrap = false)
+                                        Spacer(Modifier.width(5.dp))
+                                        Text(
+                                            text = stringResource(DesignR.string.opt_ai_qr_btn),
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
                                     }
 
                                     val cfgInt = remember { MutableInteractionSource() }
                                     FilledTonalButton(
                                         onClick = onOpenSettings,
                                         interactionSource = cfgInt,
+                                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 11.dp),
                                         shape = RoundedCornerShape(12.dp),
                                         modifier = Modifier
                                             .weight(1f)
@@ -570,8 +575,12 @@ private fun AiDiagnosticsScreen(
                                             .tvFocusHighlight(12)
                                     ) {
                                         Icon(Icons.Rounded.Settings, contentDescription = null, modifier = Modifier.size(16.dp))
-                                        Spacer(Modifier.width(6.dp))
-                                        Text(stringResource(DesignR.string.opt_ai_btn_manual_config), maxLines = 1, softWrap = false)
+                                        Spacer(Modifier.width(5.dp))
+                                        Text(
+                                            text = stringResource(DesignR.string.opt_ai_btn_manual_config),
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
                                     }
                                 }
                             }
@@ -645,28 +654,43 @@ private fun AiDiagnosticsScreen(
                                         modifier = Modifier.weight(1f)
                                     )
                                 }
-                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Row(
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
                                     val retryInt = remember { MutableInteractionSource() }
                                     FilledTonalButton(
                                         onClick = onRunAnalyze,
                                         interactionSource = retryInt,
+                                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
                                         shape = RoundedCornerShape(10.dp),
                                         modifier = Modifier
+                                            .weight(1f)
                                             .pressScale(retryInt, 0.95f)
                                             .tvFocusHighlight(10)
                                     ) {
-                                        Text(stringResource(DesignR.string.opt_ai_btn_reanalyze))
+                                        Text(
+                                            text = stringResource(DesignR.string.opt_ai_btn_reanalyze),
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
                                     }
                                     val setInt = remember { MutableInteractionSource() }
                                     OutlinedButton(
                                         onClick = onOpenSettings,
                                         interactionSource = setInt,
+                                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
                                         shape = RoundedCornerShape(10.dp),
                                         modifier = Modifier
+                                            .weight(1f)
                                             .pressScale(setInt, 0.95f)
                                             .tvFocusHighlight(10)
                                     ) {
-                                        Text(stringResource(DesignR.string.opt_ai_btn_manual_config))
+                                        Text(
+                                            text = stringResource(DesignR.string.opt_ai_btn_manual_config),
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
                                     }
                                 }
                             }
@@ -802,31 +826,38 @@ private fun AiDiagnosisReportCard(
             modifier = Modifier.padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            // Header row
+            // Header row (responsive so badges never crush headline on portrait screens)
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 HudIconBadge(icon = sevIcon, tint = sevColor)
-                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
                     Text(
                         text = report.headline,
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.onSurface
                     )
-                    Text(
-                        text = "$routeText · ${report.latencyMs} ms",
-                        style = HudMonoTextStyle.copy(fontSize = 11.sp),
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        HudTechBadge(text = sevLabel, accent = sevColor)
+                        HudTechBadge(
+                            text = stringResource(DesignR.string.opt_ai_confidence_fmt, report.confidence),
+                            accent = ext.accentCyan
+                        )
+                        Text(
+                            text = "$routeText · ${report.latencyMs}ms",
+                            style = HudMonoTextStyle.copy(fontSize = 10.5.sp),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
                 }
-                HudTechBadge(
-                    text = stringResource(DesignR.string.opt_ai_confidence_fmt, report.confidence),
-                    accent = ext.accentCyan
-                )
-                HudTechBadge(text = sevLabel, accent = sevColor)
             }
 
             // Root cause explanation box
@@ -940,6 +971,7 @@ private fun AiDiagnosisReportCard(
                                     FilledTonalButton(
                                         onClick = { onExecuteSuggestion(sug) },
                                         interactionSource = btnInt,
+                                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 9.dp),
                                         shape = RoundedCornerShape(10.dp),
                                         modifier = Modifier
                                             .pressScale(btnInt, 0.95f)
@@ -950,8 +982,12 @@ private fun AiDiagnosisReportCard(
                                             contentDescription = null,
                                             modifier = Modifier.size(16.dp)
                                         )
-                                        Spacer(Modifier.width(6.dp))
-                                        Text(actionLabel, maxLines = 1, softWrap = false)
+                                        Spacer(Modifier.width(5.dp))
+                                        Text(
+                                            text = actionLabel,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
                                     }
                                 }
                             }

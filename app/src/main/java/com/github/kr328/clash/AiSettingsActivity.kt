@@ -5,25 +5,23 @@ import android.widget.Toast
 import androidx.activity.compose.setContent
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.AltRoute
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -176,7 +174,7 @@ class AiSettingsActivity : BaseComposeActivity() {
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 private fun AiSettingsScreen(
     baseUrl: String,
@@ -201,8 +199,10 @@ private fun AiSettingsScreen(
     onClear: () -> Unit,
 ) {
     val ext = LocalCmfaColors.current
+    val isWide = LocalConfiguration.current.screenWidthDp >= 560
     val firstFocus = remember { FocusRequester() }
     var showKeyPlain by remember { mutableStateOf(false) }
+    val compactBtnPadding = PaddingValues(horizontal = 12.dp, vertical = 11.dp)
 
     HudBackground(active = false) {
         Scaffold(
@@ -286,7 +286,7 @@ private fun AiSettingsScreen(
                     }
                 }
 
-                // 1. Hero Phone QR Setup Card (First focus target for TV remotes)
+                // 1. Hero Phone QR Setup Card (Responsive: side-by-side on TV/wide, stacked on phone portrait)
                 HudGlassSurface(
                     cornerRadius = 16.dp,
                     highlighted = true,
@@ -294,48 +294,101 @@ private fun AiSettingsScreen(
                     showReticles = true,
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(14.dp),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(16.dp)
-                    ) {
-                        HudIconBadge(icon = Icons.Rounded.QrCode2, tint = ext.accentCyan)
-                        Column(
-                            modifier = Modifier.weight(1f),
-                            verticalArrangement = Arrangement.spacedBy(3.dp)
+                    val qrInt = remember { MutableInteractionSource() }
+                    if (isWide) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(14.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(16.dp)
                         ) {
-                            Text(
-                                text = stringResource(DesignR.string.opt_ai_qr_card_title),
-                                style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.onSurface
-                            )
+                            HudIconBadge(icon = Icons.Rounded.QrCode2, tint = ext.accentCyan)
+                            Column(
+                                modifier = Modifier.weight(1f),
+                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Text(
+                                    text = stringResource(DesignR.string.opt_ai_qr_card_title),
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                                Text(
+                                    text = stringResource(DesignR.string.opt_ai_qr_card_desc),
+                                    style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.5.sp),
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            Button(
+                                onClick = onScanQr,
+                                interactionSource = qrInt,
+                                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 11.dp),
+                                shape = RoundedCornerShape(12.dp),
+                                modifier = Modifier
+                                    .focusRequester(firstFocus)
+                                    .pressScale(qrInt, 0.95f)
+                                    .tvFocusHighlight(12)
+                            ) {
+                                Icon(Icons.Rounded.QrCodeScanner, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text(
+                                    text = stringResource(DesignR.string.opt_ai_qr_btn),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+                    } else {
+                        Column(
+                            verticalArrangement = Arrangement.spacedBy(10.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(16.dp)
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                HudIconBadge(icon = Icons.Rounded.QrCode2, tint = ext.accentCyan)
+                                Text(
+                                    text = stringResource(DesignR.string.opt_ai_qr_card_title),
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    modifier = Modifier.weight(1f)
+                                )
+                            }
                             Text(
                                 text = stringResource(DesignR.string.opt_ai_qr_card_desc),
-                                style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.5.sp),
+                                style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp, lineHeight = 18.sp),
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
-                        }
-                        val qrInt = remember { MutableInteractionSource() }
-                        Button(
-                            onClick = onScanQr,
-                            interactionSource = qrInt,
-                            shape = RoundedCornerShape(12.dp),
-                            modifier = Modifier
-                                .focusRequester(firstFocus)
-                                .pressScale(qrInt, 0.95f)
-                                .tvFocusHighlight(12)
-                        ) {
-                            Icon(Icons.Rounded.QrCodeScanner, contentDescription = null, modifier = Modifier.size(16.dp))
-                            Spacer(Modifier.width(6.dp))
-                            Text(stringResource(DesignR.string.opt_ai_qr_btn), maxLines = 1, softWrap = false)
+                            Button(
+                                onClick = onScanQr,
+                                interactionSource = qrInt,
+                                contentPadding = compactBtnPadding,
+                                shape = RoundedCornerShape(12.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .focusRequester(firstFocus)
+                                    .pressScale(qrInt, 0.96f)
+                                    .tvFocusHighlight(12)
+                            ) {
+                                Icon(Icons.Rounded.QrCodeScanner, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text(
+                                    text = stringResource(DesignR.string.opt_ai_qr_btn),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
                         }
                     }
                 }
 
-                // 2. Endpoint Presets + OpenAI-Compatible Fields
+                // 2. Endpoint Presets (FlowRow so all presets including Gemini are visible without right-edge clipping)
                 HudGlassSurface(cornerRadius = 16.dp, modifier = Modifier.fillMaxWidth()) {
                     Column(
                         modifier = Modifier.padding(16.dp),
@@ -347,14 +400,14 @@ private fun AiSettingsScreen(
                             color = ext.accentCyan,
                             fontWeight = FontWeight.SemiBold
                         )
-                        Row(
+                        FlowRow(
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .horizontalScroll(rememberScrollState())
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier.fillMaxWidth()
                         ) {
                             AI_PROVIDER_PRESETS.forEach { preset ->
                                 val selected = baseUrl.startsWith(preset.baseUrl, ignoreCase = true) ||
+                                    (preset.id == "gemini" && baseUrl.contains("generativelanguage.googleapis.com", ignoreCase = true)) ||
                                     (preset.id == "ollama" && baseUrl.contains(":11434"))
                                 HudFilterPill(
                                     label = preset.label,
@@ -376,8 +429,20 @@ private fun AiSettingsScreen(
                         OutlinedTextField(
                             value = baseUrl,
                             onValueChange = onBaseUrlChange,
-                            label = { Text(stringResource(DesignR.string.opt_ai_base_url_label)) },
-                            placeholder = { Text(stringResource(DesignR.string.opt_ai_base_url_hint)) },
+                            label = {
+                                Text(
+                                    text = stringResource(DesignR.string.opt_ai_base_url_label),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            },
+                            placeholder = {
+                                Text(
+                                    text = stringResource(DesignR.string.opt_ai_base_url_hint),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            },
                             singleLine = true,
                             shape = RoundedCornerShape(12.dp),
                             modifier = Modifier
@@ -388,8 +453,20 @@ private fun AiSettingsScreen(
                         OutlinedTextField(
                             value = apiKey,
                             onValueChange = onApiKeyChange,
-                            label = { Text(stringResource(DesignR.string.opt_ai_api_key_label)) },
-                            placeholder = { Text(stringResource(DesignR.string.opt_ai_api_key_hint)) },
+                            label = {
+                                Text(
+                                    text = stringResource(DesignR.string.opt_ai_api_key_label),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            },
+                            placeholder = {
+                                Text(
+                                    text = stringResource(DesignR.string.opt_ai_api_key_hint),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            },
                             visualTransformation = if (showKeyPlain) VisualTransformation.None else PasswordVisualTransformation(),
                             trailingIcon = {
                                 IconButton(
@@ -412,8 +489,20 @@ private fun AiSettingsScreen(
                         OutlinedTextField(
                             value = modelName,
                             onValueChange = onModelChange,
-                            label = { Text(stringResource(DesignR.string.opt_ai_model_label)) },
-                            placeholder = { Text(stringResource(DesignR.string.opt_ai_model_hint)) },
+                            label = {
+                                Text(
+                                    text = stringResource(DesignR.string.opt_ai_model_label),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            },
+                            placeholder = {
+                                Text(
+                                    text = stringResource(DesignR.string.opt_ai_model_hint),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            },
                             singleLine = true,
                             shape = RoundedCornerShape(12.dp),
                             modifier = Modifier
@@ -421,53 +510,150 @@ private fun AiSettingsScreen(
                                 .tvDpadEscapeField()
                         )
 
-                        Row(
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            val saveInt = remember { MutableInteractionSource() }
-                            Button(
-                                onClick = onSave,
-                                enabled = !testing,
-                                interactionSource = saveInt,
-                                shape = RoundedCornerShape(12.dp),
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .pressScale(saveInt, 0.95f)
-                                    .tvFocusHighlight(12)
+                        val hasAnyInput = baseUrl.isNotBlank() || apiKey.isNotBlank() || modelName.isNotBlank()
+                        if (isWide) {
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                modifier = Modifier.fillMaxWidth()
                             ) {
-                                Icon(Icons.Rounded.Save, contentDescription = null, modifier = Modifier.size(16.dp))
-                                Spacer(Modifier.width(6.dp))
-                                Text(stringResource(DesignR.string.opt_ai_btn_save), maxLines = 1, softWrap = false)
-                            }
+                                val saveInt = remember { MutableInteractionSource() }
+                                Button(
+                                    onClick = onSave,
+                                    enabled = !testing,
+                                    interactionSource = saveInt,
+                                    contentPadding = compactBtnPadding,
+                                    shape = RoundedCornerShape(12.dp),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .pressScale(saveInt, 0.95f)
+                                        .tvFocusHighlight(12)
+                                ) {
+                                    Icon(Icons.Rounded.Save, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    Spacer(Modifier.width(5.dp))
+                                    Text(
+                                        text = stringResource(DesignR.string.opt_ai_btn_save),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
 
-                            val testInt = remember { MutableInteractionSource() }
-                            FilledTonalButton(
-                                onClick = onTest,
-                                enabled = !testing,
-                                interactionSource = testInt,
-                                shape = RoundedCornerShape(12.dp),
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .pressScale(testInt, 0.95f)
-                                    .tvFocusHighlight(12)
-                            ) {
-                                Icon(Icons.Rounded.Bolt, contentDescription = null, modifier = Modifier.size(16.dp))
-                                Spacer(Modifier.width(6.dp))
-                                Text(stringResource(DesignR.string.opt_ai_btn_test), maxLines = 1, softWrap = false)
-                            }
+                                val testInt = remember { MutableInteractionSource() }
+                                FilledTonalButton(
+                                    onClick = onTest,
+                                    enabled = !testing,
+                                    interactionSource = testInt,
+                                    contentPadding = compactBtnPadding,
+                                    shape = RoundedCornerShape(12.dp),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .pressScale(testInt, 0.95f)
+                                        .tvFocusHighlight(12)
+                                ) {
+                                    Icon(Icons.Rounded.Bolt, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    Spacer(Modifier.width(5.dp))
+                                    Text(
+                                        text = stringResource(DesignR.string.opt_ai_btn_test),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
 
-                            val clrInt = remember { MutableInteractionSource() }
-                            OutlinedButton(
-                                onClick = onClear,
-                                enabled = !testing,
-                                interactionSource = clrInt,
-                                shape = RoundedCornerShape(12.dp),
-                                modifier = Modifier
-                                    .pressScale(clrInt, 0.95f)
-                                    .tvFocusHighlight(12)
+                                if (hasAnyInput) {
+                                    val clrInt = remember { MutableInteractionSource() }
+                                    OutlinedButton(
+                                        onClick = onClear,
+                                        enabled = !testing,
+                                        interactionSource = clrInt,
+                                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 11.dp),
+                                        shape = RoundedCornerShape(12.dp),
+                                        modifier = Modifier
+                                            .pressScale(clrInt, 0.95f)
+                                            .tvFocusHighlight(12)
+                                    ) {
+                                        Icon(Icons.Rounded.DeleteOutline, contentDescription = null, modifier = Modifier.size(16.dp))
+                                        Spacer(Modifier.width(4.dp))
+                                        Text(
+                                            text = stringResource(DesignR.string.opt_ai_btn_clear),
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                }
+                            }
+                        } else {
+                            Column(
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
+                                modifier = Modifier.fillMaxWidth()
                             ) {
-                                Text(stringResource(DesignR.string.opt_ai_btn_clear), maxLines = 1, softWrap = false)
+                                Row(
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    val saveInt = remember { MutableInteractionSource() }
+                                    Button(
+                                        onClick = onSave,
+                                        enabled = !testing,
+                                        interactionSource = saveInt,
+                                        contentPadding = compactBtnPadding,
+                                        shape = RoundedCornerShape(12.dp),
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .pressScale(saveInt, 0.95f)
+                                            .tvFocusHighlight(12)
+                                    ) {
+                                        Icon(Icons.Rounded.Save, contentDescription = null, modifier = Modifier.size(16.dp))
+                                        Spacer(Modifier.width(5.dp))
+                                        Text(
+                                            text = stringResource(DesignR.string.opt_ai_btn_save),
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+
+                                    val testInt = remember { MutableInteractionSource() }
+                                    FilledTonalButton(
+                                        onClick = onTest,
+                                        enabled = !testing,
+                                        interactionSource = testInt,
+                                        contentPadding = compactBtnPadding,
+                                        shape = RoundedCornerShape(12.dp),
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .pressScale(testInt, 0.95f)
+                                            .tvFocusHighlight(12)
+                                    ) {
+                                        Icon(Icons.Rounded.Bolt, contentDescription = null, modifier = Modifier.size(16.dp))
+                                        Spacer(Modifier.width(5.dp))
+                                        Text(
+                                            text = stringResource(DesignR.string.opt_ai_btn_test),
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                }
+
+                                if (hasAnyInput) {
+                                    val clrInt = remember { MutableInteractionSource() }
+                                    OutlinedButton(
+                                        onClick = onClear,
+                                        enabled = !testing,
+                                        interactionSource = clrInt,
+                                        contentPadding = compactBtnPadding,
+                                        shape = RoundedCornerShape(12.dp),
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .pressScale(clrInt, 0.96f)
+                                            .tvFocusHighlight(12)
+                                    ) {
+                                        Icon(Icons.Rounded.DeleteOutline, contentDescription = null, modifier = Modifier.size(16.dp))
+                                        Spacer(Modifier.width(5.dp))
+                                        Text(
+                                            text = stringResource(DesignR.string.opt_ai_btn_clear),
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                }
                             }
                         }
                     }
@@ -498,7 +684,7 @@ private fun AiSettingsScreen(
                             icon = when (key) {
                                 AiConfig.ROUTE_DIRECT -> Icons.Rounded.SettingsEthernet
                                 AiConfig.ROUTE_PROXY -> Icons.Rounded.VpnLock
-                                else -> Icons.Rounded.AltRoute
+                                else -> Icons.AutoMirrored.Rounded.AltRoute
                             },
                             title = title,
                             subtitle = desc,

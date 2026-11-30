@@ -707,10 +707,10 @@
     <string name="opt_ai_endpoint_section">OpenAI 相容介面參數</string>
     <string name="opt_ai_base_url_label">介面網址 (Base URL)</string>
     <string name="opt_ai_base_url_hint">例如 https://api.deepseek.com/v1 或 http://192.168.1.10:11434/v1</string>
-    <string name="opt_ai_api_key_label">API Key（本機 Ollama 可留空）</string>
-    <string name="opt_ai_api_key_hint">sk-...</string>
+    <string name="opt_ai_api_key_label">API Key</string>
+    <string name="opt_ai_api_key_hint">sk-... / AIza...（本機 Ollama 可留空）</string>
     <string name="opt_ai_model_label">模型名稱 (Model)</string>
-    <string name="opt_ai_model_hint">例如 deepseek-chat / qwen-plus / gpt-4o-mini</string>
+    <string name="opt_ai_model_hint">例如 deepseek-chat / gemini-2.5-flash / qwen-plus</string>
     <string name="opt_ai_route_title">請求網路通道策略</string>
     <string name="opt_ai_route_auto">智慧防斷網回退（推薦）</string>
     <string name="opt_ai_route_auto_desc">國內/區域網路模型優先繞過 VPN 直連，海外模型優先走代理並在異常時自動回退</string>
@@ -729,7 +729,7 @@
     <string name="opt_ai_test_ok">介面連通正常（%1$d ms · %2$s）：%3$s</string>
     <string name="opt_ai_test_fail">介面測試失敗：%1$s</string>
     <string name="opt_ai_unconfigured_title">尚未設定大模型 API 介面</string>
-    <string name="opt_ai_unconfigured_desc">下方已完成本機離線預檢。設定任意 OpenAI 相容介面（如 DeepSeek、通義千問、矽基流動或區域網路 Ollama）後，即可結合去識別化日誌深度定位根因。</string>
+    <string name="opt_ai_unconfigured_desc">下方已完成本機離線預檢。設定任意相容介面（如 DeepSeek、Gemini、通義千問、矽基流動或區域網路 Ollama）後，即可結合去識別化日誌深度定位根因。</string>
     <string name="opt_ai_btn_manual_config">介面參數設定</string>
     <string name="opt_ai_scenario_full">全面體檢</string>
     <string name="opt_ai_scenario_logs">聚焦報錯日誌</string>

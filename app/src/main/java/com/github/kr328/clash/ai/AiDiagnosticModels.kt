@@ -24,11 +24,23 @@ data class AiConfig(
         } else {
             "https://$raw"
         }
+        val lower = withScheme.lowercase()
+        // Smart handling for Google Gemini official OpenAI-compatible endpoint
+        if (lower.contains("generativelanguage.googleapis.com")) {
+            return when {
+                lower.endsWith("/chat/completions") -> withScheme
+                lower.endsWith("/v1beta/openai") || lower.endsWith("/openai") -> "$withScheme/chat/completions"
+                lower.endsWith("/v1beta") -> "$withScheme/openai/chat/completions"
+                else -> "$withScheme/v1beta/openai/chat/completions"
+            }
+        }
         return when {
-            withScheme.endsWith("/chat/completions", ignoreCase = true) -> withScheme
-            withScheme.endsWith("/v1", ignoreCase = true) ||
-                withScheme.endsWith("/v4", ignoreCase = true) ||
-                withScheme.endsWith("/v3", ignoreCase = true) -> "$withScheme/chat/completions"
+            lower.endsWith("/chat/completions") -> withScheme
+            lower.endsWith("/v1") ||
+                lower.endsWith("/v1beta") ||
+                lower.endsWith("/v3") ||
+                lower.endsWith("/v4") ||
+                lower.endsWith("/openai") -> "$withScheme/chat/completions"
             else -> "$withScheme/v1/chat/completions"
         }
     }
@@ -75,15 +87,22 @@ val AI_PROVIDER_PRESETS: List<AiProviderPreset> = listOf(
         recommendedRoute = AiConfig.ROUTE_AUTO,
     ),
     AiProviderPreset(
+        id = "gemini",
+        label = "Google Gemini",
+        baseUrl = "https://generativelanguage.googleapis.com/v1beta/openai",
+        defaultModel = "gemini-2.5-flash",
+        recommendedRoute = AiConfig.ROUTE_AUTO,
+    ),
+    AiProviderPreset(
         id = "siliconflow",
-        label = "SiliconFlow 硅基流动",
+        label = "硅基流动",
         baseUrl = "https://api.siliconflow.cn/v1",
         defaultModel = "deepseek-ai/DeepSeek-V3",
         recommendedRoute = AiConfig.ROUTE_AUTO,
     ),
     AiProviderPreset(
         id = "qwen",
-        label = "通义千问 (百炼)",
+        label = "通义千问",
         baseUrl = "https://dashscope.aliyuncs.com/compatible-mode/v1",
         defaultModel = "qwen-plus",
         recommendedRoute = AiConfig.ROUTE_AUTO,

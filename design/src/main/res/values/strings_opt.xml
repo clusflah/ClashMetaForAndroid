@@ -707,10 +707,10 @@
     <string name="opt_ai_endpoint_section">OpenAI-Compatible Endpoint</string>
     <string name="opt_ai_base_url_label">Base URL</string>
     <string name="opt_ai_base_url_hint">e.g. https://api.deepseek.com/v1 or http://192.168.1.10:11434/v1</string>
-    <string name="opt_ai_api_key_label">API Key (optional for local Ollama)</string>
-    <string name="opt_ai_api_key_hint">sk-...</string>
+    <string name="opt_ai_api_key_label">API Key</string>
+    <string name="opt_ai_api_key_hint">sk-... / AIza... (optional for local Ollama)</string>
     <string name="opt_ai_model_label">Model Name</string>
-    <string name="opt_ai_model_hint">e.g. deepseek-chat / qwen-plus / gpt-4o-mini</string>
+    <string name="opt_ai_model_hint">e.g. deepseek-chat / gemini-2.5-flash / qwen-plus</string>
     <string name="opt_ai_route_title">Network Routing Strategy</string>
     <string name="opt_ai_route_auto">Smart Anti-Deadlock Fallback (Recommended)</string>
     <string name="opt_ai_route_auto_desc">Bypasses VPN first for LAN/domestic APIs; uses proxy first for global APIs with auto fallback</string>
@@ -729,7 +729,7 @@
     <string name="opt_ai_test_ok">Connected (%1$d ms · %2$s): %3$s</string>
     <string name="opt_ai_test_fail">Connection failed: %1$s</string>
     <string name="opt_ai_unconfigured_title">LLM API Not Configured Yet</string>
-    <string name="opt_ai_unconfigured_desc">Offline pre-checks have run below. Configure any OpenAI-compatible API (DeepSeek, Qwen, OpenAI, or LAN Ollama) to unlock deep log &amp; state analysis.</string>
+    <string name="opt_ai_unconfigured_desc">Offline pre-checks have run below. Configure any compatible API (DeepSeek, Gemini, Qwen, OpenAI, or LAN Ollama) to unlock deep log &amp; state analysis.</string>
     <string name="opt_ai_btn_manual_config">API Settings</string>
     <string name="opt_ai_scenario_full">Full Checkup</string>
     <string name="opt_ai_scenario_logs">Focus on Error Logs</string>

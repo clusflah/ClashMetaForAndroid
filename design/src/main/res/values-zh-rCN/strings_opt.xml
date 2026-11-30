@@ -707,10 +707,10 @@
     <string name="opt_ai_endpoint_section">OpenAI 兼容接口参数</string>
     <string name="opt_ai_base_url_label">接口地址 (Base URL)</string>
     <string name="opt_ai_base_url_hint">例如 https://api.deepseek.com/v1 或 http://192.168.1.10:11434/v1</string>
-    <string name="opt_ai_api_key_label">API Key（本地 Ollama 可留空）</string>
-    <string name="opt_ai_api_key_hint">sk-...</string>
+    <string name="opt_ai_api_key_label">API Key</string>
+    <string name="opt_ai_api_key_hint">sk-... / AIza...（本地 Ollama 可留空）</string>
     <string name="opt_ai_model_label">模型名称 (Model)</string>
-    <string name="opt_ai_model_hint">例如 deepseek-chat / qwen-plus / gpt-4o-mini</string>
+    <string name="opt_ai_model_hint">例如 deepseek-chat / gemini-2.5-flash / qwen-plus</string>
     <string name="opt_ai_route_title">请求网络通道策略</string>
     <string name="opt_ai_route_auto">智能防断网回退（推荐）</string>
     <string name="opt_ai_route_auto_desc">国内/局域网模型优先绕过 VPN 直连，海外模型优先走代理并在异常时自动回退</string>
@@ -729,7 +729,7 @@
     <string name="opt_ai_test_ok">接口连通正常（%1$d ms · %2$s）：%3$s</string>
     <string name="opt_ai_test_fail">接口测试失败：%1$s</string>
     <string name="opt_ai_unconfigured_title">尚未配置大模型 API 接口</string>
-    <string name="opt_ai_unconfigured_desc">下方已完成本地离线预检。配置任意 OpenAI 兼容接口（如 DeepSeek、通义千问、硅基流动或局域网 Ollama）后，即可结合脱敏日志深度定位根因。</string>
+    <string name="opt_ai_unconfigured_desc">下方已完成本地离线预检。配置任意兼容接口（如 DeepSeek、Gemini、通义千问、硅基流动或局域网 Ollama）后，即可结合脱敏日志深度定位根因。</string>
     <string name="opt_ai_btn_manual_config">接口参数设置</string>
     <string name="opt_ai_scenario_full">全面体检</string>
     <string name="opt_ai_scenario_logs">聚焦报错日志</string>

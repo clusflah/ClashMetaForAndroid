@@ -394,6 +394,7 @@ let ollamaUrl = 'http://192.168.1.100:11434/v1';
 let hadSavedKey = false;
 const presets = [
   {name:'DeepSeek', url:'https://api.deepseek.com/v1', model:'deepseek-chat', route:'auto'},
+  {name:'Google Gemini', url:'https://generativelanguage.googleapis.com/v1beta/openai', model:'gemini-2.5-flash', route:'auto'},
   {name:'硅基流动', url:'https://api.siliconflow.cn/v1', model:'deepseek-ai/DeepSeek-V3', route:'auto'},
   {name:'通义千问', url:'https://dashscope.aliyuncs.com/compatible-mode/v1', model:'qwen-plus', route:'auto'},
   {name:'智谱 GLM', url:'https://open.bigmodel.cn/api/paas/v4', model:'glm-4-flash', route:'auto'},

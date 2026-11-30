@@ -56,7 +56,7 @@ object AiApiClient {
             val reqBody = JSONObject().apply {
                 put("model", config.model.trim())
                 put("temperature", 0.1)
-                put("max_tokens", 32)
+                put("max_tokens", 512)
                 put(
                     "messages",
                     JSONArray().put(
@@ -131,7 +131,7 @@ object AiApiClient {
                 val reqJson = JSONObject().apply {
                     put("model", config.model.trim())
                     put("temperature", 0.2)
-                    put("max_tokens", 1400)
+                    put("max_tokens", 4096)
                     put("messages", messages)
                     if (allowToolsThisRound) {
                         put("tools", toolsSchema)
@@ -155,7 +155,7 @@ object AiApiClient {
                         val fallbackJson = JSONObject().apply {
                             put("model", config.model.trim())
                             put("temperature", 0.2)
-                            put("max_tokens", 1400)
+                            put("max_tokens", 4096)
                             put("messages", messages)
                         }
                         executeWithFallback(
@@ -187,16 +187,12 @@ object AiApiClient {
                     )
                 }
 
-                // Append assistant message with tool_calls (strip any reasoning <think> tags cleanly)
+                // Append assistant message with tool_calls (use "" instead of null for Gemini OpenAI-compat)
                 val assistantHistoryMsg = JSONObject().apply {
                     put("role", "assistant")
                     val rawContent = msgObj.optString("content", "")
                     val stripped = rawContent.replace(REGEX_THINK_BLOCK, "").trim()
-                    if (stripped.isNotBlank()) {
-                        put("content", stripped)
-                    } else {
-                        put("content", JSONObject.NULL)
-                    }
+                    put("content", stripped)
                     put("tool_calls", toolCalls)
                 }
                 messages.put(assistantHistoryMsg)
@@ -222,7 +218,6 @@ object AiApiClient {
                         JSONObject()
                             .put("role", "tool")
                             .put("tool_call_id", callId)
-                            .put("name", fnName)
                             .put("content", execOut.contentJson)
                     )
                 }
