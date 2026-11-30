@@ -347,7 +347,7 @@ object AiApiClient {
         }
     }
 
-    private fun executeWithFallback(
+    internal fun executeWithFallback(
         context: Context,
         config: AiConfig,
         endpoint: String,
@@ -522,7 +522,7 @@ object AiApiClient {
         }.getOrDefault(rawBody.take(180))
     }
 
-    private fun extractFirstChoiceMessage(rawResponse: String): JSONObject {
+    internal fun extractFirstChoiceMessage(rawResponse: String): JSONObject {
         val root = JSONObject(rawResponse)
         val choices = root.optJSONArray("choices")
         if (choices != null && choices.length() > 0) {
@@ -534,7 +534,7 @@ object AiApiClient {
         throw IOException("Empty choices in LLM response")
     }
 
-    private fun stripThinkingAndFences(raw: String): String {
+    internal fun stripThinkingAndFences(raw: String): String {
         var cleaned = raw.replace(REGEX_THINK_BLOCK, "").trim()
         if (cleaned.startsWith("```")) {
             cleaned = cleaned
@@ -634,7 +634,7 @@ object AiApiClient {
         )
     }
 
-    private fun resolveOutputLanguageInstruction(context: Context): String {
+    internal fun resolveOutputLanguageInstruction(context: Context): String {
         val pref = UiStore(context).appLanguage
         val tag = if (pref == "system" || pref.isBlank()) {
             Locale.getDefault().toLanguageTag()
@@ -708,7 +708,7 @@ When ready to conclude, output STRICTLY a single raw JSON object (no markdown fe
 """.trimIndent()
     }
 
-    private val REGEX_THINK_BLOCK = Regex("(?s)<think>.*?</think>")
+    internal val REGEX_THINK_BLOCK = Regex("(?s)<think>.*?</think>")
 
     private val DOMESTIC_LLM_HOST_KEYWORDS = listOf(
         "deepseek.com",

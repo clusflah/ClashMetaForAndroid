@@ -34,11 +34,13 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.github.kr328.clash.common.util.TvDeviceInfo
 import com.github.kr328.clash.core.model.Proxy
 import com.github.kr328.clash.core.model.ProxyGroup
 import com.github.kr328.clash.core.model.ProxySort
@@ -376,6 +378,8 @@ private fun ProxyManagerScreen(
             }
     }
 
+    val context = LocalContext.current
+    val isTvHardware = remember(context) { TvDeviceInfo.isTelevisionHardware(context) }
     val firstContentFocus = remember { FocusRequester() }
 
     HudBackground(active = groupNames.isNotEmpty()) {
@@ -429,11 +433,13 @@ private fun ProxyManagerScreen(
                                 tint = ext.accentViolet
                             )
                         }
-                        IconButton(onClick = onOpenRemote, modifier = Modifier.tvFocusHighlight(24)) {
-                            Icon(
-                                Icons.Rounded.QrCode2,
-                                contentDescription = stringResource(DesignR.string.opt_tile_remote)
-                            )
+                        if (isTvHardware) {
+                            IconButton(onClick = onOpenRemote, modifier = Modifier.tvFocusHighlight(24)) {
+                                Icon(
+                                    Icons.Rounded.QrCode2,
+                                    contentDescription = stringResource(DesignR.string.opt_tile_remote)
+                                )
+                            }
                         }
                         if (activeGroupName != null) {
                             IconButton(

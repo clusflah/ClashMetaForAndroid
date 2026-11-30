@@ -2,6 +2,7 @@ package com.github.kr328.clash.design
 
 import android.content.Context
 import android.view.View
+import com.github.kr328.clash.common.util.TvDeviceInfo
 import com.github.kr328.clash.core.model.FetchStatus
 import com.github.kr328.clash.design.databinding.DesignPropertiesBinding
 import com.github.kr328.clash.design.dialog.ModelProgressBarConfigure
@@ -27,6 +28,8 @@ class PropertiesDesign(context: Context) : Design<PropertiesDesign.Request>(cont
 
     private val binding = DesignPropertiesBinding
         .inflate(context.layoutInflater, context.root, false)
+
+    val showRemoteInput: Boolean = TvDeviceInfo.isTelevisionHardware(context)
 
     override val root: View
         get() = binding.root

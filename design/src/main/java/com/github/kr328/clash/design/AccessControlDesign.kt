@@ -3,6 +3,7 @@ package com.github.kr328.clash.design
 import android.content.Context
 import android.view.View
 import androidx.core.widget.addTextChangedListener
+import com.github.kr328.clash.common.util.TvDeviceInfo
 import com.github.kr328.clash.design.adapter.AppAdapter
 import com.github.kr328.clash.design.component.AccessControlMenu
 import com.github.kr328.clash.design.databinding.DesignAccessControlBinding
@@ -40,6 +41,8 @@ class AccessControlDesign(
 
     val apps: List<AppInfo>
         get() = adapter.apps
+
+    val showRemoteControl: Boolean = TvDeviceInfo.isTelevisionHardware(context)
 
     override val root: View
         get() = binding.root

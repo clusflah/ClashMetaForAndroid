@@ -19,11 +19,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.github.kr328.clash.ai.AiConfig
+import com.github.kr328.clash.common.util.TvDeviceInfo
 import com.github.kr328.clash.common.util.intent
 import com.github.kr328.clash.design.R as DesignR
 import com.github.kr328.clash.ui.BaseComposeActivity
@@ -201,13 +203,17 @@ private fun SettingsHubHudScreen(
                         .substringAfter("://")
                         .substringBefore('/')
                         .ifBlank { "API" }
+                    val isTv = TvDeviceInfo.isTelevisionHardware(LocalContext.current)
                     HudPreferenceRow(
                         icon = Icons.Rounded.AutoAwesome,
                         title = stringResource(DesignR.string.opt_ai_settings_title),
                         subtitle = if (aiConfig.isConfigured) {
                             stringResource(DesignR.string.opt_ai_settings_sub_configured, aiConfig.model, aiHostShort)
                         } else {
-                            stringResource(DesignR.string.opt_ai_settings_sub_unconfigured)
+                            stringResource(
+                                if (isTv) DesignR.string.opt_ai_settings_sub_unconfigured
+                                else DesignR.string.opt_ai_settings_sub_unconfigured_phone
+                            )
                         },
                         showDivider = true,
                         onClick = onStartAiSettings,

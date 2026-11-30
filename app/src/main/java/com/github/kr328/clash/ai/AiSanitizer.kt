@@ -10,7 +10,30 @@ class AiSanitizer(private val strict: Boolean = true) {
 
     private val serverPlaceholders = LinkedHashMap<String, String>()
     private val genericIpPlaceholders = LinkedHashMap<String, String>()
+    private val secretUrlPlaceholders = LinkedHashMap<String, String>()
+    private val indexedSecretPlaceholders = LinkedHashMap<String, String>()
+    private val reverseLookup = LinkedHashMap<String, String>()
     private val literalSecrets = LinkedHashSet<String>()
+
+    private fun bindPlaceholder(rawValue: String, placeholder: String): String {
+        reverseLookup[placeholder] = rawValue
+        return placeholder
+    }
+
+    /**
+     * Restores any session-local placeholders (such as `<ip_1>`, `<proxy_server_1>`, `<secret_url_1>`)
+     * in AI-generated configuration patches back to their real local values in memory before saving.
+     */
+    fun restorePlaceholders(text: String): String {
+        if (text.isBlank() || reverseLookup.isEmpty()) return text
+        var out = text
+        reverseLookup.entries
+            .sortedByDescending { it.key.length }
+            .forEach { (placeholder, realValue) ->
+                out = out.replace(placeholder, realValue, ignoreCase = true)
+            }
+        return out
+    }
 
     fun registerServerAddress(rawHostOrIp: String?) {
         val cleaned = rawHostOrIp
@@ -20,7 +43,9 @@ class AiSanitizer(private val strict: Boolean = true) {
             ?.takeIf { it.length >= 4 && !isWellKnownSafeIpOrDomain(it) }
             ?: return
         if (!serverPlaceholders.containsKey(cleaned)) {
-            serverPlaceholders[cleaned] = "<proxy_server_${serverPlaceholders.size + 1}>"
+            val ph = "<proxy_server_${serverPlaceholders.size + 1}>"
+            serverPlaceholders[cleaned] = ph
+            bindPlaceholder(cleaned, ph)
         }
     }
 
@@ -28,6 +53,11 @@ class AiSanitizer(private val strict: Boolean = true) {
         val cleaned = rawSecret?.trim() ?: return
         if (cleaned.length >= 6 && !cleaned.equals("true", true) && !cleaned.equals("false", true)) {
             literalSecrets.add(cleaned)
+            if (!indexedSecretPlaceholders.containsKey(cleaned)) {
+                val ph = "<secret_${indexedSecretPlaceholders.size + 1}>"
+                indexedSecretPlaceholders[cleaned] = ph
+                bindPlaceholder(cleaned, ph)
+            }
         }
     }
 
@@ -39,7 +69,8 @@ class AiSanitizer(private val strict: Boolean = true) {
         literalSecrets
             .sortedByDescending { it.length }
             .forEach { secret ->
-                out = out.replace(secret, "<redacted>", ignoreCase = false)
+                val ph = indexedSecretPlaceholders[secret] ?: "<redacted>"
+                out = out.replace(secret, ph, ignoreCase = false)
             }
 
         // 2. Replace registered proxy server addresses (case-insensitive)
@@ -49,21 +80,17 @@ class AiSanitizer(private val strict: Boolean = true) {
                 out = out.replace(addr, placeholder, ignoreCase = true)
             }
 
-        // 3. Redact URLs with query strings or paths (preserve only well-known probe URLs)
+        // 3. Redact URLs with query strings or paths (preserve well-known public DoH/probe URLs)
         out = REGEX_URL.replace(out) { m ->
             val full = m.value
             val lower = full.lowercase(Locale.ROOT)
             if (SAFE_PROBE_URL_KEYWORDS.any { lower.contains(it) } && !lower.contains("token=") && !lower.contains("key=")) {
                 full
             } else {
-                val scheme = full.substringBefore("://")
-                val hostPart = full.substringAfter("://").substringBefore('/').substringBefore('?')
-                val maskedHost = if (strict && !isWellKnownSafeIpOrDomain(hostPart.substringBefore(':'))) {
-                    "<redacted_url_host>"
-                } else {
-                    hostPart
+                val ph = secretUrlPlaceholders.getOrPut(full) {
+                    bindPlaceholder(full, "<secret_url_${secretUrlPlaceholders.size + 1}>")
                 }
-                "$scheme://$maskedHost/<redacted>"
+                ph
             }
         }
 
@@ -89,14 +116,16 @@ class AiSanitizer(private val strict: Boolean = true) {
             "dial $proto $ph:$port"
         }
 
-        // 7. In strict mode, anonymize remaining public IPv4 addresses & collapse deep private subdomains
+        // 7. In strict mode, anonymize remaining public/private custom IPv4 addresses & collapse deep private subdomains
         if (strict) {
             out = REGEX_IPV4.replace(out) { m ->
                 val ip = m.value
                 when {
                     isWellKnownSafeIp(ip) -> ip
                     serverPlaceholders.containsKey(ip) -> serverPlaceholders[ip]!!
-                    else -> genericIpPlaceholders.getOrPut(ip) { "<ip_${genericIpPlaceholders.size + 1}>" }
+                    else -> genericIpPlaceholders.getOrPut(ip) {
+                        bindPlaceholder(ip, "<ip_${genericIpPlaceholders.size + 1}>")
+                    }
                 }
             }
             out = REGEX_DOMAIN_IN_ARROW.replace(out) { m ->
@@ -182,6 +211,10 @@ class AiSanitizer(private val strict: Boolean = true) {
             "captive.apple.com",
             "msftconnecttest.com",
             "hicloud.com/generate_204",
+            "dns.alidns.com/dns-query",
+            "doh.pub/dns-query",
+            "cloudflare-dns.com/dns-query",
+            "dns.google/dns-query",
         )
 
         private val PUBLIC_DIAGNOSTIC_DOMAINS = setOf(

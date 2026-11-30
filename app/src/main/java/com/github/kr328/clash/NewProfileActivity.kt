@@ -8,6 +8,7 @@ import android.provider.Settings
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.lifecycle.lifecycleScope
 import com.github.kr328.clash.common.constants.Intents
+import com.github.kr328.clash.common.util.TvDeviceInfo
 import com.github.kr328.clash.common.util.intent
 import com.github.kr328.clash.common.util.setUUID
 import com.github.kr328.clash.design.NewProfileDesign
@@ -187,7 +188,7 @@ class NewProfileActivity : BaseActivity<NewProfileDesign>() {
                 ProfileProvider.External(name.toString(), summary.toString(), icon, intent)
             }
 
-            val builtIn = if (TvCompat.isTelevision(self)) {
+            val builtIn = if (TvDeviceInfo.isTelevisionHardware(self)) {
                 listOf(
                     ProfileProvider.RemoteInput(self),
                     ProfileProvider.SingleNode(self),
@@ -200,7 +201,6 @@ class NewProfileActivity : BaseActivity<NewProfileDesign>() {
                     ProfileProvider.Url(self),
                     ProfileProvider.SingleNode(self),
                     ProfileProvider.QR(self),
-                    ProfileProvider.RemoteInput(self),
                 )
             }
 

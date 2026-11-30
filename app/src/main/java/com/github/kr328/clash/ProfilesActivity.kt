@@ -44,6 +44,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.getSystemService
+import com.github.kr328.clash.common.util.TvDeviceInfo
 import com.github.kr328.clash.common.util.intent
 import com.github.kr328.clash.common.util.setUUID
 import com.github.kr328.clash.design.R as DesignR
@@ -502,14 +503,16 @@ private fun ProfilesHudScreen(
                                 contentDescription = stringResource(DesignR.string.opt_extended_override)
                             )
                         }
-                        IconButton(
-                            onClick = onRemoteInput,
-                            modifier = Modifier.tvFocusHighlight(24)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Devices,
-                                contentDescription = stringResource(DesignR.string.remote_input)
-                            )
+                        if (TvDeviceInfo.isTelevisionHardware(LocalContext.current)) {
+                            IconButton(
+                                onClick = onRemoteInput,
+                                modifier = Modifier.tvFocusHighlight(24)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Devices,
+                                    contentDescription = stringResource(DesignR.string.remote_input)
+                                )
+                            }
                         }
                         Box(
                             contentAlignment = Alignment.Center,
@@ -642,12 +645,14 @@ private fun ProfilesEmptyState(
                         focusRequester = firstFocus,
                         modifier = Modifier.weight(1f)
                     )
-                    HudModalSecondaryButton(
-                        text = stringResource(DesignR.string.remote_input),
-                        icon = Icons.Rounded.Devices,
-                        onClick = onRemoteInput,
-                        modifier = Modifier.weight(1f)
-                    )
+                    if (TvDeviceInfo.isTelevisionHardware(LocalContext.current)) {
+                        HudModalSecondaryButton(
+                            text = stringResource(DesignR.string.remote_input),
+                            icon = Icons.Rounded.Devices,
+                            onClick = onRemoteInput,
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
                 }
             }
         }

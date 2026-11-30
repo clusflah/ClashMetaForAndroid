@@ -49,6 +49,7 @@ import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import androidx.core.content.getSystemService
 import com.github.kr328.clash.ai.SystemPrivilegeManager
+import com.github.kr328.clash.common.util.TvDeviceInfo
 import com.github.kr328.clash.common.util.intent
 import com.github.kr328.clash.design.R as DesignR
 import com.github.kr328.clash.service.store.ServiceStore
@@ -647,6 +648,7 @@ private fun AccessibilityStatusBanner(
     onShowAdbGuide: () -> Unit,
 ) {
     val context = LocalContext.current
+    val isTv = remember(context) { TvDeviceInfo.isTelevisionHardware(context) }
     val ext = LocalCmfaColors.current
     val accent = if (ext.isDark) ext.accentCyan else ext.techAccent
     val statusColor = if (a11yActive) ext.success else ext.warning
@@ -689,8 +691,11 @@ private fun AccessibilityStatusBanner(
 
             Text(
                 text = stringResource(
-                    if (a11yActive) DesignR.string.opt_a11y_status_desc_on
-                    else DesignR.string.opt_a11y_status_desc_off
+                    when {
+                        a11yActive -> DesignR.string.opt_a11y_status_desc_on
+                        isTv -> DesignR.string.opt_a11y_status_desc_off_tv
+                        else -> DesignR.string.opt_a11y_status_desc_off_phone
+                    }
                 ),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -721,25 +726,37 @@ private fun AccessibilityStatusBanner(
                 )
             }
 
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                modifier = Modifier.fillMaxWidth()
-            ) {
+            if (isTv) {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    HudModalPrimaryButton(
+                        text = stringResource(DesignR.string.opt_a11y_btn_open_settings),
+                        icon = Icons.Rounded.AccessibilityNew,
+                        accentColor = accent,
+                        onClick = onOpenSettings,
+                        modifier = Modifier
+                            .weight(1.2f)
+                            .then(if (a11yActive || !canSelfEnableA11y) Modifier.focusRequester(firstFocus) else Modifier)
+                    )
+                    HudModalSecondaryButton(
+                        text = stringResource(DesignR.string.opt_a11y_btn_adb_guide),
+                        icon = Icons.Rounded.Terminal,
+                        tint = ext.accentViolet,
+                        onClick = onShowAdbGuide,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+            } else {
                 HudModalPrimaryButton(
                     text = stringResource(DesignR.string.opt_a11y_btn_open_settings),
                     icon = Icons.Rounded.AccessibilityNew,
                     accentColor = accent,
                     onClick = onOpenSettings,
                     modifier = Modifier
-                        .weight(1.2f)
+                        .fillMaxWidth()
                         .then(if (a11yActive || !canSelfEnableA11y) Modifier.focusRequester(firstFocus) else Modifier)
-                )
-                HudModalSecondaryButton(
-                    text = stringResource(DesignR.string.opt_a11y_btn_adb_guide),
-                    icon = Icons.Rounded.Terminal,
-                    tint = ext.accentViolet,
-                    onClick = onShowAdbGuide,
-                    modifier = Modifier.weight(1f)
                 )
             }
         }
@@ -1213,6 +1230,8 @@ private fun HotkeysAndOverlayPane(
     onSelectTvCorner: (String) -> Unit,
     onToggleTvCloseToMini: (Boolean) -> Unit,
 ) {
+    val context = LocalContext.current
+    val isTv = remember(context) { TvDeviceInfo.isTelevisionHardware(context) }
     val ext = LocalCmfaColors.current
     val accent = if (ext.isDark) ext.accentCyan else ext.techAccent
 
@@ -1224,259 +1243,265 @@ private fun HotkeysAndOverlayPane(
             onClick = onOpenQuickHud,
             modifier = Modifier.fillMaxWidth()
         )
-        // 1. TV Remote 1-Key Quick HUD
-        HudGlassSurface(cornerRadius = 15.dp, highlighted = tvShortcutEnabled, modifier = Modifier.fillMaxWidth()) {
-            Column(
-                verticalArrangement = Arrangement.spacedBy(10.dp),
-                modifier = Modifier.padding(16.dp)
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    modifier = Modifier.fillMaxWidth()
+        // 1. TV Remote 1-Key Quick HUD (TV-only)
+        if (isTv) {
+            HudGlassSurface(cornerRadius = 15.dp, highlighted = tvShortcutEnabled, modifier = Modifier.fillMaxWidth()) {
+                Column(
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                    modifier = Modifier.padding(16.dp)
                 ) {
-                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                        Text(
-                            text = stringResource(DesignR.string.opt_a11y_tv_hotkey_title),
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold,
-                        )
-                        Text(
-                            text = stringResource(DesignR.string.opt_a11y_tv_hotkey_desc),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                    Switch(
-                        checked = tvShortcutEnabled,
-                        onCheckedChange = onToggleTvShortcut,
-                        modifier = Modifier.tvFocusHighlight(16)
-                    )
-                }
-
-                val presets = listOf(
-                    "double_menu" to stringResource(DesignR.string.opt_a11y_tv_preset_double_menu),
-                    "long_menu" to stringResource(DesignR.string.opt_a11y_tv_preset_long_menu),
-                    "prog_red" to stringResource(DesignR.string.opt_a11y_tv_preset_red),
-                    "prog_green" to stringResource(DesignR.string.opt_a11y_tv_preset_green),
-                    "prog_yellow" to stringResource(DesignR.string.opt_a11y_tv_preset_yellow),
-                    "prog_blue" to stringResource(DesignR.string.opt_a11y_tv_preset_blue),
-                    "info" to stringResource(DesignR.string.opt_a11y_tv_preset_info),
-                    "custom" to stringResource(DesignR.string.opt_a11y_tv_preset_custom),
-                )
-
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState())
-                ) {
-                    presets.forEach { (key, label) ->
-                        HudFilterPill(
-                            label = label,
-                            selected = tvShortcutPreset == key,
-                            accentColor = accent,
-                            onClick = { onSelectTvPreset(key) }
-                        )
-                    }
-                }
-
-                if (tvShortcutCustomKeyCode > 0) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
                         modifier = Modifier.fillMaxWidth()
                     ) {
-                        Text(
-                            text = stringResource(
-                                DesignR.string.opt_a11y_custom_key_fmt,
-                                ForegroundAppTracker.formatKeyCodeName(tvShortcutCustomKeyCode),
-                                stringResource(
-                                    if (tvShortcutCustomDoubleTap) DesignR.string.opt_a11y_custom_double
-                                    else DesignR.string.opt_a11y_custom_single
-                                )
-                            ),
-                            style = HudMonoTextStyle.copy(fontSize = 11.sp, fontWeight = FontWeight.SemiBold),
-                            color = ext.accentViolet,
-                            modifier = Modifier.weight(1f)
-                        )
-                        HudFilterPill(
-                            label = stringResource(DesignR.string.opt_a11y_custom_single),
-                            selected = !tvShortcutCustomDoubleTap,
-                            accentColor = accent,
-                            onClick = { onToggleCustomDoubleTap(false) }
-                        )
-                        HudFilterPill(
-                            label = stringResource(DesignR.string.opt_a11y_custom_double),
-                            selected = tvShortcutCustomDoubleTap,
-                            accentColor = ext.accentViolet,
-                            onClick = { onToggleCustomDoubleTap(true) }
+                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                            Text(
+                                text = stringResource(DesignR.string.opt_a11y_tv_hotkey_title),
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold,
+                            )
+                            Text(
+                                text = stringResource(DesignR.string.opt_a11y_tv_hotkey_desc),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        Switch(
+                            checked = tvShortcutEnabled,
+                            onCheckedChange = onToggleTvShortcut,
+                            modifier = Modifier.tvFocusHighlight(16)
                         )
                     }
-                }
 
-                HudModalSecondaryButton(
-                    text = stringResource(DesignR.string.opt_a11y_record_key_btn),
-                    icon = Icons.Rounded.SettingsRemote,
-                    tint = accent,
-                    onClick = onOpenKeyRecorder,
-                    modifier = Modifier.fillMaxWidth()
-                )
+                    val presets = listOf(
+                        "double_menu" to stringResource(DesignR.string.opt_a11y_tv_preset_double_menu),
+                        "long_menu" to stringResource(DesignR.string.opt_a11y_tv_preset_long_menu),
+                        "prog_red" to stringResource(DesignR.string.opt_a11y_tv_preset_red),
+                        "prog_green" to stringResource(DesignR.string.opt_a11y_tv_preset_green),
+                        "prog_yellow" to stringResource(DesignR.string.opt_a11y_tv_preset_yellow),
+                        "prog_blue" to stringResource(DesignR.string.opt_a11y_tv_preset_blue),
+                        "info" to stringResource(DesignR.string.opt_a11y_tv_preset_info),
+                        "custom" to stringResource(DesignR.string.opt_a11y_tv_preset_custom),
+                    )
+
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState())
+                    ) {
+                        presets.forEach { (key, label) ->
+                            HudFilterPill(
+                                label = label,
+                                selected = tvShortcutPreset == key,
+                                accentColor = accent,
+                                onClick = { onSelectTvPreset(key) }
+                            )
+                        }
+                    }
+
+                    if (tvShortcutCustomKeyCode > 0) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(
+                                text = stringResource(
+                                    DesignR.string.opt_a11y_custom_key_fmt,
+                                    ForegroundAppTracker.formatKeyCodeName(tvShortcutCustomKeyCode),
+                                    stringResource(
+                                        if (tvShortcutCustomDoubleTap) DesignR.string.opt_a11y_custom_double
+                                        else DesignR.string.opt_a11y_custom_single
+                                    )
+                                ),
+                                style = HudMonoTextStyle.copy(fontSize = 11.sp, fontWeight = FontWeight.SemiBold),
+                                color = ext.accentViolet,
+                                modifier = Modifier.weight(1f)
+                            )
+                            HudFilterPill(
+                                label = stringResource(DesignR.string.opt_a11y_custom_single),
+                                selected = !tvShortcutCustomDoubleTap,
+                                accentColor = accent,
+                                onClick = { onToggleCustomDoubleTap(false) }
+                            )
+                            HudFilterPill(
+                                label = stringResource(DesignR.string.opt_a11y_custom_double),
+                                selected = tvShortcutCustomDoubleTap,
+                                accentColor = ext.accentViolet,
+                                onClick = { onToggleCustomDoubleTap(true) }
+                            )
+                        }
+                    }
+
+                    HudModalSecondaryButton(
+                        text = stringResource(DesignR.string.opt_a11y_record_key_btn),
+                        icon = Icons.Rounded.SettingsRemote,
+                        tint = accent,
+                        onClick = onOpenKeyRecorder,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
             }
         }
 
-        // 2. Phone Volume Key Quick HUD Trigger
-        val lastObservedKey = ForegroundAppTracker.lastObservedKeyLabel
-        HudGlassSurface(cornerRadius = 15.dp, highlighted = phoneVolumeChordEnabled, modifier = Modifier.fillMaxWidth()) {
-            Column(
-                verticalArrangement = Arrangement.spacedBy(10.dp),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(16.dp)
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                        Text(
-                            text = stringResource(DesignR.string.opt_a11y_phone_chord_title),
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold,
-                        )
-                        Text(
-                            text = stringResource(DesignR.string.opt_a11y_phone_chord_desc),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                    Switch(
-                        checked = phoneVolumeChordEnabled,
-                        onCheckedChange = onTogglePhoneChord,
-                        modifier = Modifier.tvFocusHighlight(16)
-                    )
-                }
-
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+        // 2. Phone Volume Key Quick HUD Trigger (Phone-only)
+        if (!isTv) {
+            val lastObservedKey = ForegroundAppTracker.lastObservedKeyLabel
+            HudGlassSurface(cornerRadius = 15.dp, highlighted = phoneVolumeChordEnabled, modifier = Modifier.fillMaxWidth()) {
+                Column(
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState())
+                        .padding(16.dp)
                 ) {
-                    listOf(
-                        "vol_down_double" to stringResource(DesignR.string.opt_a11y_phone_mode_vol_down_double),
-                        "vol_up_long" to stringResource(DesignR.string.opt_a11y_phone_mode_vol_up_long),
-                        "vol_chord" to stringResource(DesignR.string.opt_a11y_phone_mode_chord),
-                    ).forEach { (mKey, mLabel) ->
-                        HudFilterPill(
-                            label = mLabel,
-                            selected = phoneVolumeTriggerMode == mKey,
-                            accentColor = accent,
-                            onClick = { onSelectPhoneVolumeMode(mKey) }
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                            Text(
+                                text = stringResource(DesignR.string.opt_a11y_phone_chord_title),
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold,
+                            )
+                            Text(
+                                text = stringResource(DesignR.string.opt_a11y_phone_chord_desc),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        Switch(
+                            checked = phoneVolumeChordEnabled,
+                            onCheckedChange = onTogglePhoneChord,
+                            modifier = Modifier.tvFocusHighlight(16)
+                        )
+                    }
+
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState())
+                    ) {
+                        listOf(
+                            "vol_down_double" to stringResource(DesignR.string.opt_a11y_phone_mode_vol_down_double),
+                            "vol_up_long" to stringResource(DesignR.string.opt_a11y_phone_mode_vol_up_long),
+                            "vol_chord" to stringResource(DesignR.string.opt_a11y_phone_mode_chord),
+                        ).forEach { (mKey, mLabel) ->
+                            HudFilterPill(
+                                label = mLabel,
+                                selected = phoneVolumeTriggerMode == mKey,
+                                accentColor = accent,
+                                onClick = { onSelectPhoneVolumeMode(mKey) }
+                            )
+                        }
+                    }
+
+                    if (lastObservedKey.isNotBlank()) {
+                        Text(
+                            text = stringResource(DesignR.string.opt_a11y_last_key_fmt, lastObservedKey),
+                            style = HudMonoTextStyle.copy(fontSize = 10.5.sp, fontWeight = FontWeight.SemiBold),
+                            color = ext.success,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
                         )
                     }
                 }
+            }
+        }
 
-                if (lastObservedKey.isNotBlank()) {
+        // 3. TV Floating HUD Enhancements (TV-only)
+        if (isTv) {
+            HudGlassSurface(cornerRadius = 15.dp, modifier = Modifier.fillMaxWidth()) {
+                Column(
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                    modifier = Modifier.padding(16.dp)
+                ) {
                     Text(
-                        text = stringResource(DesignR.string.opt_a11y_last_key_fmt, lastObservedKey),
-                        style = HudMonoTextStyle.copy(fontSize = 10.5.sp, fontWeight = FontWeight.SemiBold),
-                        color = ext.success,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
+                        text = stringResource(DesignR.string.opt_a11y_tv_overlay_title),
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
                     )
-                }
-            }
-        }
 
-        // 3. TV Floating HUD Enhancements
-        HudGlassSurface(cornerRadius = 15.dp, modifier = Modifier.fillMaxWidth()) {
-            Column(
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-                modifier = Modifier.padding(16.dp)
-            ) {
-                Text(
-                    text = stringResource(DesignR.string.opt_a11y_tv_overlay_title),
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold,
-                )
-
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Text(
-                            text = stringResource(DesignR.string.opt_a11y_prefer_overlay_title),
-                            style = MaterialTheme.typography.bodyMedium,
-                            fontWeight = FontWeight.SemiBold,
-                        )
-                        Text(
-                            text = stringResource(DesignR.string.opt_a11y_prefer_overlay_desc),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text(
+                                text = stringResource(DesignR.string.opt_a11y_prefer_overlay_title),
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                            Text(
+                                text = stringResource(DesignR.string.opt_a11y_prefer_overlay_desc),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        Switch(
+                            checked = preferA11yOverlay,
+                            onCheckedChange = onTogglePreferA11yOverlay,
+                            modifier = Modifier.tvFocusHighlight(16)
                         )
                     }
-                    Switch(
-                        checked = preferA11yOverlay,
-                        onCheckedChange = onTogglePreferA11yOverlay,
-                        modifier = Modifier.tvFocusHighlight(16)
-                    )
-                }
 
-                HorizontalDivider(color = ext.cardBorder)
+                    HorizontalDivider(color = ext.cardBorder)
 
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Text(
-                            text = stringResource(DesignR.string.opt_a11y_tv_mini_pin_title),
-                            style = MaterialTheme.typography.bodyMedium,
-                            fontWeight = FontWeight.SemiBold,
-                        )
-                        Text(
-                            text = stringResource(DesignR.string.opt_a11y_tv_mini_pin_desc),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text(
+                                text = stringResource(DesignR.string.opt_a11y_tv_mini_pin_title),
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                            Text(
+                                text = stringResource(DesignR.string.opt_a11y_tv_mini_pin_desc),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        Switch(
+                            checked = tvCloseToMini,
+                            onCheckedChange = onToggleTvCloseToMini,
+                            modifier = Modifier.tvFocusHighlight(16)
                         )
                     }
-                    Switch(
-                        checked = tvCloseToMini,
-                        onCheckedChange = onToggleTvCloseToMini,
-                        modifier = Modifier.tvFocusHighlight(16)
-                    )
-                }
 
-                Text(
-                    text = stringResource(DesignR.string.opt_a11y_corner_label),
-                    style = MaterialTheme.typography.labelMedium,
-                    fontWeight = FontWeight.SemiBold,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState())
-                ) {
-                    listOf(
-                        "top_end" to stringResource(DesignR.string.opt_a11y_corner_top_end),
-                        "bottom_end" to stringResource(DesignR.string.opt_a11y_corner_bottom_end),
-                        "bottom_start" to stringResource(DesignR.string.opt_a11y_corner_bottom_start),
-                        "top_start" to stringResource(DesignR.string.opt_a11y_corner_top_start),
-                        "center" to stringResource(DesignR.string.opt_a11y_corner_center),
-                    ).forEach { (pos, label) ->
-                        HudFilterPill(
-                            label = label,
-                            selected = tvOverlayCorner == pos,
-                            accentColor = accent,
-                            onClick = { onSelectTvCorner(pos) }
-                        )
+                    Text(
+                        text = stringResource(DesignR.string.opt_a11y_corner_label),
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState())
+                    ) {
+                        listOf(
+                            "top_end" to stringResource(DesignR.string.opt_a11y_corner_top_end),
+                            "bottom_end" to stringResource(DesignR.string.opt_a11y_corner_bottom_end),
+                            "bottom_start" to stringResource(DesignR.string.opt_a11y_corner_bottom_start),
+                            "top_start" to stringResource(DesignR.string.opt_a11y_corner_top_start),
+                            "center" to stringResource(DesignR.string.opt_a11y_corner_center),
+                        ).forEach { (pos, label) ->
+                            HudFilterPill(
+                                label = label,
+                                selected = tvOverlayCorner == pos,
+                                accentColor = accent,
+                                onClick = { onSelectTvCorner(pos) }
+                            )
+                        }
                     }
                 }
             }

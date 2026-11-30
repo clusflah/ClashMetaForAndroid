@@ -29,6 +29,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -38,6 +39,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.getSystemService
 import com.github.kr328.clash.ai.*
+import com.github.kr328.clash.common.util.TvDeviceInfo
 import com.github.kr328.clash.design.R as DesignR
 import com.github.kr328.clash.ui.BaseComposeActivity
 import com.github.kr328.clash.ui.HudComposeDialog
@@ -532,17 +534,20 @@ private fun AiSettingsScreen(
                         )
                     },
                     actions = {
-                        IconButton(onClick = onScanQr, modifier = Modifier.tvFocusHighlight(24)) {
-                            Icon(
-                                Icons.Rounded.QrCodeScanner,
-                                contentDescription = stringResource(DesignR.string.opt_ai_qr_btn),
-                                tint = ext.accentCyan
-                            )
+                        if (TvDeviceInfo.isTelevisionHardware(LocalContext.current)) {
+                            IconButton(onClick = onScanQr, modifier = Modifier.tvFocusHighlight(24)) {
+                                Icon(
+                                    Icons.Rounded.QrCodeScanner,
+                                    contentDescription = stringResource(DesignR.string.opt_ai_qr_btn),
+                                    tint = ext.accentCyan
+                                )
+                            }
                         }
                     }
                 )
             }
         ) { padding ->
+            val isTv = TvDeviceInfo.isTelevisionHardware(LocalContext.current)
             Column(
                 modifier = Modifier
                     .fillMaxSize()
@@ -552,103 +557,105 @@ private fun AiSettingsScreen(
                     .padding(horizontal = 16.dp, vertical = 10.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp)
             ) {
-                // 1. Hero Phone QR Setup Card (Responsive: side-by-side on TV/wide, stacked on phone portrait)
-                HudGlassSurface(
-                    cornerRadius = 16.dp,
-                    highlighted = true,
-                    elevated = true,
-                    showReticles = true,
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    val qrInt = remember { MutableInteractionSource() }
-                    if (isWide) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(14.dp),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(16.dp)
-                        ) {
-                            HudIconBadge(icon = Icons.Rounded.QrCode2, tint = ext.accentCyan)
-                            Column(
-                                modifier = Modifier.weight(1f),
-                                verticalArrangement = Arrangement.spacedBy(4.dp)
-                            ) {
-                                Text(
-                                    text = stringResource(DesignR.string.opt_ai_qr_card_title),
-                                    style = MaterialTheme.typography.titleSmall,
-                                    fontWeight = FontWeight.Bold,
-                                    color = MaterialTheme.colorScheme.onSurface
-                                )
-                                Text(
-                                    text = stringResource(DesignR.string.opt_ai_qr_card_desc),
-                                    style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.5.sp),
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                            Button(
-                                onClick = onScanQr,
-                                interactionSource = qrInt,
-                                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 11.dp),
-                                shape = RoundedCornerShape(12.dp),
-                                modifier = Modifier
-                                    .focusRequester(firstFocus)
-                                    .pressScale(qrInt, 0.95f)
-                                    .tvFocusHighlight(12)
-                            ) {
-                                Icon(Icons.Rounded.QrCodeScanner, contentDescription = null, modifier = Modifier.size(16.dp))
-                                Spacer(Modifier.width(6.dp))
-                                Text(
-                                    text = stringResource(DesignR.string.opt_ai_qr_btn),
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
-                        }
-                    } else {
-                        Column(
-                            verticalArrangement = Arrangement.spacedBy(10.dp),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(16.dp)
-                        ) {
+                // 1. Hero Phone QR Setup Card (TV-only: lets TV users scan from phone)
+                if (isTv) {
+                    HudGlassSurface(
+                        cornerRadius = 16.dp,
+                        highlighted = true,
+                        elevated = true,
+                        showReticles = true,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        val qrInt = remember { MutableInteractionSource() }
+                        if (isWide) {
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
-                                HudIconBadge(icon = Icons.Rounded.QrCode2, tint = ext.accentCyan)
-                                Text(
-                                    text = stringResource(DesignR.string.opt_ai_qr_card_title),
-                                    style = MaterialTheme.typography.titleSmall,
-                                    fontWeight = FontWeight.Bold,
-                                    color = MaterialTheme.colorScheme.onSurface,
-                                    modifier = Modifier.weight(1f)
-                                )
-                            }
-                            Text(
-                                text = stringResource(DesignR.string.opt_ai_qr_card_desc),
-                                style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp, lineHeight = 18.sp),
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                            Button(
-                                onClick = onScanQr,
-                                interactionSource = qrInt,
-                                contentPadding = compactBtnPadding,
-                                shape = RoundedCornerShape(12.dp),
+                                horizontalArrangement = Arrangement.spacedBy(14.dp),
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .focusRequester(firstFocus)
-                                    .pressScale(qrInt, 0.96f)
-                                    .tvFocusHighlight(12)
+                                    .padding(16.dp)
                             ) {
-                                Icon(Icons.Rounded.QrCodeScanner, contentDescription = null, modifier = Modifier.size(16.dp))
-                                Spacer(Modifier.width(6.dp))
+                                HudIconBadge(icon = Icons.Rounded.QrCode2, tint = ext.accentCyan)
+                                Column(
+                                    modifier = Modifier.weight(1f),
+                                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    Text(
+                                        text = stringResource(DesignR.string.opt_ai_qr_card_title),
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.onSurface
+                                    )
+                                    Text(
+                                        text = stringResource(DesignR.string.opt_ai_qr_card_desc),
+                                        style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.5.sp),
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                                Button(
+                                    onClick = onScanQr,
+                                    interactionSource = qrInt,
+                                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 11.dp),
+                                    shape = RoundedCornerShape(12.dp),
+                                    modifier = Modifier
+                                        .focusRequester(firstFocus)
+                                        .pressScale(qrInt, 0.95f)
+                                        .tvFocusHighlight(12)
+                                ) {
+                                    Icon(Icons.Rounded.QrCodeScanner, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    Spacer(Modifier.width(6.dp))
+                                    Text(
+                                        text = stringResource(DesignR.string.opt_ai_qr_btn),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
+                        } else {
+                            Column(
+                                verticalArrangement = Arrangement.spacedBy(10.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(16.dp)
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    HudIconBadge(icon = Icons.Rounded.QrCode2, tint = ext.accentCyan)
+                                    Text(
+                                        text = stringResource(DesignR.string.opt_ai_qr_card_title),
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                }
                                 Text(
-                                    text = stringResource(DesignR.string.opt_ai_qr_btn),
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
+                                    text = stringResource(DesignR.string.opt_ai_qr_card_desc),
+                                    style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp, lineHeight = 18.sp),
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
+                                Button(
+                                    onClick = onScanQr,
+                                    interactionSource = qrInt,
+                                    contentPadding = compactBtnPadding,
+                                    shape = RoundedCornerShape(12.dp),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .focusRequester(firstFocus)
+                                        .pressScale(qrInt, 0.96f)
+                                        .tvFocusHighlight(12)
+                                ) {
+                                    Icon(Icons.Rounded.QrCodeScanner, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    Spacer(Modifier.width(6.dp))
+                                    Text(
+                                        text = stringResource(DesignR.string.opt_ai_qr_btn),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
                             }
                         }
                     }
@@ -1104,21 +1111,30 @@ private fun AiSettingsScreen(
                     }
                 }
 
-                // 5. System-Level Deep Diagnostics Privileges (LAN ADB / Shizuku Permanent Grant)
+                // 5. System-Level Deep Diagnostics Privileges (LAN ADB on TV / Shizuku on TV & Phone)
                 SystemPrivilegeCard(
                     privSnap = privSnap,
                     grantingShizuku = grantingShizuku,
                     isWide = isWide,
+                    isTv = isTv,
                     onGrantShizukuPermanent = onGrantShizukuPermanent,
                     onOpenAdbGrantDialog = onOpenAdbGrantDialog,
                 )
 
-                // 6. TV System Troubleshooting 1-Click Repair Toolkit
-                HudPreferenceGroup(title = stringResource(DesignR.string.opt_priv_toolkit_title)) {
+                // 6. System Troubleshooting 1-Click Repair Toolkit
+                HudPreferenceGroup(
+                    title = stringResource(
+                        if (isTv) DesignR.string.opt_priv_toolkit_title
+                        else DesignR.string.opt_priv_toolkit_title_phone
+                    )
+                ) {
                     HudPreferenceRow(
                         icon = Icons.Rounded.AccessibilityNew,
                         title = stringResource(DesignR.string.opt_priv_fix_a11y_title),
-                        subtitle = stringResource(DesignR.string.opt_priv_fix_a11y_sub),
+                        subtitle = stringResource(
+                            if (isTv) DesignR.string.opt_priv_fix_a11y_sub
+                            else DesignR.string.opt_priv_fix_a11y_sub_phone
+                        ),
                         showDivider = true,
                         onClick = onRepairEnableA11y,
                         trailing = if (privSnap.accessibilityEnabled) {
@@ -1136,13 +1152,15 @@ private fun AiSettingsScreen(
                         showDivider = true,
                         onClick = onRepairClearGlobalProxy,
                     )
-                    HudPreferenceRow(
-                        icon = Icons.Rounded.WifiFind,
-                        title = stringResource(DesignR.string.opt_priv_fix_portal_title),
-                        subtitle = stringResource(DesignR.string.opt_priv_fix_portal_sub),
-                        showDivider = true,
-                        onClick = onRepairCaptivePortal,
-                    )
+                    if (isTv) {
+                        HudPreferenceRow(
+                            icon = Icons.Rounded.WifiFind,
+                            title = stringResource(DesignR.string.opt_priv_fix_portal_title),
+                            subtitle = stringResource(DesignR.string.opt_priv_fix_portal_sub),
+                            showDivider = true,
+                            onClick = onRepairCaptivePortal,
+                        )
+                    }
                     HudPreferenceRow(
                         icon = Icons.Rounded.Dns,
                         title = stringResource(DesignR.string.opt_priv_fix_pdns_title),
@@ -1163,6 +1181,7 @@ private fun SystemPrivilegeCard(
     privSnap: SystemPrivilegeSnapshot,
     grantingShizuku: Boolean,
     isWide: Boolean,
+    isTv: Boolean,
     onGrantShizukuPermanent: () -> Unit,
     onOpenAdbGrantDialog: () -> Unit,
 ) {
@@ -1212,7 +1231,10 @@ private fun SystemPrivilegeCard(
                 )
                 Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Text(
-                        text = stringResource(DesignR.string.opt_priv_section_title),
+                        text = stringResource(
+                            if (isTv) DesignR.string.opt_priv_section_title
+                            else DesignR.string.opt_priv_section_title_phone
+                        ),
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.Bold
                     )
@@ -1226,7 +1248,10 @@ private fun SystemPrivilegeCard(
             }
 
             Text(
-                text = stringResource(DesignR.string.opt_priv_desc),
+                text = stringResource(
+                    if (isTv) DesignR.string.opt_priv_desc
+                    else DesignR.string.opt_priv_desc_phone
+                ),
                 style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.5.sp, lineHeight = 17.sp),
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -1238,7 +1263,7 @@ private fun SystemPrivilegeCard(
                 else -> stringResource(DesignR.string.opt_priv_btn_shizuku_not_installed)
             }
 
-            if (isWide) {
+            if (isTv && isWide) {
                 Row(
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                     modifier = Modifier.fillMaxWidth()
@@ -1310,24 +1335,26 @@ private fun SystemPrivilegeCard(
                         )
                     }
 
-                    val adbInt = remember { MutableInteractionSource() }
-                    FilledTonalButton(
-                        onClick = onOpenAdbGrantDialog,
-                        interactionSource = adbInt,
-                        contentPadding = compactBtnPadding,
-                        shape = RoundedCornerShape(12.dp),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .pressScale(adbInt, 0.96f)
-                            .tvFocusHighlight(12)
-                    ) {
-                        Icon(Icons.Rounded.Terminal, contentDescription = null, modifier = Modifier.size(16.dp))
-                        Spacer(Modifier.width(5.dp))
-                        Text(
-                            text = stringResource(DesignR.string.opt_priv_btn_adb_guide),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
+                    if (isTv) {
+                        val adbInt = remember { MutableInteractionSource() }
+                        FilledTonalButton(
+                            onClick = onOpenAdbGrantDialog,
+                            interactionSource = adbInt,
+                            contentPadding = compactBtnPadding,
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .pressScale(adbInt, 0.96f)
+                                .tvFocusHighlight(12)
+                        ) {
+                            Icon(Icons.Rounded.Terminal, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(5.dp))
+                            Text(
+                                text = stringResource(DesignR.string.opt_priv_btn_adb_guide),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
                     }
                 }
             }

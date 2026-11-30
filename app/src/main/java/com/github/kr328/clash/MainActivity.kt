@@ -55,6 +55,7 @@ import androidx.core.content.pm.ShortcutInfoCompat
 import androidx.core.content.pm.ShortcutManagerCompat
 import androidx.core.graphics.drawable.IconCompat
 import com.github.kr328.clash.common.constants.Intents
+import com.github.kr328.clash.common.util.TvDeviceInfo
 import com.github.kr328.clash.common.util.intent
 import com.github.kr328.clash.core.Clash
 import com.github.kr328.clash.core.bridge.Bridge
@@ -1022,12 +1023,16 @@ private fun MainDashboardScreen(
     val settingsTitle = stringResource(DesignR.string.opt_tile_settings)
     val settingsSubtitle = stringResource(DesignR.string.opt_tile_settings_sub)
 
+    val context = LocalContext.current
+    val isTvHardware = remember(context) { TvDeviceInfo.isTelevisionHardware(context) }
+
     val secondaryTiles = remember(
         profilesSubtitle,
         rulesSubtitle,
         workshopSubtitle,
         state.hasProviders,
         onDemandSubtitle,
+        isTvHardware,
     ) {
         buildList {
             add(
@@ -1122,15 +1127,17 @@ private fun MainDashboardScreen(
                     onClick = onOpenBackupSync
                 )
             )
-            add(
-                SecondaryToolTile(
-                    id = "remote",
-                    title = remoteTitle,
-                    subtitle = remoteSubtitle,
-                    icon = Icons.Rounded.QrCode2,
-                    onClick = onOpenRemoteControl
+            if (isTvHardware) {
+                add(
+                    SecondaryToolTile(
+                        id = "remote",
+                        title = remoteTitle,
+                        subtitle = remoteSubtitle,
+                        icon = Icons.Rounded.QrCode2,
+                        onClick = onOpenRemoteControl
+                    )
                 )
-            )
+            }
             add(
                 SecondaryToolTile(
                     id = "settings",
@@ -1146,7 +1153,6 @@ private fun MainDashboardScreen(
     val gridState = rememberLazyGridState()
     val scope = rememberCoroutineScope()
     val heroActionFocusRequester = remember { FocusRequester() }
-    val context = LocalContext.current
 
     LaunchedEffect(Unit) {
         if (TvCompat.isTelevision(context)) {
@@ -1245,15 +1251,17 @@ private fun MainDashboardScreen(
                                 softWrap = false
                             )
                         }
-                        IconButton(
-                            onClick = onOpenRemoteControl,
-                            modifier = Modifier.tvFocusHighlight(24)
-                        ) {
-                            Icon(
-                                Icons.Rounded.QrCodeScanner,
-                                contentDescription = stringResource(DesignR.string.opt_tile_remote),
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
+                        if (isTvHardware) {
+                            IconButton(
+                                onClick = onOpenRemoteControl,
+                                modifier = Modifier.tvFocusHighlight(24)
+                            ) {
+                                Icon(
+                                    Icons.Rounded.QrCodeScanner,
+                                    contentDescription = stringResource(DesignR.string.opt_tile_remote),
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
                         }
                         IconButton(
                             onClick = onOpenAbout,

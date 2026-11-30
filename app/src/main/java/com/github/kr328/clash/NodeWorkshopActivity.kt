@@ -30,6 +30,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -40,6 +41,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.core.content.getSystemService
+import com.github.kr328.clash.common.util.TvDeviceInfo
 import com.github.kr328.clash.common.util.intent
 import com.github.kr328.clash.core.model.CustomNodeEntry
 import com.github.kr328.clash.core.model.CustomTopology
@@ -582,12 +584,14 @@ private fun NodeWorkshopScreen(
                                 tint = ext.accentViolet
                             )
                         }
-                        IconButton(onClick = onOpenRemote, modifier = Modifier.tvFocusHighlight(24)) {
-                            Icon(
-                                Icons.Rounded.QrCode2,
-                                contentDescription = stringResource(DesignR.string.opt_node_qr_remote),
-                                tint = ext.accentCyan
-                            )
+                        if (TvDeviceInfo.isTelevisionHardware(LocalContext.current)) {
+                            IconButton(onClick = onOpenRemote, modifier = Modifier.tvFocusHighlight(24)) {
+                                Icon(
+                                    Icons.Rounded.QrCode2,
+                                    contentDescription = stringResource(DesignR.string.opt_node_qr_remote),
+                                    tint = ext.accentCyan
+                                )
+                            }
                         }
                     }
                 )
@@ -1202,12 +1206,14 @@ private fun SingleNodeTabContent(
                                 icon = Icons.Rounded.ContentPaste,
                                 onClick = onPasteClipboard
                             )
-                            HudModalSecondaryButton(
-                                text = stringResource(DesignR.string.opt_node_qr_remote),
-                                icon = Icons.Rounded.QrCodeScanner,
-                                tint = ext.accentCyan,
-                                onClick = onOpenRemote
-                            )
+                            if (TvDeviceInfo.isTelevisionHardware(LocalContext.current)) {
+                                HudModalSecondaryButton(
+                                    text = stringResource(DesignR.string.opt_node_qr_remote),
+                                    icon = Icons.Rounded.QrCodeScanner,
+                                    tint = ext.accentCyan,
+                                    onClick = onOpenRemote
+                                )
+                            }
                         }
                     }
 

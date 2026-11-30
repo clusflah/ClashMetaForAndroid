@@ -6,6 +6,7 @@ import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.net.Uri
 import androidx.activity.result.contract.ActivityResultContracts
+import com.github.kr328.clash.common.util.TvDeviceInfo
 import com.github.kr328.clash.common.util.grantPermissions
 import com.github.kr328.clash.common.util.ticker
 import com.github.kr328.clash.common.util.uuid
@@ -148,7 +149,7 @@ class FilesActivity : BaseActivity<FilesDesign>() {
             return
         }
 
-        if (TvCompat.isTelevision(this)) {
+        if (TvDeviceInfo.isTelevisionHardware(this)) {
             val usePhone = chooseImportMethodOnTv() ?: return
             if (usePhone) {
                 RemoteInputController.showForDocumentUpload(this, client, parentDocId, targetFile)

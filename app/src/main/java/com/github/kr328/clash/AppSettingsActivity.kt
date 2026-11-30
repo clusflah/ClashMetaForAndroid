@@ -21,11 +21,13 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.github.kr328.clash.common.util.TvDeviceInfo
 import com.github.kr328.clash.common.util.componentName
 import com.github.kr328.clash.design.R as DesignR
 import com.github.kr328.clash.design.model.DarkMode
@@ -363,6 +365,8 @@ private fun AppSettingsHudScreen(
                     )
                 }
 
+                val isTv = TvDeviceInfo.isTelevisionHardware(LocalContext.current)
+
                 // 2. Interface Group
                 HudPreferenceGroup(title = stringResource(DesignR.string.interface_)) {
                     HudPreferenceRow(
@@ -405,7 +409,7 @@ private fun AppSettingsHudScreen(
                         icon = Icons.Rounded.Translate,
                         title = langTitle,
                         subtitle = langOptions.firstOrNull { it.first == appLang }?.second,
-                        showDivider = true,
+                        showDivider = !isTv,
                         onClick = {
                             @Suppress("UNCHECKED_CAST")
                             activeDialog = ChoiceDialogSpec(
@@ -419,46 +423,48 @@ private fun AppSettingsHudScreen(
                             ) as ChoiceDialogSpec<Any>
                         }
                     )
-                    HudPreferenceRow(
-                        icon = Icons.Rounded.VisibilityOff,
-                        title = stringResource(DesignR.string.hide_app_icon_title),
-                        subtitle = stringResource(DesignR.string.hide_app_icon_desc),
-                        showDivider = true,
-                        onClick = {
-                            val next = !hideIcon
-                            hideIcon = next
-                            onChangeHideIcon(next)
-                        },
-                        trailing = {
-                            HudSwitch(
-                                checked = hideIcon,
-                                onCheckedChange = {
-                                    hideIcon = it
-                                    onChangeHideIcon(it)
-                                }
-                            )
-                        }
-                    )
-                    HudPreferenceRow(
-                        icon = Icons.Rounded.Layers,
-                        title = stringResource(DesignR.string.hide_from_recents_title),
-                        subtitle = stringResource(DesignR.string.hide_from_recents_desc),
-                        showDivider = false,
-                        onClick = {
-                            val next = !hideRecents
-                            hideRecents = next
-                            onChangeHideRecents(next)
-                        },
-                        trailing = {
-                            HudSwitch(
-                                checked = hideRecents,
-                                onCheckedChange = {
-                                    hideRecents = it
-                                    onChangeHideRecents(it)
-                                }
-                            )
-                        }
-                    )
+                    if (!isTv) {
+                        HudPreferenceRow(
+                            icon = Icons.Rounded.VisibilityOff,
+                            title = stringResource(DesignR.string.hide_app_icon_title),
+                            subtitle = stringResource(DesignR.string.hide_app_icon_desc),
+                            showDivider = true,
+                            onClick = {
+                                val next = !hideIcon
+                                hideIcon = next
+                                onChangeHideIcon(next)
+                            },
+                            trailing = {
+                                HudSwitch(
+                                    checked = hideIcon,
+                                    onCheckedChange = {
+                                        hideIcon = it
+                                        onChangeHideIcon(it)
+                                    }
+                                )
+                            }
+                        )
+                        HudPreferenceRow(
+                            icon = Icons.Rounded.Layers,
+                            title = stringResource(DesignR.string.hide_from_recents_title),
+                            subtitle = stringResource(DesignR.string.hide_from_recents_desc),
+                            showDivider = false,
+                            onClick = {
+                                val next = !hideRecents
+                                hideRecents = next
+                                onChangeHideRecents(next)
+                            },
+                            trailing = {
+                                HudSwitch(
+                                    checked = hideRecents,
+                                    onCheckedChange = {
+                                        hideRecents = it
+                                        onChangeHideRecents(it)
+                                    }
+                                )
+                            }
+                        )
+                    }
                 }
 
                 // 2.5 Latency Test Settings Group (hot-applies immediately even while running)
@@ -489,50 +495,54 @@ private fun AppSettingsHudScreen(
                             modifier = Modifier.padding(start = 14.dp, end = 14.dp, top = 10.dp)
                         )
                     }
-                    HudPreferenceRow(
-                        icon = Icons.Rounded.NotificationsActive,
-                        title = stringResource(DesignR.string.show_traffic),
-                        subtitle = stringResource(DesignR.string.show_traffic_summary),
-                        enabled = !running,
-                        showDivider = true,
-                        onClick = {
-                            val next = !dynamicNotif
-                            dynamicNotif = next
-                            onChangeDynamicNotif(next)
-                        },
-                        trailing = {
-                            HudSwitch(
-                                checked = dynamicNotif,
-                                enabled = !running,
-                                onCheckedChange = {
-                                    dynamicNotif = it
-                                    onChangeDynamicNotif(it)
-                                }
-                            )
-                        }
-                    )
-                    HudPreferenceRow(
-                        icon = Icons.Rounded.Bolt,
-                        title = stringResource(DesignR.string.tv_low_memory_mode),
-                        subtitle = stringResource(DesignR.string.tv_low_memory_mode_summary),
-                        enabled = !running,
-                        showDivider = true,
-                        onClick = {
-                            val next = !lowMemory
-                            lowMemory = next
-                            onChangeLowMemory(next)
-                        },
-                        trailing = {
-                            HudSwitch(
-                                checked = lowMemory,
-                                enabled = !running,
-                                onCheckedChange = {
-                                    lowMemory = it
-                                    onChangeLowMemory(it)
-                                }
-                            )
-                        }
-                    )
+                    if (!isTv) {
+                        HudPreferenceRow(
+                            icon = Icons.Rounded.NotificationsActive,
+                            title = stringResource(DesignR.string.show_traffic),
+                            subtitle = stringResource(DesignR.string.show_traffic_summary),
+                            enabled = !running,
+                            showDivider = true,
+                            onClick = {
+                                val next = !dynamicNotif
+                                dynamicNotif = next
+                                onChangeDynamicNotif(next)
+                            },
+                            trailing = {
+                                HudSwitch(
+                                    checked = dynamicNotif,
+                                    enabled = !running,
+                                    onCheckedChange = {
+                                        dynamicNotif = it
+                                        onChangeDynamicNotif(it)
+                                    }
+                                )
+                            }
+                        )
+                    }
+                    if (isTv) {
+                        HudPreferenceRow(
+                            icon = Icons.Rounded.Bolt,
+                            title = stringResource(DesignR.string.tv_low_memory_mode),
+                            subtitle = stringResource(DesignR.string.tv_low_memory_mode_summary),
+                            enabled = !running,
+                            showDivider = true,
+                            onClick = {
+                                val next = !lowMemory
+                                lowMemory = next
+                                onChangeLowMemory(next)
+                            },
+                            trailing = {
+                                HudSwitch(
+                                    checked = lowMemory,
+                                    enabled = !running,
+                                    onCheckedChange = {
+                                        lowMemory = it
+                                        onChangeLowMemory(it)
+                                    }
+                                )
+                            }
+                        )
+                    }
                     HudPreferenceRow(
                         icon = Icons.Rounded.Memory,
                         title = goMemTitle,

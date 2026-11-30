@@ -26,6 +26,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.github.kr328.clash.ai.AiConfigChatEngine
 import com.github.kr328.clash.common.util.intent
 import com.github.kr328.clash.core.model.ExtendedOverride
 import com.github.kr328.clash.design.R as DesignR
@@ -49,10 +50,9 @@ class ExtendedOverrideActivity : BaseComposeActivity() {
     private var yamlError by mutableStateOf<String?>(null)
     private var showQuickRulesManager by mutableStateOf(false)
     private var quickRuleSeed by mutableStateOf<QuickRuleSeed?>(null)
+    private var launchedAiChat = false
 
-    override fun onCreate(savedInstanceState: Bundle?) {
-        super.onCreate(savedInstanceState)
-
+    private fun reloadExtendedFromCore() {
         launch {
             val current = runCatching { withClash { queryExtendedOverride() } }
                 .getOrDefault(ExtendedOverride())
@@ -67,6 +67,12 @@ class ExtendedOverrideActivity : BaseComposeActivity() {
             mergeYaml = current.mergeYaml
             quickRules = current.quickRules
         }
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+
+        reloadExtendedFromCore()
 
         setContent {
             CmfaTheme {
@@ -83,6 +89,15 @@ class ExtendedOverrideActivity : BaseComposeActivity() {
                     quickRulesCount = quickRules.size,
                     yamlError = yamlError,
                     onBack = { finish() },
+                    onOpenAiChat = {
+                        launchedAiChat = true
+                        startActivity(
+                            AiDiagnosticsActivity::class.intent.putExtra(
+                                AiConfigChatEngine.EXTRA_INITIAL_TAB,
+                                AiConfigChatEngine.TAB_CHAT
+                            )
+                        )
+                    },
                     onOpenRules = { startActivity(RulesActivity::class.intent) },
                     onOpenQuickRules = { showQuickRulesManager = true },
                     onEnabledChange = { enabled = it },
@@ -213,6 +228,14 @@ class ExtendedOverrideActivity : BaseComposeActivity() {
             }
         }
     }
+
+    override fun onResume() {
+        super.onResume()
+        if (launchedAiChat) {
+            launchedAiChat = false
+            reloadExtendedFromCore()
+        }
+    }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -230,6 +253,7 @@ private fun ExtendedOverrideScreen(
     quickRulesCount: Int,
     yamlError: String?,
     onBack: () -> Unit,
+    onOpenAiChat: () -> Unit,
     onOpenRules: () -> Unit,
     onOpenQuickRules: () -> Unit,
     onEnabledChange: (Boolean) -> Unit,
@@ -342,6 +366,45 @@ private fun ExtendedOverrideScreen(
                         modifier = Modifier
                             .focusRequester(firstContentFocus)
                             .tvFocusHighlight(16)
+                    )
+                }
+            }
+
+            // AI Privacy-Safe Config Chat Assistant Banner
+            HudGlassSurface(
+                cornerRadius = 14.dp,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .tvFocusHighlight(14)
+                    .bouncyClickable(pressedScale = 0.98f) { onOpenAiChat() }
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 15.dp, vertical = 12.dp)
+                ) {
+                    HudIconBadge(icon = Icons.Rounded.AutoAwesome, tint = extColors.accentViolet)
+                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(
+                            text = stringResource(DesignR.string.opt_ext_ai_chat_btn),
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Text(
+                            text = stringResource(DesignR.string.opt_ai_chat_welcome_desc),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    Icon(
+                        imageVector = Icons.Rounded.ChevronRight,
+                        contentDescription = null,
+                        tint = extColors.accentViolet
                     )
                 }
             }
