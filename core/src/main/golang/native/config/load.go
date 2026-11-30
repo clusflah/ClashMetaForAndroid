@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"cfa/native/app"
+	"cfa/native/proxy"
 	"cfa/native/tunnel"
 
 	"github.com/metacubex/mihomo/common/yaml"
@@ -133,6 +134,7 @@ func Load(path string) error {
 
 	// like hub.Parse()
 	hub.ApplyConfig(cfg)
+	proxy.SetInboundPorts(cfg.General.Port, cfg.General.SocksPort, cfg.General.MixedPort)
 	tunnel.ResetTcpDelays()
 
 	app.ApplySubtitlePattern(rawCfg.ClashForAndroid.UiSubtitlePattern)
@@ -149,4 +151,5 @@ func LoadDefault() {
 	}
 
 	hub.ApplyConfig(cfg)
+	proxy.SetInboundPorts(0, 0, 0)
 }

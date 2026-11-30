@@ -11,12 +11,16 @@ import (
 
 	"cfa/native/app"
 	"cfa/native/platform"
+	"cfa/native/proxy"
 
 	"github.com/metacubex/mihomo/component/dialer"
 	"github.com/metacubex/mihomo/constant"
 )
 
-var errBlocked = errors.New("blocked")
+var (
+	errBlocked  = errors.New("blocked")
+	errSelfLoop = errors.New("blocked loopback self-proxy loop")
+)
 
 func Init(home, versionName, gitVersion string, platformVersion int) {
 	log.Infoln("Init core, home: %s, versionName: %s, gitVersion: %s, platformVersion: %d", home, versionName, gitVersion, platformVersion)
@@ -55,6 +59,9 @@ func Init(home, versionName, gitVersion string, platformVersion int) {
 	dialer.DefaultSocketHook = func(network, address string, conn syscall.RawConn) error {
 		if platform.ShouldBlockConnection() {
 			return errBlocked
+		}
+		if proxy.IsSelfListenerEndpoint(address) {
+			return errSelfLoop
 		}
 
 		return conn.Control(func(fd uintptr) {

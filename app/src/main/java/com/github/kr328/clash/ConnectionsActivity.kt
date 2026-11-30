@@ -167,8 +167,19 @@ class ConnectionsActivity : BaseComposeActivity() {
 
         launch {
             while (isActive) {
-                if (isActivityStarted && !paused && clashRunning) {
-                    refreshOnce()
+                if (isActivityStarted && !paused) {
+                    val runningNow = clashRunning || withContext(Dispatchers.IO) {
+                        com.github.kr328.clash.remote.StatusClient(this@ConnectionsActivity)
+                            .queryRunningAndProfile()?.first == true
+                    }.also { ok ->
+                        if (ok) com.github.kr328.clash.remote.Remote.broadcasts.clashRunning = true
+                    }
+                    if (runningNow) {
+                        refreshOnce()
+                    } else if (connections.isNotEmpty()) {
+                        connections = emptyList()
+                        connRates = emptyMap()
+                    }
                 }
                 delay(1200)
             }
@@ -177,14 +188,16 @@ class ConnectionsActivity : BaseComposeActivity() {
 
     private suspend fun refreshOnce() {
         val nowMs = System.currentTimeMillis()
-        val raw = runCatching { withClash { queryConnectionsJson() } }.getOrDefault("[]")
+        val raw = runCatching { withClash { queryConnectionsJson() } }
+            .onFailure { com.github.kr328.clash.common.log.Log.w("queryConnectionsJson failed: ${it.message}") }
+            .getOrNull() ?: return
         val prevSnapshot = prevBytesById
         val prevTime = prevSampleTimeMs
 
         val (list, newRates, nextPrevBytes) = withContext(Dispatchers.Default) {
             val decoded = runCatching {
                 json.decodeFromString(ListSerializer(ConnectionInfo.serializer()), raw)
-            }.getOrDefault(emptyList())
+            }.getOrNull() ?: return@withContext null
 
             val dtSec = ((nowMs - prevTime).coerceAtLeast(250L)) / 1000.0
             val rates = if (prevTime > 0L) {
@@ -203,7 +216,7 @@ class ConnectionsActivity : BaseComposeActivity() {
             }
             val nextBytes = decoded.associate { it.id to (it.upload to it.download) }
             Triple(decoded, rates, nextBytes)
-        }
+        } ?: return
 
         prevBytesById = nextPrevBytes
         prevSampleTimeMs = nowMs

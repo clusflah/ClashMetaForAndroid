@@ -358,9 +358,11 @@ class QuickHudController(
                                             ListSerializer(ConnectionInfo.serializer()),
                                             rawJson
                                         )
-                                    }.getOrDefault(emptyList())
+                                    }.getOrNull()
                                 }
-                                updateConnectionsWithRates(parsed)
+                                if (parsed != null) {
+                                    updateConnectionsWithRates(parsed)
+                                }
                             }
                         }
                     }

@@ -1,11 +1,16 @@
 package tunnel
 
 import (
+	"sort"
 	"strconv"
 
 	C "github.com/metacubex/mihomo/constant"
 	"github.com/metacubex/mihomo/tunnel/statistic"
 )
+
+// Cap returned items so UTF-16 Binder Parcel stays strictly < 250 KB and never triggers
+// Android's 1 MiB TransactionTooLargeException even under extreme socket storms.
+const maxBinderConnections = 500
 
 type ConnectionItem struct {
 	ID              string   `json:"id"`
@@ -16,15 +21,15 @@ type ConnectionItem struct {
 	Type            string   `json:"type"`
 	SourceIP        string   `json:"sourceIP"`
 	SourcePort      string   `json:"sourcePort"`
-	DestinationIP   string   `json:"destinationIP"`
+	DestinationIP   string   `json:"destinationIP,omitempty"`
 	DestinationPort string   `json:"destinationPort"`
-	Host            string   `json:"host"`
-	SniffHost       string   `json:"sniffHost"`
-	Process         string   `json:"process"`
-	ProcessPath     string   `json:"processPath"`
-	Uid             int64    `json:"uid"`
+	Host            string   `json:"host,omitempty"`
+	SniffHost       string   `json:"sniffHost,omitempty"`
+	Process         string   `json:"process,omitempty"`
+	ProcessPath     string   `json:"processPath,omitempty"`
+	Uid             int64    `json:"uid,omitempty"`
 	Rule            string   `json:"rule"`
-	RulePayload     string   `json:"rulePayload"`
+	RulePayload     string   `json:"rulePayload,omitempty"`
 	Chains          []string `json:"chains"`
 }
 
@@ -68,6 +73,13 @@ func QueryConnections() []*ConnectionItem {
 		result = append(result, item)
 		return true
 	})
+
+	if len(result) > maxBinderConnections {
+		sort.Slice(result, func(i, j int) bool {
+			return result[i].Start > result[j].Start
+		})
+		result = result[:maxBinderConnections]
+	}
 
 	return result
 }

@@ -218,13 +218,16 @@ class TunService : VpnService(), CoroutineScope by CoroutineScope(SupervisorJob(
             }
 
             // System Proxy: only use AOSP EXCL_REGEX-compliant host patterns ([a-zA-Z0-9*.-]+).
-            // Never put IPv6 literals like "::1" or "[::1]" in ProxyInfo exclusions, as colons/brackets
-            // make ProxyInfo.isValid() == false and wedge Android/ColorOS ProxyTracker across reconnects.
+            // Include explicit "127.0.0.1" and exact dynamic listener `host` because Android Java
+            // ProxySelectorImpl only supports leading '*' suffix wildcards, not trailing "127.*".
             if (Build.VERSION.SDK_INT >= 29 && store.systemProxy) {
                 listenHttp()?.let {
                     val host = it.address.hostAddress ?: "127.0.0.1"
                     val exclusions = buildList {
                         addAll(HTTP_PROXY_LOOPBACK_LIST)
+                        if (host.all { ch -> ch.isLetterOrDigit() || ch == '.' || ch == '-' }) {
+                            add(host)
+                        }
                         addAll(HTTP_PROXY_BLACK_LIST)
                         if (store.bypassPrivateNetwork) {
                             addAll(HTTP_PROXY_LOCAL_LIST)
@@ -281,6 +284,7 @@ class TunService : VpnService(), CoroutineScope by CoroutineScope(SupervisorJob(
         private val HTTP_PROXY_LOOPBACK_LIST: List<String> = listOf(
             "localhost",
             "*.local",
+            "127.0.0.1",
             "127.*",
         )
 
