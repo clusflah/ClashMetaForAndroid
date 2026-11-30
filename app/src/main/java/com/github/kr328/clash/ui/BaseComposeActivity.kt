@@ -5,14 +5,19 @@ import android.content.Context
 import android.content.res.Configuration
 import android.os.Build
 import android.os.Bundle
+import android.view.KeyEvent
+import android.view.MotionEvent
 import androidx.appcompat.app.AppCompatActivity
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.core.content.getSystemService
+import com.github.kr328.clash.common.util.TvDeviceInfo
 import com.github.kr328.clash.design.store.UiStore
+import com.github.kr328.clash.design.util.TvCompat
 import com.github.kr328.clash.remote.Broadcasts
 import com.github.kr328.clash.remote.Remote
+import com.github.kr328.clash.ui.theme.TvComposeSession
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.cancel
@@ -87,6 +92,22 @@ abstract class BaseComposeActivity : AppCompatActivity(),
         super.onStop()
         isActivityStarted = false
         Remote.broadcasts.removeObserver(this)
+    }
+
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (TvCompat.isDpadKey(event.keyCode)) {
+            TvCompat.dpadSessionActive = true
+            TvComposeSession.dpadActive = true
+        }
+        return super.dispatchKeyEvent(event)
+    }
+
+    override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
+        if (ev.actionMasked == MotionEvent.ACTION_DOWN && !TvDeviceInfo.isTelevisionHardware(this)) {
+            TvCompat.dpadSessionActive = false
+            TvComposeSession.dpadActive = false
+        }
+        return super.dispatchTouchEvent(ev)
     }
 
     override fun onDestroy() {

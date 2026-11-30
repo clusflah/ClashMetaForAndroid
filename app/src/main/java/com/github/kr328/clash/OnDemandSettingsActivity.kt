@@ -48,6 +48,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import androidx.core.content.getSystemService
+import com.github.kr328.clash.ai.SystemPrivilegeManager
 import com.github.kr328.clash.common.util.intent
 import com.github.kr328.clash.design.R as DesignR
 import com.github.kr328.clash.service.store.ServiceStore
@@ -59,6 +60,7 @@ import com.github.kr328.clash.ui.theme.*
 import com.github.kr328.clash.util.ForegroundAppTracker
 import com.github.kr328.clash.util.OnDemandMonitor
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.util.Locale
 
@@ -76,6 +78,7 @@ class OnDemandSettingsActivity : BaseComposeActivity() {
 
     // Accessibility Engine status
     private var a11yEnabled by mutableStateOf(false)
+    private var canSelfEnableA11y by mutableStateOf(false)
 
     // 1. Per-App Auto Start / Stop
     private var appAutoStartEnabled by mutableStateOf(false)
@@ -130,6 +133,7 @@ class OnDemandSettingsActivity : BaseComposeActivity() {
             CmfaTheme {
                 SmartScenesHubScreen(
                     a11yActive = a11yEnabled || ForegroundAppTracker.serviceConnected,
+                    canSelfEnableA11y = canSelfEnableA11y,
                     lastFgPkg = ForegroundAppTracker.lastTargetAppPackage,
                     // 1. App Auto Start/Stop
                     appAutoStartEnabled = appAutoStartEnabled,
@@ -270,6 +274,7 @@ class OnDemandSettingsActivity : BaseComposeActivity() {
                         }
                     },
                     onOpenAccessibilitySettings = ::openSystemAccessibilitySettings,
+                    onSelfEnableAccessibility = ::selfEnableAccessibilityViaPrivilege,
                     onOpenNetworkSettings = { startActivity(NetworkSettingsActivity::class.intent) },
                     onOpenQuickHud = {
                         if (!startQuickHudOverlay(this, null)) {
@@ -295,6 +300,8 @@ class OnDemandSettingsActivity : BaseComposeActivity() {
 
     private fun reloadStoreState() {
         a11yEnabled = ForegroundAppTracker.isAccessibilityEnabled(this)
+        val priv = SystemPrivilegeManager.inspect(this)
+        canSelfEnableA11y = priv.canModifySecureSettings || priv.shizukuRunning
         appAutoStartEnabled = srvStore.appAutoStartEnabled
         appAutoStartStrategy = srvStore.appAutoStartStrategy
         appAutoStartPackages = srvStore.appAutoStartPackages
@@ -326,6 +333,27 @@ class OnDemandSettingsActivity : BaseComposeActivity() {
         }.getOrElse {
             Toast.makeText(this, DesignR.string.opt_a11y_settings_unavailable, Toast.LENGTH_LONG).show()
             false
+        }
+    }
+
+    private fun selfEnableAccessibilityViaPrivilege() {
+        launch {
+            val first = SystemPrivilegeManager.enableAccessibilityServiceDirectly(this@OnDemandSettingsActivity)
+            if (first.isSuccess) {
+                reloadStoreState()
+                Toast.makeText(this@OnDemandSettingsActivity, DesignR.string.opt_priv_fix_a11y_done, Toast.LENGTH_SHORT).show()
+                return@launch
+            }
+            val snap = SystemPrivilegeManager.inspect(this@OnDemandSettingsActivity)
+            if (snap.shizukuRunning) {
+                val grantRes = SystemPrivilegeManager.requestShizukuAndGrantPermanent(this@OnDemandSettingsActivity)
+                if (grantRes.isSuccess && SystemPrivilegeManager.enableAccessibilityServiceDirectly(this@OnDemandSettingsActivity).isSuccess) {
+                    reloadStoreState()
+                    Toast.makeText(this@OnDemandSettingsActivity, DesignR.string.opt_priv_fix_a11y_done, Toast.LENGTH_SHORT).show()
+                    return@launch
+                }
+            }
+            Toast.makeText(this@OnDemandSettingsActivity, DesignR.string.opt_priv_fix_need_perm, Toast.LENGTH_LONG).show()
         }
     }
 
@@ -364,6 +392,7 @@ class OnDemandSettingsActivity : BaseComposeActivity() {
 @Composable
 private fun SmartScenesHubScreen(
     a11yActive: Boolean,
+    canSelfEnableA11y: Boolean,
     lastFgPkg: String,
     appAutoStartEnabled: Boolean,
     appAutoStartStrategy: String,
@@ -408,6 +437,7 @@ private fun SmartScenesHubScreen(
     onRemoveSsid: (String) -> Unit,
     onDetectWifi: () -> Unit,
     onOpenAccessibilitySettings: () -> Boolean,
+    onSelfEnableAccessibility: () -> Unit,
     onOpenNetworkSettings: () -> Unit,
     onOpenQuickHud: () -> Unit,
     onBack: () -> Unit,
@@ -471,8 +501,10 @@ private fun SmartScenesHubScreen(
                 // 1. Accessibility Engine Live Status Banner
                 AccessibilityStatusBanner(
                     a11yActive = a11yActive,
+                    canSelfEnableA11y = canSelfEnableA11y,
                     lastFgPkg = lastFgPkg,
                     firstFocus = firstFocus,
+                    onSelfEnable = onSelfEnableAccessibility,
                     onOpenSettings = {
                         if (!onOpenAccessibilitySettings()) {
                             showAdbDialog = true
@@ -607,8 +639,10 @@ private fun SmartScenesHubScreen(
 @Composable
 private fun AccessibilityStatusBanner(
     a11yActive: Boolean,
+    canSelfEnableA11y: Boolean,
     lastFgPkg: String,
     firstFocus: FocusRequester,
+    onSelfEnable: () -> Unit,
     onOpenSettings: () -> Unit,
     onShowAdbGuide: () -> Unit,
 ) {
@@ -675,6 +709,18 @@ private fun AccessibilityStatusBanner(
                 )
             }
 
+            if (!a11yActive && canSelfEnableA11y) {
+                HudModalPrimaryButton(
+                    text = stringResource(DesignR.string.opt_priv_fix_a11y_title),
+                    icon = Icons.Rounded.VerifiedUser,
+                    accentColor = ext.success,
+                    onClick = onSelfEnable,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .focusRequester(firstFocus)
+                )
+            }
+
             Row(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 modifier = Modifier.fillMaxWidth()
@@ -686,7 +732,7 @@ private fun AccessibilityStatusBanner(
                     onClick = onOpenSettings,
                     modifier = Modifier
                         .weight(1.2f)
-                        .focusRequester(firstFocus)
+                        .then(if (a11yActive || !canSelfEnableA11y) Modifier.focusRequester(firstFocus) else Modifier)
                 )
                 HudModalSecondaryButton(
                     text = stringResource(DesignR.string.opt_a11y_btn_adb_guide),
@@ -1573,7 +1619,7 @@ private fun TrustedWifiScenePane(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    OutlinedTextField(
+                    TvOutlinedTextField(
                         value = inputSsid,
                         onValueChange = onInputChange,
                         label = { Text(stringResource(DesignR.string.opt_od_ssid_label)) },
@@ -1810,7 +1856,7 @@ private fun AppPickerHudDialog(
                 )
             }
 
-            OutlinedTextField(
+            TvOutlinedTextField(
                 value = query,
                 onValueChange = { query = it },
                 singleLine = true,

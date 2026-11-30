@@ -65,6 +65,7 @@ data class BackupManifest(
     val aiRouteMode: String = "auto",
     val aiSanitizeStrict: Boolean = true,
     val aiEnableTools: Boolean = true,
+    val aiProviderProfilesJson: String = "{}",
     val profiles: List<BackupProfileEntry> = emptyList(),
 )
 
@@ -155,6 +156,7 @@ object BackupManager {
                 aiRouteMode = ui.aiRouteMode,
                 aiSanitizeStrict = ui.aiSanitizeStrict,
                 aiEnableTools = ui.aiEnableTools,
+                aiProviderProfilesJson = ui.aiProviderProfilesJson,
                 profiles = entries,
             )
         }
@@ -244,6 +246,9 @@ object BackupManager {
                 ui.aiRouteMode = manifest.aiRouteMode
                 ui.aiSanitizeStrict = manifest.aiSanitizeStrict
                 ui.aiEnableTools = manifest.aiEnableTools
+            }
+            if (manifest.aiProviderProfilesJson.isNotBlank() && manifest.aiProviderProfilesJson != "{}") {
+                ui.aiProviderProfilesJson = manifest.aiProviderProfilesJson
             }
             OnDemandMonitor.refreshConfigCache(context)
         }

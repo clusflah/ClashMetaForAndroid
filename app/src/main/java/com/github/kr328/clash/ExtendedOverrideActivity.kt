@@ -363,7 +363,7 @@ private fun ExtendedOverrideScreen(
                         fontWeight = FontWeight.SemiBold
                     )
 
-                    OutlinedTextField(
+                    TvOutlinedTextField(
                         value = userAgent,
                         onValueChange = onUserAgentChange,
                         label = { Text(stringResource(DesignR.string.opt_ext_ua_label)) },
@@ -443,7 +443,7 @@ private fun ExtendedOverrideScreen(
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.SemiBold
                     )
-                    OutlinedTextField(
+                    TvOutlinedTextField(
                         value = includeRegex,
                         onValueChange = onIncludeRegexChange,
                         label = { Text(stringResource(DesignR.string.opt_ext_regex_include)) },
@@ -452,7 +452,7 @@ private fun ExtendedOverrideScreen(
                         shape = RoundedCornerShape(12.dp),
                         modifier = Modifier.fillMaxWidth()
                     )
-                    OutlinedTextField(
+                    TvOutlinedTextField(
                         value = excludeRegex,
                         onValueChange = onExcludeRegexChange,
                         label = { Text(stringResource(DesignR.string.opt_ext_regex_exclude)) },
@@ -494,7 +494,7 @@ private fun ExtendedOverrideScreen(
                             onClick = onOpenQuickRules
                         )
                     }
-                    OutlinedTextField(
+                    TvOutlinedTextField(
                         value = prependRulesText,
                         onValueChange = onPrependRulesChange,
                         label = { Text(stringResource(DesignR.string.opt_ext_rules_prepend)) },
@@ -507,7 +507,7 @@ private fun ExtendedOverrideScreen(
                         textStyle = LocalTextStyle.current.copy(fontFamily = FontFamily.Monospace),
                         modifier = Modifier.fillMaxWidth()
                     )
-                    OutlinedTextField(
+                    TvOutlinedTextField(
                         value = appendRulesText,
                         onValueChange = onAppendRulesChange,
                         label = { Text(stringResource(DesignR.string.opt_ext_rules_append)) },
@@ -567,7 +567,7 @@ private fun ExtendedOverrideScreen(
                         }
                     }
 
-                    OutlinedTextField(
+                    TvOutlinedTextField(
                         value = mergeYaml,
                         onValueChange = onMergeYamlChange,
                         placeholder = { Text("sniffer:\n  enable: true\nhosts:\n  my.lan: 192.168.1.10") },

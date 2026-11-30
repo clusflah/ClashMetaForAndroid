@@ -154,6 +154,11 @@ class UiStore(context: Context) {
         defaultValue = true
     )
 
+    var aiProviderProfilesJson: String by store.string(
+        key = "ai_provider_profiles_json",
+        defaultValue = "{}"
+    )
+
     fun fontScaleMultiplier(): Float = when (fontScalePreset) {
         "small" -> 0.85f
         "large" -> 1.15f

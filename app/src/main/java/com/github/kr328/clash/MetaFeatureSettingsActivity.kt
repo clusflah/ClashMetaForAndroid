@@ -861,7 +861,7 @@ private fun HudAgeKeyHelperDialog(
                 color = MaterialTheme.colorScheme.onSurface,
             )
 
-            OutlinedTextField(
+            TvOutlinedTextField(
                 value = secretKey,
                 onValueChange = { secretKey = it },
                 label = { Text(stringResource(DesignR.string.age_secret_key)) },
@@ -872,9 +872,7 @@ private fun HudAgeKeyHelperDialog(
                     color = MaterialTheme.colorScheme.onSurface
                 ),
                 shape = RoundedCornerShape(11.dp),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .tvDpadEscapeField()
+                modifier = Modifier.fillMaxWidth()
             )
             if (!secretValid) {
                 Text(
@@ -908,7 +906,7 @@ private fun HudAgeKeyHelperDialog(
                 )
             }
 
-            OutlinedTextField(
+            TvOutlinedTextField(
                 value = publicKey,
                 onValueChange = { publicKey = it },
                 label = { Text(stringResource(DesignR.string.age_public_key)) },
@@ -919,9 +917,7 @@ private fun HudAgeKeyHelperDialog(
                     color = MaterialTheme.colorScheme.onSurface
                 ),
                 shape = RoundedCornerShape(11.dp),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .tvDpadEscapeField()
+                modifier = Modifier.fillMaxWidth()
             )
             if (!publicValid) {
                 Text(

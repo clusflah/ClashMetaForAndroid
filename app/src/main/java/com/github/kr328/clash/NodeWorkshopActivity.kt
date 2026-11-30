@@ -882,7 +882,7 @@ private fun ChainProxyTabContent(
                         )
                     }
 
-                    OutlinedTextField(
+                    TvOutlinedTextField(
                         value = chainCustomName,
                         onValueChange = onChainNameChange,
                         label = { Text(stringResource(DesignR.string.opt_chain_name_label)) },
@@ -1234,7 +1234,7 @@ private fun SingleNodeTabContent(
 
                     when (inputMode) {
                         AddNodeInputMode.URI -> {
-                            OutlinedTextField(
+                            TvOutlinedTextField(
                                 value = uriInput,
                                 onValueChange = onUriInputChange,
                                 placeholder = { Text(stringResource(DesignR.string.opt_node_uri_hint)) },
@@ -1244,7 +1244,7 @@ private fun SingleNodeTabContent(
                                 textStyle = LocalTextStyle.current.copy(fontFamily = FontFamily.Monospace, fontSize = 12.sp),
                                 modifier = Modifier.fillMaxWidth()
                             )
-                            OutlinedTextField(
+                            TvOutlinedTextField(
                                 value = customNodeName,
                                 onValueChange = onCustomNodeNameChange,
                                 label = { Text(stringResource(DesignR.string.opt_node_custom_name_label)) },
@@ -1256,7 +1256,7 @@ private fun SingleNodeTabContent(
                         }
 
                         AddNodeInputMode.YAML -> {
-                            OutlinedTextField(
+                            TvOutlinedTextField(
                                 value = yamlInput,
                                 onValueChange = onYamlInputChange,
                                 placeholder = { Text(stringResource(DesignR.string.opt_node_yaml_hint)) },
@@ -1285,7 +1285,7 @@ private fun SingleNodeTabContent(
                                 }
                             }
 
-                            OutlinedTextField(
+                            TvOutlinedTextField(
                                 value = manualName,
                                 onValueChange = onManualNameChange,
                                 label = { Text(stringResource(DesignR.string.opt_node_manual_name)) },
@@ -1298,7 +1298,7 @@ private fun SingleNodeTabContent(
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                                 modifier = Modifier.fillMaxWidth()
                             ) {
-                                OutlinedTextField(
+                                TvOutlinedTextField(
                                     value = manualServer,
                                     onValueChange = onManualServerChange,
                                     label = { Text(stringResource(DesignR.string.opt_node_manual_server)) },
@@ -1306,7 +1306,7 @@ private fun SingleNodeTabContent(
                                     shape = RoundedCornerShape(12.dp),
                                     modifier = Modifier.weight(0.68f)
                                 )
-                                OutlinedTextField(
+                                TvOutlinedTextField(
                                     value = manualPort,
                                     onValueChange = onManualPortChange,
                                     label = { Text(stringResource(DesignR.string.opt_node_manual_port)) },
@@ -1318,7 +1318,7 @@ private fun SingleNodeTabContent(
                             }
 
                             if (manualProto in listOf("socks5", "http", "vmess", "vless")) {
-                                OutlinedTextField(
+                                TvOutlinedTextField(
                                     value = manualUser,
                                     onValueChange = onManualUserChange,
                                     label = { Text(stringResource(DesignR.string.opt_node_manual_user)) },
@@ -1329,7 +1329,7 @@ private fun SingleNodeTabContent(
                             }
 
                             if (manualProto in listOf("socks5", "http", "ss", "trojan", "hysteria2")) {
-                                OutlinedTextField(
+                                TvOutlinedTextField(
                                     value = manualPass,
                                     onValueChange = onManualPassChange,
                                     label = { Text(stringResource(DesignR.string.opt_node_manual_pass)) },
@@ -1340,7 +1340,7 @@ private fun SingleNodeTabContent(
                             }
 
                             if (manualProto in listOf("ss", "vmess")) {
-                                OutlinedTextField(
+                                TvOutlinedTextField(
                                     value = manualCipher,
                                     onValueChange = onManualCipherChange,
                                     label = { Text(stringResource(DesignR.string.opt_node_manual_cipher)) },
@@ -1351,7 +1351,7 @@ private fun SingleNodeTabContent(
                             }
 
                             if (manualProto != "ss") {
-                                OutlinedTextField(
+                                TvOutlinedTextField(
                                     value = manualSni,
                                     onValueChange = onManualSniChange,
                                     label = { Text(stringResource(DesignR.string.opt_node_manual_sni)) },

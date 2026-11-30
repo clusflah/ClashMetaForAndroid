@@ -72,6 +72,8 @@ class AiDiagnosticsActivity : BaseComposeActivity() {
     private var errorMessage by mutableStateOf<String?>(null)
     private var showPayloadPreview by mutableStateOf(false)
     private var quickRuleSeedDialog by mutableStateOf<QuickRuleSeed?>(null)
+    private var privSnap by mutableStateOf(SystemPrivilegeSnapshot())
+    private var unregisterShizukuListeners: (() -> Unit)? = null
 
     private var retainedSeedLogs: Pair<List<LogMessage>, String>? = null
 
@@ -79,6 +81,12 @@ class AiDiagnosticsActivity : BaseComposeActivity() {
         super.onCreate(savedInstanceState)
 
         aiConfig = AiConfig.fromStore(uiStore)
+        privSnap = SystemPrivilegeManager.inspect(this)
+        unregisterShizukuListeners = SystemPrivilegeManager.registerBinderListeners {
+            runOnUiThread {
+                privSnap = SystemPrivilegeManager.inspect(this@AiDiagnosticsActivity)
+            }
+        }
         val fromLogcat = intent?.getBooleanExtra(AiLogContextHolder.EXTRA_FROM_LOGCAT, false) == true
         val initialTarget = intent?.getStringExtra(AiLogContextHolder.EXTRA_TARGET_QUERY)?.trim().orEmpty()
 
@@ -129,6 +137,8 @@ class AiDiagnosticsActivity : BaseComposeActivity() {
                     onOpenSettings = { startActivity(AiSettingsActivity::class.intent) },
                     onPreviewPayload = { showPayloadPreview = true },
                     onExecuteSuggestion = ::executeSuggestionAction,
+                    showShizukuQuickAuth = privSnap.shizukuRunning && (!privSnap.shizukuGranted || !privSnap.hasAllPermanent),
+                    onQuickAuthorizeShizuku = ::quickAuthorizeShizuku,
                 )
 
                 if (showCustomTargetDialog) {
@@ -175,11 +185,40 @@ class AiDiagnosticsActivity : BaseComposeActivity() {
 
     override fun onResume() {
         super.onResume()
+        privSnap = SystemPrivilegeManager.inspect(this)
         val latest = AiConfig.fromStore(uiStore)
         val becameConfigured = !aiConfig.isConfigured && latest.isConfigured
         aiConfig = latest
         if (becameConfigured && report == null && !analyzing) {
             runPipeline(triggerLlm = true)
+        }
+    }
+
+    override fun onDestroy() {
+        unregisterShizukuListeners?.invoke()
+        unregisterShizukuListeners = null
+        super.onDestroy()
+    }
+
+    private fun quickAuthorizeShizuku() {
+        launch {
+            val res = SystemPrivilegeManager.requestShizukuAndGrantPermanent(this@AiDiagnosticsActivity)
+            privSnap = SystemPrivilegeManager.inspect(this@AiDiagnosticsActivity)
+            res.fold(
+                onSuccess = {
+                    Toast.makeText(this@AiDiagnosticsActivity, DesignR.string.opt_priv_grant_ok, Toast.LENGTH_SHORT).show()
+                    if (!collecting && !analyzing) {
+                        runPipeline(triggerLlm = aiConfig.isConfigured)
+                    }
+                },
+                onFailure = { err ->
+                    Toast.makeText(
+                        this@AiDiagnosticsActivity,
+                        getString(DesignR.string.opt_priv_grant_fail, err.message ?: err.toString()),
+                        Toast.LENGTH_LONG
+                    ).show()
+                }
+            )
         }
     }
 
@@ -335,6 +374,38 @@ class AiDiagnosticsActivity : BaseComposeActivity() {
             "open_network_settings" -> startActivity(NetworkSettingsActivity::class.intent)
             "open_override" -> startActivity(ExtendedOverrideActivity::class.intent)
             "open_profiles" -> startActivity(ProfilesActivity::class.intent)
+            "clear_global_proxy" -> runPrivilegedRepair(DesignR.string.opt_priv_fix_proxy_done) {
+                SystemPrivilegeManager.clearGlobalHttpProxy(this@AiDiagnosticsActivity)
+            }
+            "disable_private_dns" -> runPrivilegedRepair(DesignR.string.opt_priv_fix_pdns_done) {
+                SystemPrivilegeManager.disablePrivateDns(this@AiDiagnosticsActivity)
+            }
+            "fix_captive_portal" -> runPrivilegedRepair(DesignR.string.opt_priv_fix_portal_done) {
+                SystemPrivilegeManager.fixTvCaptivePortalUrls(this@AiDiagnosticsActivity)
+            }
+            "enable_accessibility" -> runPrivilegedRepair(DesignR.string.opt_priv_fix_a11y_done) {
+                SystemPrivilegeManager.enableAccessibilityServiceDirectly(this@AiDiagnosticsActivity)
+            }
+        }
+    }
+
+    private fun runPrivilegedRepair(doneMsgRes: Int, action: suspend () -> Result<Unit>) {
+        launch {
+            val firstTry = action()
+            if (firstTry.isSuccess) {
+                Toast.makeText(this@AiDiagnosticsActivity, doneMsgRes, Toast.LENGTH_SHORT).show()
+                return@launch
+            }
+            val snap = SystemPrivilegeManager.inspect(this@AiDiagnosticsActivity)
+            if (snap.shizukuRunning) {
+                val grantRes = SystemPrivilegeManager.requestShizukuAndGrantPermanent(this@AiDiagnosticsActivity)
+                if (grantRes.isSuccess && action().isSuccess) {
+                    Toast.makeText(this@AiDiagnosticsActivity, doneMsgRes, Toast.LENGTH_SHORT).show()
+                    return@launch
+                }
+            }
+            Toast.makeText(this@AiDiagnosticsActivity, DesignR.string.opt_priv_fix_need_perm, Toast.LENGTH_LONG).show()
+            startActivity(AiSettingsActivity::class.intent)
         }
     }
 }
@@ -359,6 +430,8 @@ private fun AiDiagnosticsScreen(
     onOpenSettings: () -> Unit,
     onPreviewPayload: () -> Unit,
     onExecuteSuggestion: (AiSuggestion) -> Unit,
+    showShizukuQuickAuth: Boolean = false,
+    onQuickAuthorizeShizuku: () -> Unit = {},
 ) {
     val ext = LocalCmfaColors.current
     val listState = rememberLazyListState()
@@ -504,6 +577,48 @@ private fun AiDiagnosticsScreen(
                                 accentColor = ext.accentViolet,
                                 onClick = { if (!busy) onEditCustomTarget() }
                             )
+                        }
+                    }
+                }
+
+                // 1b. Live Shizuku 1-Tap Authorization Banner (Phone & TV)
+                if (showShizukuQuickAuth) {
+                    item(key = "shizuku_quick_auth") {
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = ext.accentViolet.copy(alpha = if (ext.isDark) 0.16f else 0.10f),
+                            border = BorderStroke(0.9.dp, ext.accentViolet.copy(alpha = 0.45f)),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(12.dp))
+                                .tvFocusHighlight(12)
+                                .bouncyClickable(pressedScale = 0.98f) { onQuickAuthorizeShizuku() }
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                modifier = Modifier.padding(horizontal = 13.dp, vertical = 10.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.VerifiedUser,
+                                    contentDescription = null,
+                                    tint = ext.accentViolet,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Text(
+                                    text = stringResource(DesignR.string.opt_priv_diag_banner_shizuku),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                Icon(
+                                    imageVector = Icons.Rounded.ChevronRight,
+                                    contentDescription = null,
+                                    tint = ext.accentViolet,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
                         }
                     }
                 }
@@ -1040,15 +1155,13 @@ private fun CustomTargetPickerDialog(
                 }
             }
 
-            OutlinedTextField(
+            TvOutlinedTextField(
                 value = text,
                 onValueChange = { text = it },
                 label = { Text(stringResource(DesignR.string.opt_ai_custom_input_label)) },
                 singleLine = true,
                 shape = RoundedCornerShape(12.dp),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .tvDpadEscapeField()
+                modifier = Modifier.fillMaxWidth()
             )
 
             if (candidates.isNotEmpty()) {
@@ -1149,6 +1262,10 @@ private fun resolveSuggestionButtonLabel(s: AiSuggestion): String? {
         "open_network_settings" -> stringResource(DesignR.string.opt_ai_act_open_network)
         "open_override" -> stringResource(DesignR.string.opt_ai_act_open_override)
         "open_profiles" -> stringResource(DesignR.string.opt_ai_act_open_profiles)
+        "clear_global_proxy" -> stringResource(DesignR.string.opt_priv_fix_proxy_title)
+        "disable_private_dns" -> stringResource(DesignR.string.opt_priv_fix_pdns_title)
+        "fix_captive_portal" -> stringResource(DesignR.string.opt_priv_fix_portal_title)
+        "enable_accessibility" -> stringResource(DesignR.string.opt_priv_fix_a11y_title)
         else -> null
     }
 }

@@ -697,7 +697,7 @@ private fun QuickRuleEditorBody(
         }
 
         // Payload input
-        OutlinedTextField(
+        TvOutlinedTextField(
             value = payload,
             onValueChange = { payload = it },
             singleLine = true,

@@ -73,8 +73,8 @@ object AiApiClient {
                 config = config,
                 endpoint = endpoint,
                 jsonBody = reqBody,
-                connectTimeoutSec = 10L,
-                readTimeoutSec = 25L,
+                connectTimeoutSec = 7L,
+                readTimeoutSec = 18L,
             )
             val elapsed = System.currentTimeMillis() - t0
             val content = extractFirstChoiceMessage(rawBody)
@@ -95,6 +95,111 @@ object AiApiClient {
         }
     }
 
+    suspend fun fetchModels(
+        context: Context,
+        config: AiConfig,
+    ): Result<List<String>> = withContext(Dispatchers.IO) {
+        runCatching {
+            val modelsUrl = config.resolveModelsUrl()
+            require(modelsUrl.isNotBlank()) { "Missing Base URL" }
+            val isGemini = modelsUrl.contains("generativelanguage.googleapis.com", ignoreCase = true)
+            val isOllama = modelsUrl.contains(":11434")
+
+            val parsed = runCatching {
+                val (raw, _) = executeGetWithFallback(
+                    context = context,
+                    config = config,
+                    endpoint = modelsUrl,
+                    connectTimeoutSec = 7L,
+                    readTimeoutSec = 15L,
+                )
+                parseModelListJson(raw, stripModelsPrefix = isGemini)
+            }.getOrElse { primaryErr ->
+                // Native provider fallbacks for Gemini (/v1beta/models?key=...) & Ollama (/api/tags)
+                when {
+                    isGemini && config.apiKey.isNotBlank() -> {
+                        val nativeUrl = "https://generativelanguage.googleapis.com/v1beta/models?key=${config.apiKey.trim()}"
+                        val (raw, _) = executeGetWithFallback(
+                            context = context,
+                            config = config.copy(apiKey = ""),
+                            endpoint = nativeUrl,
+                            connectTimeoutSec = 7L,
+                            readTimeoutSec = 15L,
+                        )
+                        parseModelListJson(raw, stripModelsPrefix = true)
+                    }
+                    isOllama -> {
+                        val baseOrigin = modelsUrl.substringBefore("/v1/models").trimEnd('/')
+                        val (raw, _) = executeGetWithFallback(
+                            context = context,
+                            config = config,
+                            endpoint = "$baseOrigin/api/tags",
+                            connectTimeoutSec = 5L,
+                            readTimeoutSec = 10L,
+                        )
+                        parseModelListJson(raw, stripModelsPrefix = false)
+                    }
+                    else -> throw primaryErr
+                }
+            }
+
+            parsed
+        }
+    }
+
+    private fun parseModelListJson(rawBody: String, stripModelsPrefix: Boolean): List<String> {
+        val trimmed = rawBody.trim()
+        if (trimmed.isEmpty()) return emptyList()
+
+        val rawIds = LinkedHashSet<String>()
+        if (trimmed.startsWith("[")) {
+            val arr = JSONArray(trimmed)
+            for (i in 0 until arr.length()) {
+                val item = arr.optJSONObject(i)
+                val id = item?.optString("id", "")?.ifBlank { item.optString("name", "") }
+                    ?: arr.optString(i, "")
+                if (id.isNotBlank()) rawIds.add(id.trim())
+            }
+        } else {
+            val root = JSONObject(trimmed)
+            val dataArr = root.optJSONArray("data") ?: root.optJSONArray("models")
+            if (dataArr != null) {
+                for (i in 0 until dataArr.length()) {
+                    val item = dataArr.optJSONObject(i) ?: continue
+                    // For native Gemini models list, skip entries that don't support generateContent
+                    val methods = item.optJSONArray("supportedGenerationMethods")
+                    if (methods != null) {
+                        var supportsGenerate = false
+                        for (m in 0 until methods.length()) {
+                            if (methods.optString(m) == "generateContent") {
+                                supportsGenerate = true
+                                break
+                            }
+                        }
+                        if (!supportsGenerate) continue
+                    }
+                    val id = item.optString("id", "").ifBlank { item.optString("name", "") }.trim()
+                    if (id.isNotBlank()) rawIds.add(id)
+                }
+            }
+        }
+
+        val normalized = rawIds.map { id ->
+            if (stripModelsPrefix && id.startsWith("models/")) id.removePrefix("models/") else id
+        }.distinct()
+
+        val nonChatKeywords = listOf(
+            "embedding", "rerank", "bge-", "whisper", "tts", "dall-e",
+            "imagen", "veo", "moderation", "aqa", "asr", "omni-moderation"
+        )
+        return normalized.sortedWith(
+            compareBy<String> { m ->
+                val low = m.lowercase(Locale.ROOT)
+                if (nonChatKeywords.any { low.contains(it) }) 1 else 0
+            }.thenBy { it.lowercase(Locale.ROOT) }
+        )
+    }
+
     suspend fun analyzeSnapshot(
         context: Context,
         config: AiConfig,
@@ -107,15 +212,20 @@ object AiApiClient {
                 "Missing Base URL or Model"
             }
 
+            val privSnap = SystemPrivilegeManager.inspect(context)
             val langInstruction = resolveOutputLanguageInstruction(context)
-            val systemPrompt = buildSystemPrompt(langInstruction, toolsAvailable = config.enableTools)
+            val systemPrompt = buildSystemPrompt(
+                langInstruction = langInstruction,
+                toolsAvailable = config.enableTools,
+                privSnap = privSnap,
+            )
             val userPrompt = "Diagnostic Snapshot JSON:\n${bundle.sanitizedPayloadJson}"
 
             val messages = JSONArray()
                 .put(JSONObject().put("role", "system").put("content", systemPrompt))
                 .put(JSONObject().put("role", "user").put("content", userPrompt))
 
-            val toolsSchema = if (config.enableTools) AiDiagnosticTools.buildOpenAiToolsSchema() else null
+            val toolsSchema = if (config.enableTools) AiDiagnosticTools.buildOpenAiToolsSchema(context) else null
             val traces = mutableListOf<AiToolTraceEntry>()
             var totalToolCalls = 0
             var toolsSupported = config.enableTools
@@ -207,6 +317,7 @@ object AiApiClient {
 
                     onToolProgress(AiDiagnosticTools.formatCallDisplay(fnName, fnArgs))
                     val execOut = AiDiagnosticTools.execute(
+                        context = context,
                         name = fnName,
                         rawArgs = fnArgs,
                         sanitizer = bundle.sanitizer,
@@ -273,6 +384,66 @@ object AiApiClient {
                 val reqBuilder = Request.Builder()
                     .url(httpUrl)
                     .post(jsonBody.toRequestBody(JSON_MEDIA_TYPE))
+                    .header("Accept", "application/json")
+                if (config.apiKey.isNotBlank()) {
+                    reqBuilder.header("Authorization", "Bearer ${config.apiKey.trim()}")
+                }
+                client.newCall(reqBuilder.build()).execute().use { resp ->
+                    val bodyStr = resp.body?.string().orEmpty()
+                    if (!resp.isSuccessful) {
+                        val errDetail = extractErrorDetail(bodyStr).ifBlank { resp.message }
+                        throw HttpStatusException(resp.code, "HTTP ${resp.code}: $errDetail")
+                    }
+                    return bodyStr to (useDirect && physicalNet != null)
+                }
+            } catch (e: HttpStatusException) {
+                if (e.code !in listOf(502, 503, 504)) {
+                    throw e
+                }
+                lastError = e
+            } catch (e: Exception) {
+                lastError = e
+            }
+        }
+        throw (lastError ?: IOException("Request failed"))
+    }
+
+    private fun executeGetWithFallback(
+        context: Context,
+        config: AiConfig,
+        endpoint: String,
+        connectTimeoutSec: Long,
+        readTimeoutSec: Long,
+    ): Pair<String, Boolean> {
+        val httpUrl = endpoint.toHttpUrlOrNull()
+            ?: throw IllegalArgumentException("Invalid URL: $endpoint")
+        val physicalNet = AiDiagnosticCollector.findUnderlyingPhysicalNetwork(context)
+
+        val routeOrder: List<Boolean> = when (config.routeMode) {
+            AiConfig.ROUTE_DIRECT -> listOf(true)
+            AiConfig.ROUTE_PROXY -> listOf(false)
+            else -> {
+                val preferDirect = shouldPreferDirectRoute(httpUrl.host)
+                if (physicalNet != null) {
+                    if (preferDirect) listOf(true, false) else listOf(false, true)
+                } else {
+                    listOf(false)
+                }
+            }
+        }
+
+        var lastError: Throwable? = null
+        for (useDirect in routeOrder) {
+            try {
+                val client = buildRouteClient(
+                    useDirect = useDirect,
+                    physicalNetwork = physicalNet,
+                    connectTimeoutSec = connectTimeoutSec,
+                    readTimeoutSec = readTimeoutSec,
+                )
+                val reqBuilder = Request.Builder()
+                    .url(httpUrl)
+                    .get()
                     .header("Accept", "application/json")
                 if (config.apiKey.isNotBlank()) {
                     reqBuilder.header("Authorization", "Bearer ${config.apiKey.trim()}")
@@ -480,16 +651,26 @@ object AiApiClient {
         }
     }
 
-    private fun buildSystemPrompt(langInstruction: String, toolsAvailable: Boolean): String {
+    private fun buildSystemPrompt(
+        langInstruction: String,
+        toolsAvailable: Boolean,
+        privSnap: SystemPrivilegeSnapshot,
+    ): String {
+        val sysToolNames = buildList {
+            add("`inspect_process_exit_and_sys_settings`")
+            if (privSnap.canDumpSystemServices) add("`inspect_system_network_dump`")
+            if (privSnap.canReadSystemLogs) add("`read_system_app_error_logs`")
+        }.joinToString(", ")
+
         val toolsHint = if (toolsAvailable) {
             """
-Read-only probe tools are available! When `clashRunning=true` and you spot suspicious domains in logs/userRequestedFocusTarget, uncertain rule matches, or want to verify whether a candidate node in `fastestAlternatives` actually passes HTTP traffic before recommending `switch_node`, call `match_domain_rule`, `probe_proxy_http`, `inspect_proxy_group`, `list_active_connections`, or `search_kernel_rules` (keep tool calls concise, 1-3 calls only when genuinely helpful; skip tools if root cause is already obvious from the snapshot).
+Read-only probe tools are available! When `clashRunning=true` and you spot suspicious domains in logs/userRequestedFocusTarget, uncertain rule matches, external TV app failures, or want to verify whether a candidate node in `fastestAlternatives` actually passes HTTP traffic before recommending `switch_node`, call `match_domain_rule`, `probe_proxy_http`, `inspect_proxy_group`, `list_active_connections`, `search_kernel_rules`, or OS probes ($sysToolNames) (keep tool calls concise, 1-3 calls only when genuinely helpful; skip tools if root cause is already obvious from the snapshot).
 """.trimIndent()
         } else ""
 
         return """
 You are a senior Clash.Meta (Mihomo) and Android TV network diagnostics engineer embedded in CMFA-TV.
-Analyze the sanitized client diagnostic snapshot JSON (environment, serviceAndNetwork, proxyGroups, activeLeafProtocol, overrides, customTopology, optional scenarioDomainProbes, focusedTargetActiveConnections, and deduplicated logs).
+Analyze the sanitized client diagnostic snapshot JSON (environment, serviceAndNetwork, systemPrivilegesAndEnvironment, proxyGroups, activeLeafProtocol, overrides, customTopology, optional scenarioDomainProbes, focusedTargetActiveConnections, and deduplicated logs).
 Note: Tokens like <proxy_server_1>, <uuid>, <redacted>, and <ip_1> are intentional privacy redactions, NOT configuration errors! Never complain that placeholders are invalid config values.
 $toolsHint
 Common root causes to check carefully:
@@ -499,6 +680,7 @@ Common root causes to check carefully:
 4. Active proxy leaf node timed out (`selectedLeafDelayMs >= 65535` or dial/TLS/EOF errors in logs; note `delay == 0` / `untestedLeavesCount > 0` simply means not latency-tested yet, NOT timed out!) while `fastestAlternatives` in `proxyGroups` has healthy low-latency nodes. When recommending `switch_node`, ONLY use an exact `group` name and exact `node` name (strip the `(123ms, type)` suffix!) from `proxyGroups`.
 5. Broken custom proxy chain (`customTopology.chains`) where frontNode or landingNode fails dial/handshake.
 6. DNS hijacking disabled under TUN, Fake-IP / DNS loop, IPv6 blackhole (`allowIpv6=true` with unreachable v6), or specific domain misrouted to `DIRECT`/`REJECT` (recommend `add_rule` with exact `domain` and `target_outbound`).
+7. Android TV OS environment issues in `systemPrivilegesAndEnvironment`: residual `globalHttpProxy` blocking network when VPN stops (recommend `clear_global_proxy`), strict `privateDnsMode="hostname"` conflicting with TUN/Fake-IP (recommend `disable_private_dns`), domestic TV Wi-Fi captive portal exclamation mark drops (recommend `fix_captive_portal`), crippled TV ROM accessibility service off (recommend `enable_accessibility`), or background OOM/resource kills in `recentProcessExitReasons`.
 
 $langInstruction
 When ready to conclude, output STRICTLY a single raw JSON object (no markdown fences, no extra prose) with this exact schema:
@@ -514,7 +696,7 @@ When ready to conclude, output STRICTLY a single raw JSON object (no markdown fe
     {
       "title": "Short button/step title",
       "reason": "1-sentence explanation",
-      "action_type": "switch_node" | "switch_mode" | "add_rule" | "health_check" | "open_proxies" | "open_network_settings" | "open_override" | "open_profiles" | "none",
+      "action_type": "switch_node" | "switch_mode" | "add_rule" | "health_check" | "clear_global_proxy" | "disable_private_dns" | "fix_captive_portal" | "enable_accessibility" | "open_proxies" | "open_network_settings" | "open_override" | "open_profiles" | "none",
       "group": "exact group name if switch_node or health_check, else empty",
       "node": "exact node name without delay suffix if switch_node, else empty",
       "mode": "Rule | Global | Direct if switch_mode, else empty",

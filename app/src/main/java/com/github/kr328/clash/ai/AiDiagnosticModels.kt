@@ -4,6 +4,15 @@ import com.github.kr328.clash.DiagStatus
 import com.github.kr328.clash.core.model.LogMessage
 import com.github.kr328.clash.design.store.UiStore
 import kotlinx.serialization.Serializable
+import org.json.JSONObject
+import java.util.Locale
+
+data class AiProviderSavedProfile(
+    val baseUrl: String,
+    val apiKey: String,
+    val model: String,
+    val routeMode: String = AiConfig.ROUTE_AUTO,
+)
 
 data class AiConfig(
     val baseUrl: String,
@@ -45,6 +54,16 @@ data class AiConfig(
         }
     }
 
+    fun resolveModelsUrl(): String {
+        val chatUrl = resolveChatCompletionsUrl()
+        if (chatUrl.isEmpty()) return ""
+        return if (chatUrl.endsWith("/chat/completions", ignoreCase = true)) {
+            chatUrl.dropLast("/chat/completions".length) + "/models"
+        } else {
+            "${chatUrl.trimEnd('/')}/models"
+        }
+    }
+
     companion object {
         const val ROUTE_AUTO = "auto"
         const val ROUTE_DIRECT = "direct"
@@ -60,12 +79,113 @@ data class AiConfig(
         )
 
         fun saveToStore(uiStore: UiStore, config: AiConfig) {
-            uiStore.aiBaseUrl = config.baseUrl.trim()
-            uiStore.aiApiKey = config.apiKey.trim()
-            uiStore.aiModel = config.model.trim()
-            uiStore.aiRouteMode = config.routeMode.ifBlank { ROUTE_AUTO }
+            val cleanUrl = config.baseUrl.trim()
+            val cleanKey = config.apiKey.trim()
+            val cleanModel = config.model.trim()
+            val cleanRoute = config.routeMode.ifBlank { ROUTE_AUTO }
+
+            uiStore.aiBaseUrl = cleanUrl
+            uiStore.aiApiKey = cleanKey
+            uiStore.aiModel = cleanModel
+            uiStore.aiRouteMode = cleanRoute
             uiStore.aiSanitizeStrict = config.sanitizeStrict
             uiStore.aiEnableTools = config.enableTools
+
+            if (cleanUrl.isNotBlank()) {
+                val map = loadAllProviderProfiles(uiStore)
+                val slot = resolveProviderKey(cleanUrl)
+                map[slot] = AiProviderSavedProfile(
+                    baseUrl = cleanUrl,
+                    apiKey = cleanKey,
+                    model = cleanModel,
+                    routeMode = cleanRoute,
+                )
+                saveProviderProfilesMap(uiStore, map)
+            }
+        }
+
+        fun resolveProviderKey(baseUrl: String): String {
+            val raw = baseUrl.trim().lowercase(Locale.ROOT)
+            if (raw.isEmpty()) return "custom"
+            return when {
+                raw.contains("generativelanguage.googleapis.com") -> "gemini"
+                raw.contains("api.deepseek.com") -> "deepseek"
+                raw.contains("api.siliconflow.cn") -> "siliconflow"
+                raw.contains("dashscope.aliyuncs.com") -> "qwen"
+                raw.contains("open.bigmodel.cn") -> "zhipu"
+                raw.contains("api.openai.com") -> "openai"
+                raw.contains(":11434") -> "ollama"
+                else -> {
+                    val host = raw
+                        .removePrefix("https://")
+                        .removePrefix("http://")
+                        .substringBefore('/')
+                        .substringBefore(':')
+                        .trim()
+                    if (host.isNotBlank()) "custom:$host" else "custom"
+                }
+            }
+        }
+
+        fun loadAllProviderProfiles(uiStore: UiStore): MutableMap<String, AiProviderSavedProfile> {
+            val result = LinkedHashMap<String, AiProviderSavedProfile>()
+            runCatching {
+                val root = JSONObject(uiStore.aiProviderProfilesJson.ifBlank { "{}" })
+                val keys = root.keys()
+                while (keys.hasNext()) {
+                    val k = keys.next()
+                    val obj = root.optJSONObject(k) ?: continue
+                    val u = obj.optString("baseUrl", "").trim()
+                    if (u.isBlank()) continue
+                    result[k] = AiProviderSavedProfile(
+                        baseUrl = u,
+                        apiKey = obj.optString("apiKey", "").trim(),
+                        model = obj.optString("model", "").trim(),
+                        routeMode = obj.optString("routeMode", ROUTE_AUTO).ifBlank { ROUTE_AUTO },
+                    )
+                }
+            }
+            // Backfill legacy active config if not yet recorded in per-provider map
+            val activeUrl = uiStore.aiBaseUrl.trim()
+            if (activeUrl.isNotBlank()) {
+                val activeSlot = resolveProviderKey(activeUrl)
+                if (!result.containsKey(activeSlot)) {
+                    result[activeSlot] = AiProviderSavedProfile(
+                        baseUrl = activeUrl,
+                        apiKey = uiStore.aiApiKey.trim(),
+                        model = uiStore.aiModel.trim(),
+                        routeMode = uiStore.aiRouteMode.ifBlank { ROUTE_AUTO },
+                    )
+                }
+            }
+            return result
+        }
+
+        fun saveProviderProfilesMap(uiStore: UiStore, map: Map<String, AiProviderSavedProfile>) {
+            val root = JSONObject()
+            for ((k, v) in map) {
+                if (v.baseUrl.isBlank() && v.apiKey.isBlank() && v.model.isBlank()) continue
+                root.put(
+                    k,
+                    JSONObject()
+                        .put("baseUrl", v.baseUrl.trim())
+                        .put("apiKey", v.apiKey.trim())
+                        .put("model", v.model.trim())
+                        .put("routeMode", v.routeMode.ifBlank { ROUTE_AUTO })
+                )
+            }
+            uiStore.aiProviderProfilesJson = root.toString()
+        }
+
+        fun clearProviderFromStore(uiStore: UiStore, baseUrlToClear: String) {
+            if (baseUrlToClear.isNotBlank()) {
+                val map = loadAllProviderProfiles(uiStore)
+                map.remove(resolveProviderKey(baseUrlToClear))
+                saveProviderProfilesMap(uiStore, map)
+            }
+            uiStore.aiBaseUrl = ""
+            uiStore.aiApiKey = ""
+            uiStore.aiModel = ""
         }
     }
 }

@@ -66,3 +66,5 @@
 -keep class com.github.kr328.clash.ProxyDetailPayload** { *; }
 -keep class com.github.kr328.clash.ProxyHttpProbePayload** { *; }
 -keep class com.github.kr328.clash.ClashAppWidgetProvider { *; }
+-keep class rikka.shizuku.** { *; }
+-keep class moe.shizuku.** { *; }

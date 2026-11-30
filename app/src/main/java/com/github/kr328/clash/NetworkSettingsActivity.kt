@@ -532,7 +532,7 @@ private fun NetworkSettingsHudScreen(
                 onDismissRequest = { editTextDialog = null },
                 title = { Text(spec.title, fontWeight = FontWeight.SemiBold) },
                 text = {
-                    OutlinedTextField(
+                    TvOutlinedTextField(
                         value = inputText,
                         onValueChange = { inputText = it },
                         singleLine = true,

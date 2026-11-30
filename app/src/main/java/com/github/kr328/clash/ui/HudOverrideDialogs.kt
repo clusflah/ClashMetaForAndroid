@@ -172,7 +172,7 @@ fun HudOverrideNullableTextDialog(
                 color = MaterialTheme.colorScheme.onSurface,
             )
 
-            OutlinedTextField(
+            TvOutlinedTextField(
                 value = draft,
                 onValueChange = {
                     draft = it
@@ -189,9 +189,7 @@ fun HudOverrideNullableTextDialog(
                     color = MaterialTheme.colorScheme.onSurface
                 ),
                 shape = RoundedCornerShape(12.dp),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .tvDpadEscapeField()
+                modifier = Modifier.fillMaxWidth()
             )
 
             if (invalidPort) {
@@ -269,7 +267,7 @@ fun HudOverrideStringListDialog(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 modifier = Modifier.fillMaxWidth()
             ) {
-                OutlinedTextField(
+                TvOutlinedTextField(
                     value = newEntry,
                     onValueChange = { newEntry = it },
                     placeholder = {
@@ -281,9 +279,7 @@ fun HudOverrideStringListDialog(
                         color = MaterialTheme.colorScheme.onSurface
                     ),
                     shape = RoundedCornerShape(11.dp),
-                    modifier = Modifier
-                        .weight(1f)
-                        .tvDpadEscapeField()
+                    modifier = Modifier.weight(1f)
                 )
                 HudModalPrimaryButton(
                     text = stringResource(DesignR.string._new),
@@ -425,7 +421,7 @@ fun HudOverrideStringMapDialog(
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier.fillMaxWidth()
             ) {
-                OutlinedTextField(
+                TvOutlinedTextField(
                     value = keyDraft,
                     onValueChange = { keyDraft = it },
                     placeholder = { Text(stringResource(DesignR.string.key)) },
@@ -435,11 +431,9 @@ fun HudOverrideStringMapDialog(
                         color = MaterialTheme.colorScheme.onSurface
                     ),
                     shape = RoundedCornerShape(10.dp),
-                    modifier = Modifier
-                        .weight(1f)
-                        .tvDpadEscapeField()
+                    modifier = Modifier.weight(1f)
                 )
-                OutlinedTextField(
+                TvOutlinedTextField(
                     value = valDraft,
                     onValueChange = { valDraft = it },
                     placeholder = { Text(stringResource(DesignR.string.value)) },
@@ -449,9 +443,7 @@ fun HudOverrideStringMapDialog(
                         color = MaterialTheme.colorScheme.onSurface
                     ),
                     shape = RoundedCornerShape(10.dp),
-                    modifier = Modifier
-                        .weight(1f)
-                        .tvDpadEscapeField()
+                    modifier = Modifier.weight(1f)
                 )
                 HudModalPrimaryButton(
                     text = "+",

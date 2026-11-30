@@ -7,6 +7,9 @@ import android.os.Bundle
 import android.widget.Toast
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.focusable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -21,8 +24,17 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
@@ -551,22 +563,79 @@ private fun YamlEditorScreen(
 
                     Spacer(Modifier.width(8.dp))
 
-                    BasicTextField(
-                        value = value,
-                        onValueChange = onValueChange,
-                        readOnly = readOnly,
-                        textStyle = HudMonoTextStyle.copy(
-                            fontSize = 13.sp,
-                            lineHeight = 20.sp,
-                            color = MaterialTheme.colorScheme.onSurface,
-                        ),
-                        cursorBrush = SolidColor(extColors.accentCyan),
-                        visualTransformation = highlight,
+                    val tvMode = LocalTvConfirmEditMode.current && !readOnly
+                    val keyboardController = LocalSoftwareKeyboardController.current
+                    var tvEditing by remember(readOnly) { mutableStateOf(false) }
+                    var outerFocused by remember { mutableStateOf(false) }
+                    var confirmDown by remember { mutableStateOf(false) }
+                    val outerFocus = remember { FocusRequester() }
+                    val innerFocus = remember { FocusRequester() }
+
+                    LaunchedEffect(tvEditing) {
+                        if (tvEditing && tvMode) {
+                            kotlinx.coroutines.delay(16)
+                            runCatching { innerFocus.requestFocus() }
+                            keyboardController?.show()
+                        }
+                    }
+
+                    Box(
                         modifier = Modifier
                             .weight(1f)
-                            .horizontalScroll(hScroll)
-                            .padding(vertical = 4.dp)
-                    )
+                            .then(
+                                if (tvMode) {
+                                    Modifier
+                                        .then(
+                                            if (outerFocused && !tvEditing) {
+                                                Modifier.border(1.5.dp, extColors.accentCyan, RoundedCornerShape(8.dp))
+                                            } else Modifier
+                                        )
+                                        .focusRequester(outerFocus)
+                                        .onFocusChanged { outerFocused = it.isFocused }
+                                        .onPreviewKeyEvent { event ->
+                                            if (!tvEditing && outerFocused && isTvConfirmKeyCode(event.nativeKeyEvent.keyCode)) {
+                                                when (event.type) {
+                                                    KeyEventType.KeyDown -> { confirmDown = true; true }
+                                                    KeyEventType.KeyUp -> {
+                                                        if (confirmDown) { confirmDown = false; tvEditing = true }
+                                                        true
+                                                    }
+                                                    else -> false
+                                                }
+                                            } else false
+                                        }
+                                        .pointerInput(tvEditing) {
+                                            if (!tvEditing) detectTapGestures { tvEditing = true }
+                                        }
+                                        .focusable()
+                                } else Modifier
+                            )
+                    ) {
+                        BasicTextField(
+                            value = value,
+                            onValueChange = onValueChange,
+                            readOnly = readOnly,
+                            textStyle = HudMonoTextStyle.copy(
+                                fontSize = 13.sp,
+                                lineHeight = 20.sp,
+                                color = MaterialTheme.colorScheme.onSurface,
+                            ),
+                            cursorBrush = SolidColor(extColors.accentCyan),
+                            visualTransformation = highlight,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(hScroll)
+                                .padding(vertical = 4.dp)
+                                .then(
+                                    if (tvMode) {
+                                        Modifier
+                                            .focusRequester(innerFocus)
+                                            .focusProperties { canFocus = tvEditing }
+                                            .onFocusChanged { if (!it.isFocused && tvEditing) tvEditing = false }
+                                    } else Modifier
+                                )
+                        )
+                    }
                 }
             }
         }

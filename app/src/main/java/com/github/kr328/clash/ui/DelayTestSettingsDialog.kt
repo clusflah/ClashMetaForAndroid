@@ -278,7 +278,7 @@ fun DelayTestUrlHudDialog(
                 }
             }
 
-            OutlinedTextField(
+            TvOutlinedTextField(
                 value = urlInput,
                 onValueChange = {
                     urlInput = it
@@ -291,9 +291,7 @@ fun DelayTestUrlHudDialog(
                     { Text(stringResource(DesignR.string.opt_delay_url_invalid)) }
                 } else null,
                 textStyle = HudMonoTextStyle.copy(fontSize = 12.sp),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .tvDpadEscapeField()
+                modifier = Modifier.fillMaxWidth()
             )
 
             Row(
@@ -450,7 +448,7 @@ fun DelayTestCombinedHudDialog(
                 }
             }
 
-            OutlinedTextField(
+            TvOutlinedTextField(
                 value = urlInput,
                 onValueChange = {
                     urlInput = it
@@ -463,9 +461,7 @@ fun DelayTestCombinedHudDialog(
                     { Text(stringResource(DesignR.string.opt_delay_url_invalid)) }
                 } else null,
                 textStyle = HudMonoTextStyle.copy(fontSize = 12.sp),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .tvDpadEscapeField()
+                modifier = Modifier.fillMaxWidth()
             )
 
             Row(

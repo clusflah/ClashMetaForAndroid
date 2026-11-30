@@ -1,5 +1,6 @@
 package com.github.kr328.clash.ai
 
+import android.content.Context
 import com.github.kr328.clash.ProxyDetailPayload
 import com.github.kr328.clash.ProxyHttpProbePayload
 import com.github.kr328.clash.core.model.ConnectionInfo
@@ -34,7 +35,8 @@ object AiDiagnosticTools {
         val trace: AiToolTraceEntry,
     )
 
-    fun buildOpenAiToolsSchema(): JSONArray = JSONArray().apply {
+    fun buildOpenAiToolsSchema(context: Context): JSONArray = JSONArray().apply {
+        val priv = SystemPrivilegeManager.inspect(context)
         put(
             toolDef(
                 name = "match_domain_rule",
@@ -83,6 +85,35 @@ object AiDiagnosticTools {
                 required = listOf("keyword"),
             )
         )
+        put(
+            toolDef(
+                name = "inspect_process_exit_and_sys_settings",
+                description = "Inspect Android TV OS network settings (residual Global HTTP proxy, Private DNS, Captive Portal URLs, Doze battery whitelist) and historical process exit/OOM kill reasons.",
+                properties = JSONObject(),
+                required = emptyList(),
+            )
+        )
+        if (priv.canDumpSystemServices) {
+            put(
+                toolDef(
+                    name = "inspect_system_network_dump",
+                    description = "Read underlying Android ConnectivityService dump (active default network validation, captive portal state, DNS/routes, VPN underlying networks) and policy routing table via DUMP/Shizuku privilege.",
+                    properties = JSONObject(),
+                    required = emptyList(),
+                )
+            )
+        }
+        if (priv.canReadSystemLogs) {
+            put(
+                toolDef(
+                    name = "read_system_app_error_logs",
+                    description = "Read recent Android system-wide warning/error logcat lines across external TV apps (e.g. SSL/TLS pinning failure, Cronet/ExoPlayer/OkHttp network errors, DNS failures) filtered by keyword.",
+                    properties = JSONObject()
+                        .put("keyword", propString("Optional package name, domain, or error keyword such as ssl, cronet, exoplayer, netflix")),
+                    required = emptyList(),
+                )
+            )
+        }
     }
 
     fun formatCallDisplay(name: String, rawArgs: String): String {
@@ -95,6 +126,7 @@ object AiDiagnosticTools {
     }
 
     suspend fun execute(
+        context: Context,
         name: String,
         rawArgs: String,
         sanitizer: AiSanitizer,
@@ -110,6 +142,9 @@ object AiDiagnosticTools {
             "inspect_proxy_group" -> execInspectProxyGroup(args, sanitizer)
             "list_active_connections" -> execListActiveConnections(args, sanitizer)
             "search_kernel_rules" -> execSearchKernelRules(args, sanitizer)
+            "inspect_process_exit_and_sys_settings" -> execInspectProcessExitAndSysSettings(context, sanitizer)
+            "inspect_system_network_dump" -> execInspectSystemNetworkDump(context, sanitizer)
+            "read_system_app_error_logs" -> execReadSystemAppErrorLogs(context, args, sanitizer)
             else -> Triple(
                 JSONObject().put("ok", false).put("error", "Unknown tool: $name"),
                 rawArgs.take(60),
@@ -389,6 +424,75 @@ object AiDiagnosticTools {
             .put("rules", arr)
 
         return Triple(out, kw, "${snap.rules.size} rules matched")
+    }
+
+    private fun execInspectProcessExitAndSysSettings(
+        context: Context,
+        sanitizer: AiSanitizer,
+    ): Triple<JSONObject, String, String> {
+        val snap = SystemPrivilegeManager.inspect(context)
+        val exits = SystemPrivilegeManager.collectRecentProcessExitReasons(context)
+        val out = JSONObject()
+            .put("ok", true)
+            .put("hasReadLogs", snap.hasReadLogs)
+            .put("hasDump", snap.hasDump)
+            .put("hasWriteSecureSettings", snap.hasWriteSecureSettings)
+            .put("shizukuGranted", snap.shizukuGranted)
+            .put("globalHttpProxy", sanitizer.sanitizeText(snap.globalHttpProxy))
+            .put("privateDnsMode", snap.privateDnsMode)
+            .put("privateDnsSpecifier", sanitizer.sanitizeText(snap.privateDnsSpecifier))
+            .put("captivePortalMode", snap.captivePortalMode)
+            .put("captivePortalHttpsUrl", sanitizer.sanitizeText(snap.captivePortalHttpsUrl))
+            .put("batteryWhitelisted", snap.batteryWhitelisted)
+            .put("accessibilityEnabled", snap.accessibilityEnabled)
+            .put("recentProcessExitReasons", JSONArray(exits.map { sanitizer.sanitizeText(it) }))
+        val summary = "proxy=${snap.globalHttpProxy.ifBlank { "none" }}, pdns=${snap.privateDnsMode}, exits=${exits.size}"
+        return Triple(out, "os", summary)
+    }
+
+    private suspend fun execInspectSystemNetworkDump(
+        context: Context,
+        sanitizer: AiSanitizer,
+    ): Triple<JSONObject, String, String> {
+        val snap = SystemPrivilegeManager.inspect(context)
+        if (!snap.canDumpSystemServices) {
+            return Triple(
+                JSONObject().put("ok", false).put("error", "DUMP or Shizuku permission not granted"),
+                "dump",
+                "permission not granted",
+            )
+        }
+        val rawDump = SystemPrivilegeManager.dumpSystemNetworkAndRoutes(context)
+        val sanitizedDump = sanitizer.sanitizeText(rawDump)
+        val lineCount = if (sanitizedDump.isBlank()) 0 else sanitizedDump.lines().size
+        val out = JSONObject()
+            .put("ok", sanitizedDump.isNotBlank())
+            .put("dump", sanitizedDump)
+        return Triple(out, "connectivity+routes", "$lineCount lines")
+    }
+
+    private suspend fun execReadSystemAppErrorLogs(
+        context: Context,
+        args: JSONObject,
+        sanitizer: AiSanitizer,
+    ): Triple<JSONObject, String, String> {
+        val kw = args.optString("keyword", "").trim()
+        val snap = SystemPrivilegeManager.inspect(context)
+        if (!snap.canReadSystemLogs) {
+            return Triple(
+                JSONObject().put("ok", false).put("error", "READ_LOGS or Shizuku permission not granted"),
+                kw,
+                "permission not granted",
+            )
+        }
+        val lines = SystemPrivilegeManager.readSystemAppErrorLogs(context, kw)
+            .map { sanitizer.sanitizeText(it) }
+        val out = JSONObject()
+            .put("ok", true)
+            .put("keyword", sanitizer.sanitizeText(kw))
+            .put("matchedCount", lines.size)
+            .put("lines", JSONArray(lines))
+        return Triple(out, kw.ifBlank { "*:W" }, "${lines.size} logcat lines")
     }
 
     private fun isBlockedProbeHost(host: String): Boolean {

@@ -33,6 +33,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.focusable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.InteractionSource
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
@@ -43,11 +45,14 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -55,6 +60,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Close
@@ -63,14 +70,20 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LocalContentColor
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextFieldColors
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -83,6 +96,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -90,6 +105,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.ShaderBrush
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
@@ -100,21 +116,28 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlin.math.roundToInt
+import com.github.kr328.clash.common.util.TvDeviceInfo
 import com.github.kr328.clash.design.model.DarkMode
 import com.github.kr328.clash.design.store.UiStore
+import com.github.kr328.clash.design.util.TvCompat
+import kotlinx.coroutines.delay
 
 /**
  * Route A (Dark): Deep Space Glassmorphism HUD (Linear / Raycast inspired)
@@ -247,6 +270,16 @@ private val LightExtendedColors = CmfaExtendedColors(
 
 val LocalCmfaColors = staticCompositionLocalOf { DarkExtendedColors }
 
+/**
+ * Tracks live D-Pad remote usage across Compose activities so even non-Leanback AOSP TV boxes
+ * get TV confirm-to-edit input behavior automatically, while touch phones remain 1-tap native.
+ */
+object TvComposeSession {
+    var dpadActive by mutableStateOf(TvCompat.dpadSessionActive)
+}
+
+val LocalTvConfirmEditMode = compositionLocalOf { false }
+
 /** Tabular monospace style so rapid speed/latency updates never jitter horizontally. */
 val HudMonoTextStyle = TextStyle(
     fontFamily = FontFamily.Monospace,
@@ -259,6 +292,8 @@ fun CmfaTheme(
 ) {
     val context = LocalContext.current
     val darkMode = remember(context) { UiStore(context).darkMode }
+    val isTvHardware = remember(context) { TvDeviceInfo.isTelevisionHardware(context) }
+    val tvConfirmEdit = isTvHardware || TvComposeSession.dpadActive
     val useDark = when (darkMode) {
         DarkMode.Auto -> isSystemInDarkTheme()
         DarkMode.ForceLight -> false
@@ -270,7 +305,10 @@ fun CmfaTheme(
         if (useDark) DarkExtendedColors else LightExtendedColors
     }
 
-    CompositionLocalProvider(LocalCmfaColors provides extendedColors) {
+    CompositionLocalProvider(
+        LocalCmfaColors provides extendedColors,
+        LocalTvConfirmEditMode provides tvConfirmEdit,
+    ) {
         MaterialTheme(colorScheme = colorScheme) {
             // Ensure Text/Icon inside transparent Scaffolds & custom HUD Boxes inherit onSurface
             // instead of Material3's default Color.Black in dark mode.
@@ -709,7 +747,10 @@ fun HudPreferenceRow(
 
 /**
  * Borderless recessed HUD search bar (replaces heavy form-style OutlinedTextField).
+ * On TV / D-Pad sessions, moving focus onto the bar highlights it without popping up the IME
+ * until the user explicitly presses Confirm (DPAD_CENTER / ENTER / BUTTON_A).
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun HudSearchBar(
     value: String,
@@ -719,27 +760,101 @@ fun HudSearchBar(
     modifier: Modifier = Modifier,
 ) {
     val ext = LocalCmfaColors.current
+    val tvMode = LocalTvConfirmEditMode.current
+    val keyboardController = LocalSoftwareKeyboardController.current
+    val focusManager = LocalFocusManager.current
+    val imeVisible = WindowInsets.isImeVisible
+
+    var editing by remember { mutableStateOf(false) }
+    var outerFocused by remember { mutableStateOf(false) }
+    var confirmDown by remember { mutableStateOf(false) }
+    var hadInnerFocus by remember(editing) { mutableStateOf(false) }
+    var sawImeOpen by remember(editing) { mutableStateOf(false) }
+
+    val outerFocusRequester = remember { FocusRequester() }
+    val innerFocusRequester = remember { FocusRequester() }
     val interactionSource = remember { MutableInteractionSource() }
-    val focused by interactionSource.collectIsFocusedAsState()
+    val innerFocused by interactionSource.collectIsFocusedAsState()
+
+    LaunchedEffect(editing) {
+        if (editing && tvMode) {
+            delay(16)
+            runCatching { innerFocusRequester.requestFocus() }
+            keyboardController?.show()
+        }
+    }
+
+    LaunchedEffect(editing, imeVisible) {
+        if (!tvMode || !editing) return@LaunchedEffect
+        if (imeVisible) {
+            sawImeOpen = true
+        } else if (sawImeOpen) {
+            editing = false
+            runCatching { outerFocusRequester.requestFocus() }
+        }
+    }
+
+    val visuallyFocused = innerFocused || (tvMode && outerFocused)
+    val borderWidth = if (tvMode && outerFocused && !editing) 1.8.dp else 1.dp
     val borderColor by animateColorAsState(
-        targetValue = if (focused) ext.accentCyan.copy(alpha = 0.65f) else ext.cardBorder,
+        targetValue = if (visuallyFocused) ext.accentCyan.copy(alpha = if (tvMode && outerFocused) 0.9f else 0.65f) else ext.cardBorder,
         label = "searchBorder"
     )
 
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        modifier = modifier
+    val rowModifier = if (tvMode) {
+        modifier
+            .fillMaxWidth()
+            .height(44.dp)
+            .clip(RoundedCornerShape(12.dp))
+            .background(ext.recessedSurface)
+            .border(borderWidth, borderColor, RoundedCornerShape(12.dp))
+            .focusRequester(outerFocusRequester)
+            .onFocusChanged { outerFocused = it.isFocused }
+            .onPreviewKeyEvent { event ->
+                if (!editing && outerFocused && isTvConfirmKeyCode(event.nativeKeyEvent.keyCode)) {
+                    when (event.type) {
+                        KeyEventType.KeyDown -> {
+                            confirmDown = true
+                            true
+                        }
+                        KeyEventType.KeyUp -> {
+                            if (confirmDown) {
+                                confirmDown = false
+                                editing = true
+                            }
+                            true
+                        }
+                        else -> false
+                    }
+                } else {
+                    false
+                }
+            }
+            .pointerInput(editing) {
+                if (!editing) {
+                    detectTapGestures { editing = true }
+                }
+            }
+            .focusable()
+            .padding(horizontal = 12.dp)
+    } else {
+        modifier
             .fillMaxWidth()
             .height(44.dp)
             .clip(RoundedCornerShape(12.dp))
             .background(ext.recessedSurface)
             .border(1.dp, borderColor, RoundedCornerShape(12.dp))
             .padding(horizontal = 12.dp)
+    }
+
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = rowModifier
     ) {
         Icon(
             imageVector = Icons.Rounded.Search,
             contentDescription = null,
-            tint = if (focused) ext.accentCyan else MaterialTheme.colorScheme.onSurfaceVariant,
+            tint = if (visuallyFocused) ext.accentCyan else MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.size(18.dp)
         )
         Spacer(Modifier.width(8.dp))
@@ -758,19 +873,78 @@ fun HudSearchBar(
                 onValueChange = onValueChange,
                 singleLine = true,
                 interactionSource = interactionSource,
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                keyboardActions = KeyboardActions(
+                    onSearch = {
+                        keyboardController?.hide()
+                        if (tvMode) {
+                            editing = false
+                            runCatching { outerFocusRequester.requestFocus() }
+                        }
+                    },
+                    onDone = {
+                        keyboardController?.hide()
+                        if (tvMode) {
+                            editing = false
+                            runCatching { outerFocusRequester.requestFocus() }
+                        }
+                    }
+                ),
                 textStyle = MaterialTheme.typography.bodyMedium.copy(
                     color = MaterialTheme.colorScheme.onSurface
                 ),
                 cursorBrush = SolidColor(ext.accentCyan),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .tvDpadEscapeField()
+                    .then(
+                        if (tvMode) {
+                            Modifier
+                                .focusRequester(innerFocusRequester)
+                                .focusProperties { canFocus = editing }
+                                .onFocusChanged { st ->
+                                    if (st.isFocused) {
+                                        hadInnerFocus = true
+                                    } else if (hadInnerFocus && editing) {
+                                        editing = false
+                                    }
+                                }
+                                .onPreviewKeyEvent { event ->
+                                    if (event.type == KeyEventType.KeyDown) {
+                                        when (event.nativeKeyEvent.keyCode) {
+                                            NativeKeyEvent.KEYCODE_DPAD_DOWN -> {
+                                                keyboardController?.hide()
+                                                editing = false
+                                                focusManager.moveFocus(FocusDirection.Down)
+                                                true
+                                            }
+                                            NativeKeyEvent.KEYCODE_DPAD_UP -> {
+                                                keyboardController?.hide()
+                                                editing = false
+                                                focusManager.moveFocus(FocusDirection.Up)
+                                                true
+                                            }
+                                            NativeKeyEvent.KEYCODE_ESCAPE -> {
+                                                keyboardController?.hide()
+                                                editing = false
+                                                runCatching { outerFocusRequester.requestFocus() }
+                                                true
+                                            }
+                                            else -> false
+                                        }
+                                    } else false
+                                }
+                        } else {
+                            Modifier.tvDpadEscapeField()
+                        }
+                    )
             )
         }
         if (value.isNotEmpty()) {
             IconButton(
                 onClick = { onValueChange("") },
-                modifier = Modifier.size(28.dp)
+                modifier = Modifier
+                    .size(28.dp)
+                    .tvFocusHighlight(14)
             ) {
                 Icon(
                     imageVector = Icons.Rounded.Close,
@@ -781,6 +955,243 @@ fun HudSearchBar(
             }
         }
     }
+}
+
+/**
+ * TV-friendly drop-in replacement for Material3 [OutlinedTextField].
+ * - On phones (touch): delegates directly to native [OutlinedTextField] with zero extra taps.
+ * - On Android TV / D-Pad navigation: moving the D-Pad cursor onto the field highlights its border
+ *   without popping up the fullscreen/on-screen IME. Pressing Confirm (OK / Enter) activates editing
+ *   and opens the IME; dismissing the IME or pressing Done cleanly exits editing mode.
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun TvOutlinedTextField(
+    value: String,
+    onValueChange: (String) -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    readOnly: Boolean = false,
+    textStyle: TextStyle = LocalTextStyle.current,
+    label: @Composable (() -> Unit)? = null,
+    placeholder: @Composable (() -> Unit)? = null,
+    leadingIcon: @Composable (() -> Unit)? = null,
+    trailingIcon: @Composable (() -> Unit)? = null,
+    supportingText: @Composable (() -> Unit)? = null,
+    isError: Boolean = false,
+    visualTransformation: VisualTransformation = VisualTransformation.None,
+    keyboardOptions: KeyboardOptions = KeyboardOptions.Default,
+    keyboardActions: KeyboardActions = KeyboardActions.Default,
+    singleLine: Boolean = false,
+    maxLines: Int = if (singleLine) 1 else Int.MAX_VALUE,
+    minLines: Int = 1,
+    shape: Shape = RoundedCornerShape(12.dp),
+    colors: TextFieldColors? = null,
+) {
+    val tvMode = LocalTvConfirmEditMode.current
+    if (!tvMode || !enabled || readOnly) {
+        OutlinedTextField(
+            value = value,
+            onValueChange = onValueChange,
+            modifier = modifier,
+            enabled = enabled,
+            readOnly = readOnly,
+            textStyle = textStyle,
+            label = label,
+            placeholder = placeholder,
+            leadingIcon = leadingIcon,
+            trailingIcon = trailingIcon,
+            supportingText = supportingText,
+            isError = isError,
+            visualTransformation = visualTransformation,
+            keyboardOptions = keyboardOptions,
+            keyboardActions = keyboardActions,
+            singleLine = singleLine,
+            maxLines = maxLines,
+            minLines = minLines,
+            shape = shape,
+            colors = colors ?: OutlinedTextFieldDefaults.colors(),
+        )
+        return
+    }
+
+    val ext = LocalCmfaColors.current
+    val keyboardController = LocalSoftwareKeyboardController.current
+    val focusManager = LocalFocusManager.current
+    val imeVisible = WindowInsets.isImeVisible
+
+    var editing by remember { mutableStateOf(false) }
+    var outerFocused by remember { mutableStateOf(false) }
+    var confirmDown by remember { mutableStateOf(false) }
+    var hadInnerFocus by remember(editing) { mutableStateOf(false) }
+    var sawImeOpen by remember(editing) { mutableStateOf(false) }
+
+    val outerFocusRequester = remember { FocusRequester() }
+    val innerFocusRequester = remember { FocusRequester() }
+
+    LaunchedEffect(editing) {
+        if (editing) {
+            delay(16)
+            runCatching { innerFocusRequester.requestFocus() }
+            keyboardController?.show()
+        }
+    }
+
+    LaunchedEffect(editing, imeVisible) {
+        if (!editing) return@LaunchedEffect
+        if (imeVisible) {
+            sawImeOpen = true
+        } else if (sawImeOpen) {
+            editing = false
+            runCatching { outerFocusRequester.requestFocus() }
+        }
+    }
+
+    val resolvedKeyboardOptions = if (singleLine &&
+        (keyboardOptions.imeAction == ImeAction.Default || keyboardOptions.imeAction == ImeAction.Unspecified)
+    ) {
+        keyboardOptions.copy(imeAction = ImeAction.Done)
+    } else {
+        keyboardOptions
+    }
+
+    val finishEdit: () -> Unit = {
+        keyboardController?.hide()
+        editing = false
+        runCatching { outerFocusRequester.requestFocus() }
+    }
+
+    val resolvedKeyboardActions = KeyboardActions(
+        onDone = {
+            keyboardActions.onDone?.invoke(this)
+            finishEdit()
+        },
+        onGo = {
+            keyboardActions.onGo?.invoke(this)
+            finishEdit()
+        },
+        onNext = {
+            keyboardActions.onNext?.invoke(this)
+            finishEdit()
+        },
+        onSearch = {
+            keyboardActions.onSearch?.invoke(this)
+            finishEdit()
+        },
+        onSend = {
+            keyboardActions.onSend?.invoke(this)
+            finishEdit()
+        },
+        onPrevious = keyboardActions.onPrevious,
+    )
+
+    val effectiveColors = if (outerFocused && !editing) {
+        OutlinedTextFieldDefaults.colors(
+            unfocusedBorderColor = if (isError) ext.danger else ext.accentCyan,
+            unfocusedLabelColor = if (isError) ext.danger else ext.accentCyan,
+        )
+    } else {
+        colors ?: OutlinedTextFieldDefaults.colors()
+    }
+
+    Box(
+        modifier = modifier
+            .focusRequester(outerFocusRequester)
+            .onFocusChanged { outerFocused = it.isFocused }
+            .onPreviewKeyEvent { event ->
+                if (!editing && outerFocused && isTvConfirmKeyCode(event.nativeKeyEvent.keyCode)) {
+                    when (event.type) {
+                        KeyEventType.KeyDown -> {
+                            confirmDown = true
+                            true
+                        }
+                        KeyEventType.KeyUp -> {
+                            if (confirmDown) {
+                                confirmDown = false
+                                editing = true
+                            }
+                            true
+                        }
+                        else -> false
+                    }
+                } else {
+                    false
+                }
+            }
+            .pointerInput(editing) {
+                if (!editing) {
+                    detectTapGestures { editing = true }
+                }
+            }
+            .focusable()
+    ) {
+        OutlinedTextField(
+            value = value,
+            onValueChange = onValueChange,
+            enabled = true,
+            readOnly = false,
+            textStyle = textStyle,
+            label = label,
+            placeholder = placeholder,
+            leadingIcon = leadingIcon,
+            trailingIcon = trailingIcon,
+            supportingText = supportingText,
+            isError = isError,
+            visualTransformation = visualTransformation,
+            keyboardOptions = resolvedKeyboardOptions,
+            keyboardActions = resolvedKeyboardActions,
+            singleLine = singleLine,
+            maxLines = maxLines,
+            minLines = minLines,
+            shape = shape,
+            colors = effectiveColors,
+            modifier = Modifier
+                .fillMaxWidth()
+                .focusRequester(innerFocusRequester)
+                .focusProperties { canFocus = editing }
+                .onFocusChanged { st ->
+                    if (st.isFocused) {
+                        hadInnerFocus = true
+                    } else if (hadInnerFocus && editing) {
+                        editing = false
+                    }
+                }
+                .onPreviewKeyEvent { event ->
+                    if (event.type == KeyEventType.KeyDown) {
+                        when (event.nativeKeyEvent.keyCode) {
+                            NativeKeyEvent.KEYCODE_DPAD_DOWN -> if (singleLine) {
+                                keyboardController?.hide()
+                                editing = false
+                                focusManager.moveFocus(FocusDirection.Down)
+                                true
+                            } else false
+                            NativeKeyEvent.KEYCODE_DPAD_UP -> if (singleLine) {
+                                keyboardController?.hide()
+                                editing = false
+                                focusManager.moveFocus(FocusDirection.Up)
+                                true
+                            } else false
+                            NativeKeyEvent.KEYCODE_ESCAPE -> {
+                                finishEdit()
+                                true
+                            }
+                            NativeKeyEvent.KEYCODE_BACK -> if (!imeVisible) {
+                                finishEdit()
+                                true
+                            } else false
+                            else -> false
+                        }
+                    } else false
+                }
+        )
+    }
+}
+
+fun isTvConfirmKeyCode(keyCode: Int): Boolean {
+    return keyCode == NativeKeyEvent.KEYCODE_DPAD_CENTER ||
+        keyCode == NativeKeyEvent.KEYCODE_ENTER ||
+        keyCode == NativeKeyEvent.KEYCODE_NUMPAD_ENTER ||
+        keyCode == NativeKeyEvent.KEYCODE_BUTTON_A
 }
 
 /**

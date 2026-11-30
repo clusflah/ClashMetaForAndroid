@@ -515,6 +515,68 @@ object AiDiagnosticCollector {
             root.put("focusedTargetActiveConnections", focusedTargetConnectionsJson)
         }
 
+        // 1b. Android TV System Privileges, OS Settings & Historical Exit Reasons
+        val privSnap = SystemPrivilegeManager.inspect(context)
+        val recentExitReasons = SystemPrivilegeManager.collectRecentProcessExitReasons(context)
+        root.put(
+            "systemPrivilegesAndEnvironment",
+            JSONObject()
+                .put("hasReadLogs", privSnap.hasReadLogs)
+                .put("hasDump", privSnap.hasDump)
+                .put("hasWriteSecureSettings", privSnap.hasWriteSecureSettings)
+                .put("shizukuRunning", privSnap.shizukuRunning)
+                .put("shizukuGranted", privSnap.shizukuGranted)
+                .put("globalHttpProxy", sanitizer.sanitizeText(privSnap.globalHttpProxy))
+                .put("privateDnsMode", privSnap.privateDnsMode)
+                .put("privateDnsSpecifier", sanitizer.sanitizeText(privSnap.privateDnsSpecifier))
+                .put("captivePortalMode", privSnap.captivePortalMode)
+                .put("captivePortalHttpsUrl", sanitizer.sanitizeText(privSnap.captivePortalHttpsUrl))
+                .put("batteryOptimizationWhitelisted", privSnap.batteryWhitelisted)
+                .put("accessibilityServiceEnabled", privSnap.accessibilityEnabled)
+                .put("recentProcessExitReasons", JSONArray(recentExitReasons.map { sanitizer.sanitizeText(it) }))
+        )
+
+        val stuckGlobalProxy = privSnap.globalHttpProxy.isNotBlank() && !running
+        val strictPrivateDnsConflict = running && uiStore.enableVpn &&
+            privSnap.privateDnsMode.equals("hostname", ignoreCase = true)
+        val recentCriticalKill = recentExitReasons.firstOrNull()?.let {
+            it.contains("LOW_MEMORY_KILLER_OOM") ||
+                it.contains("EXCESSIVE_CPU_OR_RAM") ||
+                it.contains("NATIVE_CRASH")
+        } == true
+
+        val privModeLabel = when {
+            privSnap.hasAllPermanent -> "ADB-Perm(3/3)"
+            privSnap.shizukuGranted -> "Shizuku-Live"
+            privSnap.permanentGrantedCount > 0 -> "ADB-Perm(${privSnap.permanentGrantedCount}/3)"
+            else -> "Sandbox"
+        }
+        val sysEnvStatus = when {
+            stuckGlobalProxy -> DiagStatus.FAIL
+            strictPrivateDnsConflict || recentCriticalKill -> DiagStatus.WARN
+            else -> DiagStatus.PASS
+        }
+        val sysEnvSummary = when {
+            stuckGlobalProxy -> "Residual HTTP Proxy: ${sanitizer.sanitizeText(privSnap.globalHttpProxy)}"
+            strictPrivateDnsConflict -> "Private DNS (${privSnap.privateDnsMode}) conflicts with TUN/Fake-IP"
+            recentCriticalKill -> "Recent OS Kill: ${sanitizer.sanitizeText(recentExitReasons.first()).take(90)}"
+            else -> "Mode=$privModeLabel · DozeWhitelist=${privSnap.batteryWhitelisted} · GlobalProxy=${privSnap.globalHttpProxy.ifBlank { "none" }}"
+        }
+        val sysEnvDetail = buildString {
+            append("PrivateDNS=${privSnap.privateDnsMode}, A11y=${privSnap.accessibilityEnabled}")
+            recentExitReasons.firstOrNull()?.let {
+                append(" · LastExit=${sanitizer.sanitizeText(it)}")
+            }
+        }
+        preChecks.add(
+            AiPreCheckItem(
+                title = context.getString(DesignR.string.opt_ai_precheck_sys_env),
+                status = sysEnvStatus,
+                summary = sysEnvSummary,
+                detail = sysEnvDetail,
+            )
+        )
+
         // 2. Collect, Deduplicate & Sanitize Logs
         val (rawLogs, logSource) = resolveRecentLogs(context, seedLogs)
         val errorCount = rawLogs.count { it.level == LogMessage.Level.Error }
@@ -589,6 +651,14 @@ object AiDiagnosticCollector {
                 .map { sanitizer.sanitizeText(it).take(220) }
         }.getOrDefault(emptyList())
 
+        val sysAppWarnTail = if (privSnap.canReadSystemLogs) {
+            runCatching {
+                SystemPrivilegeManager.readSystemAppErrorLogs(context, trimmedTarget)
+                    .takeLast(16)
+                    .map { sanitizer.sanitizeText(it).take(220) }
+            }.getOrDefault(emptyList())
+        } else emptyList()
+
         root.put(
             "logs",
             JSONObject()
@@ -599,6 +669,11 @@ object AiDiagnosticCollector {
                 .put("deduplicatedErrorsAndWarnings", topIssuesArr)
                 .put("recentTimeline", recentTailArr)
                 .put("systemLogcatTail", JSONArray(crashTail))
+                .apply {
+                    if (sysAppWarnTail.isNotEmpty()) {
+                        put("systemWideAppErrors", JSONArray(sysAppWarnTail))
+                    }
+                }
         )
 
         preChecks.add(

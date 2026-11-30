@@ -371,7 +371,7 @@ private fun BackupSyncScreen(
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.SemiBold
                     )
-                    OutlinedTextField(
+                    TvOutlinedTextField(
                         value = webDavUrl,
                         onValueChange = onUrlChange,
                         label = { Text(stringResource(DesignR.string.opt_webdav_url)) },
@@ -380,7 +380,7 @@ private fun BackupSyncScreen(
                         shape = RoundedCornerShape(12.dp),
                         modifier = Modifier.fillMaxWidth()
                     )
-                    OutlinedTextField(
+                    TvOutlinedTextField(
                         value = webDavUser,
                         onValueChange = onUserChange,
                         label = { Text(stringResource(DesignR.string.opt_webdav_user)) },
@@ -388,7 +388,7 @@ private fun BackupSyncScreen(
                         shape = RoundedCornerShape(12.dp),
                         modifier = Modifier.fillMaxWidth()
                     )
-                    OutlinedTextField(
+                    TvOutlinedTextField(
                         value = webDavPass,
                         onValueChange = onPassChange,
                         label = { Text(stringResource(DesignR.string.opt_webdav_pass)) },
@@ -397,7 +397,7 @@ private fun BackupSyncScreen(
                         shape = RoundedCornerShape(12.dp),
                         modifier = Modifier.fillMaxWidth()
                     )
-                    OutlinedTextField(
+                    TvOutlinedTextField(
                         value = webDavDir,
                         onValueChange = onDirChange,
                         label = { Text(stringResource(DesignR.string.opt_webdav_dir)) },

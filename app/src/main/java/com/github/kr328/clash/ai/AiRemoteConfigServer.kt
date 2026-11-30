@@ -17,6 +17,7 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
+import org.json.JSONArray
 import org.json.JSONObject
 import java.io.BufferedInputStream
 import java.io.ByteArrayOutputStream
@@ -40,9 +41,29 @@ object AiRemoteConfigController {
                 dialogRef?.updateStatus(activity.getString(DesignR.string.opt_ai_qr_connected))
             },
             queryCurrent = { AiConfig.fromStore(uiStore) },
+            querySavedProviders = { AiConfig.loadAllProviderProfiles(uiStore) },
+            adbGrantShellCmd = SystemPrivilegeManager.buildLanAdbGrantCommands(activity),
+            adbSingleLineCmd = SystemPrivilegeManager.buildSingleShellGrantLine(activity.packageName),
+            hasPermanentPriv = SystemPrivilegeManager.inspect(activity).hasAllPermanent,
+            onFetchModels = { draft, keepExistingKey ->
+                val slot = AiConfig.resolveProviderKey(draft.baseUrl)
+                val savedKey = AiConfig.loadAllProviderProfiles(uiStore)[slot]?.apiKey.orEmpty()
+                val effKey = if (keepExistingKey && draft.apiKey.isBlank()) savedKey else draft.apiKey
+                val finalCfg = draft.copy(apiKey = effKey.trim())
+                AiApiClient.fetchModels(activity, finalCfg).fold(
+                    onSuccess = { list ->
+                        JSONObject().put("ok", true).put("models", JSONArray(list))
+                    },
+                    onFailure = { err ->
+                        JSONObject().put("ok", false).put("error", err.message ?: err.toString())
+                    }
+                )
+            },
             onSubmit = { submitted, keepExistingKey, testFirst ->
+                val targetSlot = AiConfig.resolveProviderKey(submitted.baseUrl)
+                val savedForSlot = AiConfig.loadAllProviderProfiles(uiStore)[targetSlot]
                 val effectiveKey = if (keepExistingKey && submitted.apiKey.isBlank()) {
-                    uiStore.aiApiKey
+                    savedForSlot?.apiKey.orEmpty()
                 } else {
                     submitted.apiKey
                 }
@@ -142,6 +163,11 @@ object AiRemoteConfigController {
 private class AiRemoteConfigServer(
     private val onClientConnected: () -> Unit,
     private val queryCurrent: () -> AiConfig,
+    private val querySavedProviders: () -> Map<String, AiProviderSavedProfile>,
+    private val adbGrantShellCmd: String,
+    private val adbSingleLineCmd: String,
+    private val hasPermanentPriv: Boolean,
+    private val onFetchModels: suspend (config: AiConfig, keepExistingKey: Boolean) -> JSONObject,
     private val onSubmit: suspend (config: AiConfig, keepExistingKey: Boolean, testFirst: Boolean) -> JSONObject,
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -222,6 +248,18 @@ private class AiRemoteConfigServer(
         if (method == "GET" && path == "/api/state") {
             onClientConnected()
             val cfg = queryCurrent()
+            val savedMap = querySavedProviders()
+            val providersJson = JSONObject()
+            for ((slot, p) in savedMap) {
+                providersJson.put(
+                    slot,
+                    JSONObject()
+                        .put("baseUrl", p.baseUrl)
+                        .put("model", p.model)
+                        .put("routeMode", p.routeMode)
+                        .put("hasKey", p.apiKey.isNotBlank())
+                )
+            }
             val lanHint = NetworkIpUtils.listLanIpv4Addresses().firstOrNull()
                 ?.substringBeforeLast('.', "192.168.1")
                 ?.let { "http://$it.100:11434/v1" }
@@ -230,13 +268,47 @@ private class AiRemoteConfigServer(
                 .put("ok", true)
                 .put("device", "${Build.MANUFACTURER} ${Build.MODEL}".trim())
                 .put("baseUrl", cfg.baseUrl)
+                .put("activeSlot", AiConfig.resolveProviderKey(cfg.baseUrl))
                 .put("hasKey", cfg.apiKey.isNotBlank())
                 .put("model", cfg.model)
                 .put("routeMode", cfg.routeMode)
                 .put("sanitizeStrict", cfg.sanitizeStrict)
                 .put("enableTools", cfg.enableTools)
                 .put("ollamaHintUrl", lanHint)
+                .put("savedProviders", providersJson)
+                .put("hasPermanentPriv", hasPermanentPriv)
+                .put("adbSingleLineCmd", adbSingleLineCmd)
+                .put("adbGrantShellCmd", adbGrantShellCmd)
             writeHttp(output, 200, "application/json; charset=utf-8", json.toString().toByteArray(Charsets.UTF_8))
+            return
+        }
+
+        if (method == "POST" && path == "/api/models") {
+            val len = headers["content-length"]?.toIntOrNull()?.coerceIn(0, 65536) ?: 0
+            val bodyBuf = ByteArray(len)
+            var offset = 0
+            while (offset < len) {
+                val r = input.read(bodyBuf, offset, len - offset)
+                if (r <= 0) break
+                offset += r
+            }
+            val payload = runCatching {
+                JSONObject(String(bodyBuf, 0, offset, Charsets.UTF_8))
+            }.getOrElse {
+                val err = JSONObject().put("ok", false).put("error", "Invalid JSON")
+                writeHttp(output, 400, "application/json; charset=utf-8", err.toString().toByteArray(Charsets.UTF_8))
+                return
+            }
+            val cfg = AiConfig(
+                baseUrl = payload.optString("baseUrl", "").trim(),
+                apiKey = payload.optString("apiKey", "").trim(),
+                model = "",
+                routeMode = payload.optString("routeMode", AiConfig.ROUTE_AUTO).trim(),
+            )
+            val keepExistingKey = payload.optBoolean("keepExistingKey", true)
+            val res = onFetchModels(cfg, keepExistingKey)
+            val code = if (res.optBoolean("ok", false)) 200 else 400
+            writeHttp(output, code, "application/json; charset=utf-8", res.toString().toByteArray(Charsets.UTF_8))
             return
         }
 
@@ -362,8 +434,12 @@ input:focus,select:focus{border-color:var(--cy)}
     <label class="lbl">API Key <span id="keyHint"></span></label>
     <input type="password" id="apiKey" placeholder="sk-... (局域网 Ollama 可留空)">
 
-    <label class="lbl">模型名称 (Model)</label>
+    <div style="display:flex;align-items:center;justify-content:space-between;margin:12px 0 6px">
+      <label class="lbl" style="margin:0">模型名称 (Model)</label>
+      <button type="button" class="chip" id="btnFetchModels" style="padding:4px 10px;font-size:12px;border-color:var(--cy);color:var(--cy)" onclick="fetchModelsOnline()">↻ 在线获取模型</button>
+    </div>
     <input type="text" id="model" placeholder="deepseek-chat">
+    <select id="modelSelect" style="display:none;margin-top:7px" onchange="if(this.value){document.getElementById('model').value=this.value}"></select>
 
     <label class="lbl">请求网络通道策略</label>
     <select id="routeMode">
@@ -388,45 +464,97 @@ input:focus,select:focus{border-color:var(--cy)}
     </div>
     <div id="msgBox" class="msg"></div>
   </div>
+  <div class="card" id="adbCard" style="display:none">
+    <div class="lbl" style="margin-top:0;color:var(--cy)" id="adbTitle">系统级深度排障权限（局域网 ADB 永久固化）</div>
+    <p class="sub" style="line-height:1.5;margin-bottom:8px">用手机「甲壳虫 ADB 助手」连接电视后执行一次下方 Shell 命令即可永久解锁跨应用报错抓取与系统疑难一键修复，断电重启不失效：</p>
+    <pre id="adbPre" style="margin:0;padding:10px;border-radius:10px;background:var(--rec);border:1px solid var(--bd);font-size:11.5px;white-space:pre-wrap;word-break:break-all;color:var(--txt)"></pre>
+    <div class="row" style="margin-top:10px">
+      <button class="btn btn-sec" onclick="copyCmd(true)">复制甲壳虫单行 Shell</button>
+      <button class="btn btn-sec" onclick="copyCmd(false)">复制电脑完整 ADB</button>
+    </div>
+  </div>
 </div>
 <script>
 let ollamaUrl = 'http://192.168.1.100:11434/v1';
-let hadSavedKey = false;
+let savedProviders = {};
+let adbSingle = '';
+let adbFull = '';
 const presets = [
-  {name:'DeepSeek', url:'https://api.deepseek.com/v1', model:'deepseek-chat', route:'auto'},
-  {name:'Google Gemini', url:'https://generativelanguage.googleapis.com/v1beta/openai', model:'gemini-2.5-flash', route:'auto'},
-  {name:'硅基流动', url:'https://api.siliconflow.cn/v1', model:'deepseek-ai/DeepSeek-V3', route:'auto'},
-  {name:'通义千问', url:'https://dashscope.aliyuncs.com/compatible-mode/v1', model:'qwen-plus', route:'auto'},
-  {name:'智谱 GLM', url:'https://open.bigmodel.cn/api/paas/v4', model:'glm-4-flash', route:'auto'},
-  {name:'OpenAI', url:'https://api.openai.com/v1', model:'gpt-4o-mini', route:'auto'},
-  {name:'局域网 Ollama', url:'__OLLAMA__', model:'qwen2.5:7b', route:'direct'}
+  {id:'deepseek', name:'DeepSeek', url:'https://api.deepseek.com/v1', model:'deepseek-chat', route:'auto'},
+  {id:'gemini', name:'Google Gemini', url:'https://generativelanguage.googleapis.com/v1beta/openai', model:'gemini-2.5-flash', route:'auto'},
+  {id:'siliconflow', name:'硅基流动', url:'https://api.siliconflow.cn/v1', model:'deepseek-ai/DeepSeek-V3', route:'auto'},
+  {id:'qwen', name:'通义千问', url:'https://dashscope.aliyuncs.com/compatible-mode/v1', model:'qwen-plus', route:'auto'},
+  {id:'zhipu', name:'智谱 GLM', url:'https://open.bigmodel.cn/api/paas/v4', model:'glm-4-flash', route:'auto'},
+  {id:'openai', name:'OpenAI', url:'https://api.openai.com/v1', model:'gpt-4o-mini', route:'auto'},
+  {id:'ollama', name:'局域网 Ollama', url:'__OLLAMA__', model:'qwen2.5:7b', route:'direct'}
 ];
+function slotOfUrl(u) {
+  const s = (u || '').toLowerCase();
+  if (s.includes('generativelanguage.googleapis.com')) return 'gemini';
+  if (s.includes('api.deepseek.com')) return 'deepseek';
+  if (s.includes('api.siliconflow.cn')) return 'siliconflow';
+  if (s.includes('dashscope.aliyuncs.com')) return 'qwen';
+  if (s.includes('open.bigmodel.cn')) return 'zhipu';
+  if (s.includes('api.openai.com')) return 'openai';
+  if (s.includes(':11434')) return 'ollama';
+  return 'custom';
+}
+function refreshKeyHint() {
+  const slot = slotOfUrl(document.getElementById('baseUrl').value);
+  const sp = savedProviders[slot];
+  document.getElementById('keyHint').textContent = (sp && sp.hasKey)
+    ? '（该厂商已存独立密钥，留空保持不变）'
+    : '';
+}
 const box = document.getElementById('presetBox');
 presets.forEach(p => {
   const b = document.createElement('button');
   b.className = 'chip';
   b.textContent = p.name;
   b.onclick = () => {
-    document.getElementById('baseUrl').value = p.url === '__OLLAMA__' ? ollamaUrl : p.url;
-    document.getElementById('model').value = p.model;
-    document.getElementById('routeMode').value = p.route;
+    const sp = savedProviders[p.id];
+    document.getElementById('baseUrl').value = (sp && sp.baseUrl) ? sp.baseUrl : (p.url === '__OLLAMA__' ? ollamaUrl : p.url);
+    document.getElementById('model').value = (sp && sp.model) ? sp.model : p.model;
+    document.getElementById('routeMode').value = (sp && sp.routeMode) ? sp.routeMode : p.route;
+    document.getElementById('apiKey').value = '';
+    refreshKeyHint();
   };
   box.appendChild(b);
 });
+document.getElementById('baseUrl').addEventListener('input', refreshKeyHint);
 
 fetch('/api/state').then(r=>r.json()).then(d=>{
   document.getElementById('devLine').textContent = '已连接设备：' + (d.device || 'Android TV');
   if (d.ollamaHintUrl) ollamaUrl = d.ollamaHintUrl;
+  if (d.savedProviders) savedProviders = d.savedProviders;
   if (d.baseUrl) document.getElementById('baseUrl').value = d.baseUrl;
   if (d.model) document.getElementById('model').value = d.model;
   if (d.routeMode) document.getElementById('routeMode').value = d.routeMode;
   document.getElementById('sanitizeStrict').checked = d.sanitizeStrict !== false;
   document.getElementById('enableTools').checked = d.enableTools !== false;
-  hadSavedKey = !!d.hasKey;
-  if (hadSavedKey) {
-    document.getElementById('keyHint').textContent = '（电视已存密钥，留空保持不变）';
+  refreshKeyHint();
+  if (d.adbSingleLineCmd) {
+    adbSingle = d.adbSingleLineCmd;
+    adbFull = d.adbGrantShellCmd || d.adbSingleLineCmd;
+    document.getElementById('adbCard').style.display = 'block';
+    document.getElementById('adbPre').textContent = adbSingle;
+    if (d.hasPermanentPriv) {
+      document.getElementById('adbTitle').textContent = '✓ 系统级深度排障权限已永久激活';
+    }
   }
 }).catch(()=>{});
+
+function copyCmd(single) {
+  const txt = single ? adbSingle : adbFull;
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    navigator.clipboard.writeText(txt).then(()=>alert('已复制命令！'));
+  } else {
+    const ta = document.createElement('textarea');
+    ta.value = txt; document.body.appendChild(ta); ta.select();
+    document.execCommand('copy'); document.body.removeChild(ta);
+    alert('已复制命令！');
+  }
+}
 
 function showMsg(text, ok) {
   const m = document.getElementById('msgBox');
@@ -434,19 +562,68 @@ function showMsg(text, ok) {
   m.textContent = text;
 }
 
+function fetchModelsOnline() {
+  const btn = document.getElementById('btnFetchModels');
+  const urlVal = document.getElementById('baseUrl').value.trim();
+  if (!urlVal) { showMsg('请先填写或选择接口地址 (Base URL)', false); return; }
+  const rawKey = document.getElementById('apiKey').value.trim();
+  const sp = savedProviders[slotOfUrl(urlVal)];
+  btn.disabled = true;
+  btn.textContent = '获取中…';
+  fetch('/api/models', {
+    method: 'POST',
+    headers: {'Content-Type':'application/json'},
+    body: JSON.stringify({
+      baseUrl: urlVal,
+      apiKey: rawKey,
+      keepExistingKey: !!(sp && sp.hasKey && rawKey === ''),
+      routeMode: document.getElementById('routeMode').value
+    })
+  }).then(r=>r.json()).then(d=>{
+    btn.disabled = false;
+    btn.textContent = '↻ 在线获取模型';
+    if (!d.ok) { showMsg('获取模型失败：' + (d.error || '未知错误'), false); return; }
+    const arr = d.models || [];
+    if (!arr.length) { showMsg('接口未返回模型列表，请手动输入', false); return; }
+    const sel = document.getElementById('modelSelect');
+    sel.innerHTML = '';
+    const ph = document.createElement('option');
+    ph.value = '';
+    ph.textContent = '▼ 点击从已获取的 ' + arr.length + ' 个模型中选择…';
+    sel.appendChild(ph);
+    const cur = document.getElementById('model').value.trim();
+    arr.forEach(m => {
+      const opt = document.createElement('option');
+      opt.value = m;
+      opt.textContent = m;
+      if (m === cur) opt.selected = true;
+      sel.appendChild(opt);
+    });
+    sel.style.display = 'block';
+    if (!cur && arr[0]) document.getElementById('model').value = arr[0];
+    showMsg('已成功获取 ' + arr.length + ' 个可用模型，可在下拉框中点选', true);
+  }).catch(e=>{
+    btn.disabled = false;
+    btn.textContent = '↻ 在线获取模型';
+    showMsg('网络异常：' + e, false);
+  });
+}
+
 function submitCfg(testFirst) {
   const b1 = document.getElementById('btnTestSave');
   const b2 = document.getElementById('btnSaveOnly');
   b1.disabled = b2.disabled = true;
   showMsg(testFirst ? '正在让电视端测试大模型接口连通性…' : '正在同步到电视…', true);
+  const urlVal = document.getElementById('baseUrl').value.trim();
   const rawKey = document.getElementById('apiKey').value.trim();
+  const sp = savedProviders[slotOfUrl(urlVal)];
   fetch('/api/save', {
     method: 'POST',
     headers: {'Content-Type':'application/json'},
     body: JSON.stringify({
-      baseUrl: document.getElementById('baseUrl').value.trim(),
+      baseUrl: urlVal,
       apiKey: rawKey,
-      keepExistingKey: hadSavedKey && rawKey === '',
+      keepExistingKey: !!(sp && sp.hasKey && rawKey === ''),
       model: document.getElementById('model').value.trim(),
       routeMode: document.getElementById('routeMode').value,
       sanitizeStrict: document.getElementById('sanitizeStrict').checked,
