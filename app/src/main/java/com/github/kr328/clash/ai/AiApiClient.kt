@@ -496,7 +496,7 @@ Common root causes to check carefully:
 1. System clock skew on TV boxes (`clockYearValid=false` or `abs(estimatedClockSkewMinutes) >= 5`) breaking TLS / Reality / VMess handshakes.
 2. Core stopped, no profile loaded, physical network disconnected, or VPN mode enabled while `vpnInterfaceActive=false` (VPN permission / ROM conflict).
 3. Tunnel mode mismatch (e.g. `tunnelMode="Direct"` causing overseas sites to fail, or `"Global"` breaking domestic apps/LAN).
-4. Active proxy leaf node timed out (`selectedLeafDelayMs >= 65535` or dial/TLS/EOF errors in logs) while `fastestAlternatives` in `proxyGroups` has healthy low-latency nodes. When recommending `switch_node`, ONLY use an exact `group` name and exact `node` name (strip the `(123ms, type)` suffix!) from `proxyGroups`.
+4. Active proxy leaf node timed out (`selectedLeafDelayMs >= 65535` or dial/TLS/EOF errors in logs; note `delay == 0` / `untestedLeavesCount > 0` simply means not latency-tested yet, NOT timed out!) while `fastestAlternatives` in `proxyGroups` has healthy low-latency nodes. When recommending `switch_node`, ONLY use an exact `group` name and exact `node` name (strip the `(123ms, type)` suffix!) from `proxyGroups`.
 5. Broken custom proxy chain (`customTopology.chains`) where frontNode or landingNode fails dial/handshake.
 6. DNS hijacking disabled under TUN, Fake-IP / DNS loop, IPv6 blackhole (`allowIpv6=true` with unreachable v6), or specific domain misrouted to `DIRECT`/`REJECT` (recommend `add_rule` with exact `domain` and `target_outbound`).
 

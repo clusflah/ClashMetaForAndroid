@@ -12,8 +12,12 @@ import com.github.kr328.clash.service.data.SelectionDao
 import com.github.kr328.clash.service.store.ServiceStore
 import com.github.kr328.clash.service.util.importedDir
 import com.github.kr328.clash.service.util.sendProfileLoaded
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.selects.select
 import java.util.*
 
@@ -23,13 +27,14 @@ class ConfigurationModule(service: Service) : Module<ConfigurationModule.LoadExc
     private val store = ServiceStore(service)
     private val reload = Channel<Unit>(Channel.CONFLATED)
 
-    override suspend fun run() {
+    override suspend fun run() = coroutineScope {
         val broadcasts = receiveBroadcast(capacity = Channel.CONFLATED) {
             addAction(Intents.ACTION_PROFILE_CHANGED)
             addAction(Intents.ACTION_OVERRIDE_CHANGED)
         }
 
         var loaded: UUID? = null
+        var warmupJob: Job? = null
 
         reload.trySend(Unit)
 
@@ -70,9 +75,18 @@ class ConfigurationModule(service: Service) : Module<ConfigurationModule.LoadExc
 
                 service.sendProfileLoaded(current)
 
+                // Warm up initial proxy latencies automatically in background after TUN/DNS settles
+                // so URLTest/Fallback groups and UI never sit untested until manual click.
+                warmupJob?.cancel()
+                warmupJob = launch(Dispatchers.IO) {
+                    delay(1200)
+                    runCatching { Clash.healthCheckAll() }
+                }
+
                 Log.d("Profile ${active.name} loaded")
             } catch (e: Exception) {
-                return enqueueEvent(LoadException(e.message ?: "Unknown"))
+                warmupJob?.cancel()
+                return@coroutineScope enqueueEvent(LoadException(e.message ?: "Unknown"))
             }
         }
     }

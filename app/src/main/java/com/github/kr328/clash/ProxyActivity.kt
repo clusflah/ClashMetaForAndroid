@@ -70,6 +70,7 @@ class ProxyActivity : BaseComposeActivity() {
     private var delayTestMode by mutableStateOf(ServiceStore.DELAY_TEST_MODE_HTTP)
     private var delayTestUrl by mutableStateOf(ServiceStore.DEFAULT_DELAY_TEST_URL)
     private var showDelayConfigDialog by mutableStateOf(false)
+    private val autoTestedGroups = mutableSetOf<String>()
     private lateinit var srvStore: ServiceStore
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -218,6 +219,7 @@ class ProxyActivity : BaseComposeActivity() {
     }
 
     override fun onProfileLoaded() {
+        autoTestedGroups.clear()
         loadGroups()
     }
 
@@ -249,6 +251,7 @@ class ProxyActivity : BaseComposeActivity() {
                     withClash { queryProxyGroup(activeName, sortMode) }
                 }.getOrNull()?.let { grp ->
                     groupsData = groupsData + (activeName to grp)
+                    maybeAutoTestUntestedGroup(activeName, grp)
                 }
             }
             // Batch-fetch all groups in a single service session and update Compose state once
@@ -271,6 +274,19 @@ class ProxyActivity : BaseComposeActivity() {
                 withClash { queryProxyGroup(groupName, sortMode) }
             }.getOrNull() ?: return@launch
             groupsData = groupsData + (groupName to group)
+            maybeAutoTestUntestedGroup(groupName, group)
+        }
+    }
+
+    private fun maybeAutoTestUntestedGroup(groupName: String, group: ProxyGroup) {
+        if (testingGroup != null || !autoTestedGroups.add(groupName)) return
+        val leaves = group.proxies.filter {
+            !it.isGroup &&
+                !it.type.equals("Direct", ignoreCase = true) &&
+                !it.type.equals("Reject", ignoreCase = true)
+        }
+        if (leaves.isNotEmpty() && leaves.all { it.delay <= 0 }) {
+            runUrlTest(groupName)
         }
     }
 
@@ -345,7 +361,7 @@ private fun ProxyManagerScreen(
                     p.name.contains(q, ignoreCase = true) ||
                     p.title.contains(q, ignoreCase = true) ||
                     p.type.contains(q, ignoreCase = true)
-                val matchesAlive = !hideTimeout || p.hasValidDelay() || p.isGroup || p.name == activeGroup?.now
+                val matchesAlive = !hideTimeout || p.delay < MAX_VALID_DELAY || p.isGroup || p.name == activeGroup?.now
                 matchesQuery && matchesAlive
             }
             .let { list ->

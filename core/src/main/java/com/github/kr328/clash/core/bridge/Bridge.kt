@@ -4,6 +4,7 @@ import android.os.Build
 import android.os.ParcelFileDescriptor
 import androidx.annotation.Keep
 import com.github.kr328.clash.common.Global
+import com.github.kr328.clash.common.compat.currentProcessName
 import com.github.kr328.clash.common.log.Log
 import com.github.kr328.clash.common.util.TvDeviceInfo
 import kotlinx.coroutines.CompletableDeferred
@@ -98,7 +99,14 @@ object Bridge {
         ParcelFileDescriptor.open(File(ctx.packageCodePath), ParcelFileDescriptor.MODE_READ_ONLY)
             .detachFd()
 
-        val home = ctx.filesDir.resolve("clash").apply { mkdirs() }.absolutePath
+        // Isolate UI process home dir from `:background` so UI-side version queries can never
+        // contend on `:background`'s exclusive bbolt lock (`files/clash/cache.db`).
+        val homeDir = if (ctx.currentProcessName == ctx.packageName) {
+            ctx.cacheDir.resolve("clash_ui")
+        } else {
+            ctx.filesDir.resolve("clash")
+        }
+        val home = homeDir.apply { mkdirs() }.absolutePath
         val versionName = ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName ?: "unknown"
         val sdkVersion = Build.VERSION.SDK_INT
 

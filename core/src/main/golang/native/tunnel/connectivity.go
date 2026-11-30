@@ -48,8 +48,27 @@ func ResetTcpDelays() {
 }
 
 func ResolveProxyDelay(p C.Proxy) int {
-	if p == nil {
-		return 0xffff
+	return resolveProxyDelayDepth(p, 0)
+}
+
+func resolveProxyDelayDepth(p C.Proxy, depth int) int {
+	if p == nil || depth > 6 {
+		return 0
+	}
+
+	// For ProxyGroup (Selector / URLTest / Fallback), reflect its active leaf's valid latency if tested
+	if g, isGrp := p.Adapter().(outboundgroup.ProxyGroup); isGrp {
+		nowName := g.Now()
+		if nowName == "" || nowName == p.Name() {
+			return 0
+		}
+		if next, ok := tunnel.Proxies()[nowName]; ok && next != nil {
+			d := resolveProxyDelayDepth(next, depth+1)
+			if d > 0 && d < 0xffff {
+				return d
+			}
+		}
+		return 0
 	}
 
 	if app.DelayTestMode() == app.DelayTestModeTcp {
@@ -59,6 +78,7 @@ func ResolveProxyDelay(p C.Proxy) int {
 		if ok {
 			return int(d)
 		}
+		return 0
 	}
 
 	configuredURL := app.DelayTestUrl()
@@ -68,17 +88,26 @@ func ResolveProxyDelay(p C.Proxy) int {
 	}
 
 	histories := p.ExtraDelayHistories()
-	if _, ok := histories[configuredURL]; ok {
+	if st, ok := histories[configuredURL]; ok && len(st.History) > 0 {
 		return int(p.LastDelayForTestUrl(configuredURL))
 	}
 
-	for k := range histories {
-		if len(k) > 0 {
+	for k, st := range histories {
+		if len(k) > 0 && len(st.History) > 0 {
 			return int(p.LastDelayForTestUrl(k))
 		}
 	}
 
-	return 0xffff
+	if baseHistory := p.DelayHistory(); len(baseHistory) > 0 {
+		last := baseHistory[len(baseHistory)-1]
+		if last.Delay == 0 {
+			return 0xffff
+		}
+		return int(last.Delay)
+	}
+
+	// Node has never been tested yet: return 0 ("untested / —"), NOT 0xffff ("timeout")
+	return 0
 }
 
 func parseDelayTargetMetadata(rawURL string) (C.Metadata, error) {
