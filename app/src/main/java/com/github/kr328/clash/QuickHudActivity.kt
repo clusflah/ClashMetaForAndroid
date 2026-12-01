@@ -54,11 +54,13 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -1103,9 +1105,7 @@ internal fun QuickHudPodCard(
         }
 
         // 1. Top Cockpit Header (also draggable in overlay mode)
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
+        BoxWithConstraints(
             modifier = Modifier
                 .fillMaxWidth()
                 .then(
@@ -1122,145 +1122,207 @@ internal fun QuickHudPodCard(
                     } else Modifier
                 )
         ) {
-            LivePulseDot(
-                color = if (controller.isRunning) ext.success else MaterialTheme.colorScheme.outline,
-                dotSize = 6.dp,
-                active = controller.isRunning,
-            )
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = when {
-                        fgLabel.isNotBlank() && isFloatingOverlay -> "HUD · $fgLabel"
-                        fgLabel.isNotBlank() -> "${stringResource(DesignR.string.opt_qhud_title)} · $fgLabel"
-                        else -> stringResource(DesignR.string.opt_qhud_title)
-                    },
-                    style = MaterialTheme.typography.titleSmall.copy(
-                        fontSize = if (isFloatingOverlay) 12.5.sp else 14.sp
-                    ),
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    maxLines = 1,
-                    softWrap = false,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Text(
-                    text = "↑${controller.upSpeed} ↓${controller.downSpeed}",
-                    style = HudMonoTextStyle.copy(fontSize = 10.sp, fontWeight = FontWeight.SemiBold),
-                    color = accent,
-                    maxLines = 1,
-                    softWrap = false,
-                    overflow = TextOverflow.Ellipsis,
-                )
+            val headerIconSize = if (isFloatingOverlay && !isTvOverlay) 24.dp else 26.dp
+            val headerSpacing = if (isFloatingOverlay && !isTvOverlay) 3.5.dp else 4.dp
+            val hasModalFloatPill = !isFloatingOverlay && onRequestFloatingMode != null
+            val showFullAiLabel = if (hasModalFloatPill) {
+                maxWidth >= 370.dp
+            } else {
+                maxWidth >= 334.dp || !isFloatingOverlay
             }
 
-            // In modal fallback mode, offer 1-tap "Float" pill to grant overlay permission
-            if (!isFloatingOverlay && onRequestFloatingMode != null) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(3.dp),
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(9.dp))
-                        .background(accent.copy(alpha = if (ext.isDark) 0.16f else 0.12f))
-                        .border(0.9.dp, accent.copy(alpha = 0.55f), RoundedCornerShape(9.dp))
-                        .tvFocusHighlight(9)
-                        .bouncyClickable(pressedScale = 0.94f, onClick = onRequestFloatingMode)
-                        .padding(horizontal = 8.dp, vertical = 5.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.PictureInPictureAlt,
-                        contentDescription = null,
-                        tint = accent,
-                        modifier = Modifier.size(13.dp)
-                    )
-                    Text(
-                        text = stringResource(DesignR.string.opt_qhud_float_enable),
-                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp),
-                        fontWeight = FontWeight.Bold,
-                        color = accent,
-                        maxLines = 1,
-                    )
-                }
-            }
-
-            // Power Toggle Capsule
-            val powerColor = if (controller.isRunning) ext.danger else accent
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(2.5.dp),
-                modifier = Modifier
-                    .clip(RoundedCornerShape(8.dp))
-                    .background(powerColor.copy(alpha = if (ext.isDark) 0.16f else 0.12f))
-                    .border(0.9.dp, powerColor.copy(alpha = 0.45f), RoundedCornerShape(8.dp))
-                    .tvFocusHighlight(8)
-                    .bouncyClickable(pressedScale = 0.94f, onClick = controller::toggleCore)
-                    .padding(horizontal = if (isFloatingOverlay) 6.dp else 9.dp, vertical = 4.5.dp)
+                horizontalArrangement = Arrangement.spacedBy(headerSpacing),
+                modifier = Modifier.fillMaxWidth()
             ) {
-                Icon(
-                    imageVector = if (controller.isRunning) Icons.Rounded.Stop else Icons.Rounded.PlayArrow,
-                    contentDescription = null,
-                    tint = powerColor,
-                    modifier = Modifier.size(12.5.dp)
+                LivePulseDot(
+                    color = if (controller.isRunning) ext.success else MaterialTheme.colorScheme.outline,
+                    dotSize = 6.dp,
+                    active = controller.isRunning,
                 )
-                Text(
-                    text = stringResource(
-                        if (controller.isRunning) DesignR.string.opt_btn_stop else DesignR.string.opt_btn_start
-                    ),
-                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
-                    fontWeight = FontWeight.Bold,
-                    color = powerColor,
-                    maxLines = 1,
-                    softWrap = false,
-                )
-            }
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = when {
+                            fgLabel.isNotBlank() && isFloatingOverlay -> "HUD · $fgLabel"
+                            fgLabel.isNotBlank() -> "${stringResource(DesignR.string.opt_qhud_title)} · $fgLabel"
+                            else -> stringResource(DesignR.string.opt_qhud_title)
+                        },
+                        style = MaterialTheme.typography.titleSmall.copy(
+                            fontSize = if (isFloatingOverlay) 12.5.sp else 14.sp
+                        ),
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Text(
+                        text = "↑${controller.upSpeed} ↓${controller.downSpeed}",
+                        style = HudMonoTextStyle.copy(fontSize = 10.sp, fontWeight = FontWeight.SemiBold),
+                        color = accent,
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
 
-            // Floating overlay controls: Corner Dock cycle + Opacity cycle + Minimize to floating pill
-            if (isFloatingOverlay) {
-                if (onCycleCornerDock != null) {
+                // In modal fallback mode, offer 1-tap "Float" pill to grant overlay permission
+                if (!isFloatingOverlay && onRequestFloatingMode != null) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(3.dp),
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(9.dp))
+                            .background(accent.copy(alpha = if (ext.isDark) 0.16f else 0.12f))
+                            .border(0.9.dp, accent.copy(alpha = 0.55f), RoundedCornerShape(9.dp))
+                            .tvFocusHighlight(9)
+                            .bouncyClickable(pressedScale = 0.94f, onClick = onRequestFloatingMode)
+                            .padding(horizontal = 7.dp, vertical = 4.5.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.PictureInPictureAlt,
+                            contentDescription = null,
+                            tint = accent,
+                            modifier = Modifier.size(13.dp)
+                        )
+                        Text(
+                            text = stringResource(DesignR.string.opt_qhud_float_enable),
+                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                            fontWeight = FontWeight.Bold,
+                            color = accent,
+                            maxLines = 1,
+                            softWrap = false,
+                        )
+                    }
+                }
+
+                // 1-tap AI Smart Diagnostics entry (always visible across all HUD tabs)
+                val aiColor = ext.accentViolet
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(2.5.dp),
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(aiColor.copy(alpha = if (ext.isDark) 0.18f else 0.12f))
+                        .border(0.9.dp, aiColor.copy(alpha = 0.50f), RoundedCornerShape(8.dp))
+                        .tvFocusHighlight(8)
+                        .bouncyClickable(pressedScale = 0.94f) {
+                            controller.openAiDiagnostics(
+                                fromLogs = controller.activeTab == QuickHudTab.LOGS,
+                                focusTarget = fgPkg,
+                            )
+                        }
+                        .padding(
+                            horizontal = if (isFloatingOverlay) 6.dp else 8.dp,
+                            vertical = 4.5.dp
+                        )
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.AutoAwesome,
+                        contentDescription = stringResource(DesignR.string.opt_ai_diag_short),
+                        tint = aiColor,
+                        modifier = Modifier.size(12.5.dp)
+                    )
+                    Text(
+                        text = if (showFullAiLabel) {
+                            stringResource(DesignR.string.opt_ai_diag_short)
+                        } else {
+                            "AI"
+                        },
+                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                        fontWeight = FontWeight.Bold,
+                        color = aiColor,
+                        maxLines = 1,
+                        softWrap = false,
+                    )
+                }
+
+                // Power Toggle Capsule
+                val powerColor = if (controller.isRunning) ext.danger else accent
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(2.5.dp),
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(powerColor.copy(alpha = if (ext.isDark) 0.16f else 0.12f))
+                        .border(0.9.dp, powerColor.copy(alpha = 0.45f), RoundedCornerShape(8.dp))
+                        .tvFocusHighlight(8)
+                        .bouncyClickable(pressedScale = 0.94f, onClick = controller::toggleCore)
+                        .padding(horizontal = if (isFloatingOverlay) 6.dp else 9.dp, vertical = 4.5.dp)
+                ) {
+                    Icon(
+                        imageVector = if (controller.isRunning) Icons.Rounded.Stop else Icons.Rounded.PlayArrow,
+                        contentDescription = null,
+                        tint = powerColor,
+                        modifier = Modifier.size(12.5.dp)
+                    )
+                    Text(
+                        text = stringResource(
+                            if (controller.isRunning) DesignR.string.opt_btn_stop else DesignR.string.opt_btn_start
+                        ),
+                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                        fontWeight = FontWeight.Bold,
+                        color = powerColor,
+                        maxLines = 1,
+                        softWrap = false,
+                    )
+                }
+
+                // Floating overlay controls: Corner Dock cycle + Opacity cycle + Minimize to floating pill
+                if (isFloatingOverlay) {
+                    if (onCycleCornerDock != null) {
+                        QuickHudHeaderIconButton(
+                            icon = Icons.Rounded.OpenWith,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            highlighted = false,
+                            accent = accent,
+                            buttonSize = headerIconSize,
+                            onClick = onCycleCornerDock
+                        )
+                    }
+                    if (onCycleOpacity != null) {
+                        val translucent = overlayAlpha < 0.88f
+                        QuickHudHeaderIconButton(
+                            icon = Icons.Rounded.Opacity,
+                            tint = if (translucent) accent else MaterialTheme.colorScheme.onSurfaceVariant,
+                            highlighted = translucent,
+                            accent = accent,
+                            buttonSize = headerIconSize,
+                            onClick = onCycleOpacity
+                        )
+                    }
+                    if (onMinimize != null) {
+                        QuickHudHeaderIconButton(
+                            icon = Icons.Rounded.Remove,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            highlighted = false,
+                            accent = accent,
+                            buttonSize = headerIconSize,
+                            onClick = onMinimize
+                        )
+                    }
+                } else {
                     QuickHudHeaderIconButton(
-                        icon = Icons.Rounded.OpenWith,
+                        icon = Icons.AutoMirrored.Rounded.OpenInNew,
                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
                         highlighted = false,
                         accent = accent,
-                        onClick = onCycleCornerDock
+                        buttonSize = headerIconSize,
+                        onClick = controller::openDashboard
                     )
                 }
-                if (onCycleOpacity != null) {
-                    val translucent = overlayAlpha < 0.88f
-                    QuickHudHeaderIconButton(
-                        icon = Icons.Rounded.Opacity,
-                        tint = if (translucent) accent else MaterialTheme.colorScheme.onSurfaceVariant,
-                        highlighted = translucent,
-                        accent = accent,
-                        onClick = onCycleOpacity
-                    )
-                }
-                if (onMinimize != null) {
-                    QuickHudHeaderIconButton(
-                        icon = Icons.Rounded.Remove,
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        highlighted = false,
-                        accent = accent,
-                        onClick = onMinimize
-                    )
-                }
-            } else {
+
+                // Dismiss Close
                 QuickHudHeaderIconButton(
-                    icon = Icons.AutoMirrored.Rounded.OpenInNew,
+                    icon = Icons.Rounded.Close,
                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
                     highlighted = false,
                     accent = accent,
-                    onClick = controller::openDashboard
+                    buttonSize = headerIconSize,
+                    onClick = onDismiss
                 )
             }
-
-            // Dismiss Close
-            QuickHudHeaderIconButton(
-                icon = Icons.Rounded.Close,
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                highlighted = false,
-                accent = accent,
-                onClick = onDismiss
-            )
         }
 
         Spacer(Modifier.height(if (isFloatingOverlay) 7.dp else 10.dp))
@@ -1445,9 +1507,19 @@ internal fun QuickHudPodCard(
     }
 }
 
+internal fun computeMiniCapsuleWidthDp(
+    showActiveNode: Boolean,
+    fontScale: Float = 1f,
+): Float {
+    val clampedScale = fontScale.coerceIn(0.90f, 1.35f)
+    val baseDp = if (showActiveNode) 248f else 160f
+    return baseDp * clampedScale
+}
+
 /**
  * Ultra-compact draggable floating telemetry capsule when the overlay HUD is minimized.
- * On TV (`showActiveNode = true`), also shows the active proxy node as a corner HUD telemetry badge.
+ * Uses a fixed outer width and fixed-proportion tabular slots so speed/connection updates
+ * never cause the capsule to jitter or resize in peripheral vision. Tapping anywhere expands it.
  */
 @Composable
 internal fun QuickHudMiniCapsule(
@@ -1459,14 +1531,26 @@ internal fun QuickHudMiniCapsule(
     onDragMove: () -> Unit,
 ) {
     val ext = LocalCmfaColors.current
+    val density = LocalDensity.current
     val accent = if (ext.isDark) ext.accentCyan else ext.techAccent
     val bg = if (ext.isDark) Color(0xFF0E1525) else Color(0xFFF3F6FB)
     val shape = RoundedCornerShape(999.dp)
+    val fixedWidthDp = computeMiniCapsuleWidthDp(
+        showActiveNode = showActiveNode,
+        fontScale = density.fontScale,
+    ).dp
+    val connCount = controller.connections.size
+    val connLabel = when {
+        connCount > 999 -> "·999+"
+        else -> "· $connCount"
+    }
 
     Row(
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
         modifier = Modifier
+            .widthIn(max = fixedWidthDp)
+            .fillMaxWidth()
             .graphicsLayer { alpha = overlayAlpha.coerceAtLeast(0.60f) }
             .clip(shape)
             .background(bg)
@@ -1490,39 +1574,52 @@ internal fun QuickHudMiniCapsule(
             dotSize = 6.dp,
             active = false,
         )
-        if (showActiveNode && controller.isRunning && controller.activeNodeDisplay.isNotBlank()) {
+        if (showActiveNode) {
+            val nodeText = if (controller.isRunning) {
+                controller.activeNodeDisplay.ifBlank { "--" }
+            } else {
+                "--"
+            }
             Text(
-                text = controller.activeNodeDisplay.take(12),
+                text = nodeText,
                 style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp),
                 fontWeight = FontWeight.Bold,
-                color = accent,
+                color = if (controller.isRunning) accent else MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1,
-            )
-            Text(
-                text = "·",
-                style = HudMonoTextStyle.copy(fontSize = 10.5.sp),
-                color = MaterialTheme.colorScheme.outline,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1.85f),
             )
         }
         Text(
-            text = "↑${controller.compactUp} ↓${controller.compactDown}",
+            text = "↑${controller.compactUp}",
             style = HudMonoTextStyle.copy(fontSize = 10.5.sp, fontWeight = FontWeight.Bold),
             color = MaterialTheme.colorScheme.onSurface,
             maxLines = 1,
+            softWrap = false,
+            overflow = TextOverflow.Clip,
+            textAlign = TextAlign.Start,
+            modifier = Modifier.weight(1f),
         )
-        if (controller.connections.isNotEmpty()) {
-            Text(
-                text = "· ${controller.connections.size}",
-                style = HudMonoTextStyle.copy(fontSize = 10.5.sp, fontWeight = FontWeight.Bold),
-                color = accent,
-                maxLines = 1,
-            )
-        }
-        Icon(
-            imageVector = Icons.Rounded.OpenInFull,
-            contentDescription = null,
-            tint = accent,
-            modifier = Modifier.size(12.dp)
+        Text(
+            text = "↓${controller.compactDown}",
+            style = HudMonoTextStyle.copy(fontSize = 10.5.sp, fontWeight = FontWeight.Bold),
+            color = MaterialTheme.colorScheme.onSurface,
+            maxLines = 1,
+            softWrap = false,
+            overflow = TextOverflow.Clip,
+            textAlign = TextAlign.Start,
+            modifier = Modifier.weight(1f),
+        )
+        Text(
+            text = connLabel,
+            style = HudMonoTextStyle.copy(fontSize = 10.5.sp, fontWeight = FontWeight.Bold),
+            color = if (connCount > 0) accent else MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1,
+            softWrap = false,
+            overflow = TextOverflow.Clip,
+            textAlign = TextAlign.Start,
+            modifier = Modifier.weight(0.78f),
         )
     }
 }
@@ -1533,6 +1630,7 @@ private fun QuickHudHeaderIconButton(
     tint: Color,
     highlighted: Boolean,
     accent: Color,
+    buttonSize: Dp = 26.dp,
     onClick: () -> Unit,
 ) {
     val ext = LocalCmfaColors.current
@@ -1540,7 +1638,7 @@ private fun QuickHudHeaderIconButton(
     Box(
         contentAlignment = Alignment.Center,
         modifier = Modifier
-            .size(26.dp)
+            .size(buttonSize)
             .clip(shape)
             .background(
                 if (highlighted) accent.copy(alpha = if (ext.isDark) 0.18f else 0.13f)
@@ -1558,7 +1656,7 @@ private fun QuickHudHeaderIconButton(
             imageVector = icon,
             contentDescription = null,
             tint = tint,
-            modifier = Modifier.size(14.dp)
+            modifier = Modifier.size(if (buttonSize < 26.dp) 13.5.dp else 14.dp)
         )
     }
 }
@@ -2242,6 +2340,7 @@ private fun QuickHudLogsPane(
             SmallLogToolChip(
                 icon = Icons.Rounded.AutoAwesome,
                 label = stringResource(DesignR.string.opt_ai_diag_short),
+                accentTint = ext.accentViolet,
                 onClick = { onAiDiagnose(displayedMessages) }
             )
             SmallLogToolChip(
@@ -2345,16 +2444,21 @@ private fun QuickHudLogsPane(
 private fun SmallLogToolChip(
     icon: ImageVector,
     label: String,
+    accentTint: Color? = null,
     onClick: () -> Unit,
 ) {
     val ext = LocalCmfaColors.current
+    val bgColor = accentTint?.copy(alpha = if (ext.isDark) 0.16f else 0.12f) ?: ext.recessedSurface
+    val borderColor = accentTint?.copy(alpha = 0.50f) ?: ext.cardBorder
+    val iconColor = accentTint ?: MaterialTheme.colorScheme.onSurfaceVariant
+    val textColor = accentTint ?: MaterialTheme.colorScheme.onSurface
     Row(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(3.dp),
         modifier = Modifier
             .clip(RoundedCornerShape(8.dp))
-            .background(ext.recessedSurface)
-            .border(0.8.dp, ext.cardBorder, RoundedCornerShape(8.dp))
+            .background(bgColor)
+            .border(0.8.dp, borderColor, RoundedCornerShape(8.dp))
             .tvFocusHighlight(8)
             .bouncyClickable(pressedScale = 0.94f, onClick = onClick)
             .padding(horizontal = 7.dp, vertical = 5.dp)
@@ -2362,13 +2466,14 @@ private fun SmallLogToolChip(
         Icon(
             imageVector = icon,
             contentDescription = null,
-            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            tint = iconColor,
             modifier = Modifier.size(12.dp)
         )
         Text(
             text = label,
             style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
-            color = MaterialTheme.colorScheme.onSurface,
+            fontWeight = if (accentTint != null) FontWeight.Bold else FontWeight.Medium,
+            color = textColor,
             maxLines = 1,
         )
     }
@@ -2473,17 +2578,27 @@ private fun QuickHudShortcutsPane(
                             overflow = TextOverflow.Ellipsis,
                         )
                     }
+                }
+
+                // Quick actions strip for foreground app (AI Diagnostics | +Rule | Auto-Start)
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
                     HudFilterPill(
                         label = stringResource(DesignR.string.opt_ai_diag_short),
                         selected = true,
+                        leadingIcon = Icons.Rounded.AutoAwesome,
                         accentColor = ext.accentViolet,
-                        onClick = { controller.openAiDiagnostics(focusTarget = fgPkg) }
+                        onClick = { controller.openAiDiagnostics(focusTarget = fgPkg) },
+                        modifier = Modifier.weight(1f)
                     )
                     HudFilterPill(
                         label = stringResource(DesignR.string.opt_a11y_fg_btn_add_rule),
                         selected = true,
                         accentColor = accent,
-                        onClick = { controller.openQuickRuleForApp(fgPkg) }
+                        onClick = { controller.openQuickRuleForApp(fgPkg) },
+                        modifier = Modifier.weight(1f)
                     )
                     HudFilterPill(
                         label = stringResource(
@@ -2492,7 +2607,8 @@ private fun QuickHudShortcutsPane(
                         ),
                         selected = inAutoStart,
                         accentColor = ext.success,
-                        onClick = { controller.toggleAppAutoStart(fgPkg) }
+                        onClick = { controller.toggleAppAutoStart(fgPkg) },
+                        modifier = Modifier.weight(1f)
                     )
                 }
 

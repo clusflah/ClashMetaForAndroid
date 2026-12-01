@@ -197,7 +197,8 @@ object QuickHudOverlayHost {
             context = appCtx,
             scope = scope,
             onLaunchActivity = { actIntent ->
-                runCatching { appCtx.startActivity(actIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+                val launchCtx = CmfaAccessibilityService.instance ?: appCtx
+                runCatching { launchCtx.startActivity(actIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
             },
             onDismiss = { handleDismissOrCollapse() },
             onInlineInputModeChanged = { syncWindowFocusFlags() }
@@ -361,8 +362,10 @@ object QuickHudOverlayHost {
         val ctx = hostContext ?: return
         val lp = layoutParams ?: return
         val root = overlayRoot ?: return
-        if (!isMinimized) {
-            lp.width = computeExpandedWidthPx(ctx)
+        lp.width = if (isMinimized) {
+            computeMiniWidthPx(ctx, root.context)
+        } else {
+            computeExpandedWidthPx(ctx)
         }
         clampAndApplyWindowPosition(ctx, lp.x, lp.y, root, lp)
     }
@@ -564,10 +567,10 @@ object QuickHudOverlayHost {
             expandedY = lp.y
             controller?.inlineQuickRuleSeed = null
             isMinimized = true
-            lp.width = WindowManager.LayoutParams.WRAP_CONTENT
+            lp.width = computeMiniWidthPx(ctx, root.context)
             lp.flags = computeWindowFlags(ctx, minimized = true, ctrl = controller)
             if (!miniPositionInitialized || TvCompat.isTelevision(ctx)) {
-                val (mx, my) = computeDockedMiniPosition(ctx)
+                val (mx, my) = computeDockedMiniPosition(ctx, lp.width)
                 miniX = mx
                 miniY = my
                 miniPositionInitialized = true
@@ -641,13 +644,12 @@ object QuickHudOverlayHost {
         }
     }
 
-    private fun computeDockedMiniPosition(ctx: Context): Pair<Int, Int> {
+    private fun computeDockedMiniPosition(ctx: Context, miniWidthPx: Int): Pair<Int, Int> {
         val dm = ctx.resources.displayMetrics
         val isTv = TvCompat.isTelevision(ctx)
         val marginH = ((if (isTv) 24 else 12) * dm.density).roundToInt()
         val marginTop = if (isTv) (20 * dm.density).roundToInt() else getStatusBarHeightPx(ctx) + (8 * dm.density).roundToInt()
         val marginBottom = ((if (isTv) 24 else 20) * dm.density).roundToInt()
-        val estMiniWidth = ((if (isTv) 230 else 150) * dm.density).roundToInt()
         val estMiniHeight = (38 * dm.density).roundToInt()
 
         if (!isTv && !miniPositionInitialized) {
@@ -656,11 +658,11 @@ object QuickHudOverlayHost {
 
         return when (tvCorner) {
             "top_start" -> marginH to marginTop
-            "bottom_end" -> (dm.widthPixels - estMiniWidth - marginH).coerceAtLeast(0) to
+            "bottom_end" -> (dm.widthPixels - miniWidthPx - marginH).coerceAtLeast(0) to
                 (dm.heightPixels - estMiniHeight - marginBottom).coerceAtLeast(marginTop)
             "bottom_start" -> marginH to
                 (dm.heightPixels - estMiniHeight - marginBottom).coerceAtLeast(marginTop)
-            else -> (dm.widthPixels - estMiniWidth - marginH).coerceAtLeast(0) to marginTop
+            else -> (dm.widthPixels - miniWidthPx - marginH).coerceAtLeast(0) to marginTop
         }
     }
 
@@ -688,6 +690,15 @@ object QuickHudOverlayHost {
             expandedY = lp.y
         }
         runCatching { windowManager?.updateViewLayout(root, lp) }
+    }
+
+    private fun computeMiniWidthPx(ctx: Context, uiCtx: Context = overlayRoot?.context ?: ctx): Int {
+        val dm = ctx.resources.displayMetrics
+        val isTv = TvCompat.isTelevision(ctx)
+        val fontScale = uiCtx.resources.configuration.fontScale.takeIf { it > 0f } ?: 1f
+        val widthDp = computeMiniCapsuleWidthDp(showActiveNode = isTv, fontScale = fontScale)
+        val maxAllowedPx = (dm.widthPixels * 0.88f).roundToInt()
+        return (widthDp * dm.density).roundToInt().coerceAtMost(maxAllowedPx)
     }
 
     private fun computeExpandedWidthPx(ctx: Context): Int {
