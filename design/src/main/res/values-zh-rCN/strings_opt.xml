@@ -743,6 +743,10 @@
     <string name="opt_ai_precheck_clock_skew">本地时间与网络标准时间偏差约 %1$d 分钟，可能导致节点握手失败</string>
     <string name="opt_ai_precheck_core">核心与模式状态</string>
     <string name="opt_ai_precheck_nodes">策略组与节点健康度</string>
+    <string name="opt_ai_precheck_conns">连接负载与回环检测</string>
+    <string name="opt_ai_precheck_conns_ok">活跃连接正常（%1$d 条），未检测到异常堆积或回环</string>
+    <string name="opt_ai_precheck_conns_high">活跃连接偏高（%1$s 条），请检查后台应用或 UDP 堆积</string>
+    <string name="opt_ai_precheck_conns_loop">疑似回环/连接风暴（%1$s 条）：%2$s %3$s × %4$d</string>
     <string name="opt_ai_precheck_logs">异常日志统计</string>
     <string name="opt_ai_btn_start_analyze">开始 AI 深度诊断</string>
     <string name="opt_ai_btn_reanalyze">重新分析</string>
@@ -768,6 +772,9 @@
     <string name="opt_ai_act_open_network">打开网络与 TUN 设置</string>
     <string name="opt_ai_act_open_override">打开扩展覆写与 DNS</string>
     <string name="opt_ai_act_open_profiles">打开配置管理</string>
+    <string name="opt_ai_act_open_connections">打开实时连接排查</string>
+    <string name="opt_ai_act_close_all_conns">一键断开全部活跃连接</string>
+    <string name="opt_ai_act_done_close_conns">已断开全部活跃连接</string>
     <string name="opt_ai_act_done_node">已切换 %1$s 至 %2$s</string>
     <string name="opt_ai_act_done_mode">已切换至 %1$s 模式</string>
     <string name="opt_ai_act_done_health">已完成 %1$s 延迟重测</string>

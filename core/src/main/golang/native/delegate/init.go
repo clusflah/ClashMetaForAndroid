@@ -12,14 +12,16 @@ import (
 	"cfa/native/app"
 	"cfa/native/platform"
 	"cfa/native/proxy"
+	"cfa/native/tun"
 
 	"github.com/metacubex/mihomo/component/dialer"
 	"github.com/metacubex/mihomo/constant"
 )
 
 var (
-	errBlocked  = errors.New("blocked")
-	errSelfLoop = errors.New("blocked loopback self-proxy loop")
+	errBlocked     = errors.New("blocked")
+	errSelfLoop    = errors.New("blocked loopback self-proxy loop")
+	errTunSelfLoop = errors.New("blocked outbound dial to TUN interface subnet")
 )
 
 func Init(home, versionName, gitVersion string, platformVersion int) {
@@ -62,6 +64,9 @@ func Init(home, versionName, gitVersion string, platformVersion int) {
 		}
 		if proxy.IsSelfListenerEndpoint(address) {
 			return errSelfLoop
+		}
+		if tun.IsTunSubnetEndpoint(address) {
+			return errTunSelfLoop
 		}
 
 		return conn.Control(func(fd uintptr) {

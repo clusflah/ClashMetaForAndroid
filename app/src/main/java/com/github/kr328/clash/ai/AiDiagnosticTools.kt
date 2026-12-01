@@ -7,6 +7,7 @@ import com.github.kr328.clash.core.model.ConnectionInfo
 import com.github.kr328.clash.core.model.ProxySort
 import com.github.kr328.clash.core.model.RuleMatchResult
 import com.github.kr328.clash.core.model.RulesSnapshot
+import com.github.kr328.clash.service.store.ServiceStore
 import com.github.kr328.clash.util.withClash
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -70,9 +71,9 @@ object AiDiagnosticTools {
         put(
             toolDef(
                 name = "list_active_connections",
-                description = "Query currently active Clash tunnel connections, optionally filtered by domain, app package, or rule keyword.",
+                description = "Query currently active Clash tunnel connections with aggregated topTargets, topApps, and loop/storm anomaly summary, optionally filtered by domain, IP, protocol, app package, or rule keyword.",
                 properties = JSONObject()
-                    .put("keyword", propString("Optional filter keyword (domain, app package name, or outbound)")),
+                    .put("keyword", propString("Optional filter keyword (domain, IP, TCP/UDP, app package name, or outbound)")),
                 required = emptyList(),
             )
         )
@@ -140,7 +141,7 @@ object AiDiagnosticTools {
             "match_domain_rule" -> execMatchDomainRule(args, sanitizer)
             "probe_proxy_http" -> execProbeProxyHttp(args, sanitizer)
             "inspect_proxy_group" -> execInspectProxyGroup(args, sanitizer)
-            "list_active_connections" -> execListActiveConnections(args, sanitizer)
+            "list_active_connections" -> execListActiveConnections(context, args, sanitizer)
             "search_kernel_rules" -> execSearchKernelRules(args, sanitizer)
             "inspect_process_exit_and_sys_settings" -> execInspectProcessExitAndSysSettings(context, sanitizer)
             "inspect_system_network_dump" -> execInspectSystemNetworkDump(context, sanitizer)
@@ -337,10 +338,12 @@ object AiDiagnosticTools {
     }
 
     private suspend fun execListActiveConnections(
+        context: Context,
         args: JSONObject,
         sanitizer: AiSanitizer,
     ): Triple<JSONObject, String, String> {
         val kw = args.optString("keyword", "").trim().lowercase(Locale.ROOT)
+        val srvStore = ServiceStore(context)
         val conns = withTimeoutOrNull(3000L) {
             runCatching {
                 val raw = withClash { queryConnectionsJson() }
@@ -354,12 +357,26 @@ object AiDiagnosticTools {
             conns.filter { c ->
                 c.host.contains(kw, true) ||
                     c.sniffHost.contains(kw, true) ||
+                    c.destinationIP.contains(kw, true) ||
+                    c.sourceIP.contains(kw, true) ||
+                    c.displayTarget.contains(kw, true) ||
+                    c.network.contains(kw, true) ||
                     c.process.contains(kw, true) ||
+                    c.packageKey.contains(kw, true) ||
                     c.rule.contains(kw, true) ||
                     c.rulePayload.contains(kw, true) ||
                     c.chains.any { it.contains(kw, true) }
             }
         }
+
+        val telemetry = AiDiagnosticCollector.analyzeActiveConnections(
+            liveConns = filtered,
+            sanitizer = sanitizer,
+            tunIpv4Cidr = srvStore.tunIpv4Cidr,
+            tunIpv6Cidr = srvStore.tunIpv6Cidr,
+            maxTopTargets = 10,
+            maxTopApps = 8,
+        )
 
         val arr = JSONArray()
         filtered.take(20).forEach { c ->
@@ -377,10 +394,20 @@ object AiDiagnosticTools {
 
         val out = JSONObject()
             .put("ok", true)
+            .put("totalFetched", conns.size)
+            .put("snapshotCappedAt500", conns.size >= 500)
             .put("totalMatched", filtered.size)
-            .put("connections", arr)
+            .put("summary", telemetry.jsonObject)
+            .put("sampleConnections", arr)
 
-        return Triple(out, kw.ifBlank { "all" }, "${filtered.size} active connections")
+        val topLoop = telemetry.suspiciousLoops.firstOrNull()
+        val summaryStr = if (topLoop != null) {
+            "${filtered.size} conns (loop: ${topLoop.network} ${topLoop.sanitizedTarget} x${topLoop.count})"
+        } else {
+            "${filtered.size}${if (conns.size >= 500) "+" else ""} active connections"
+        }
+
+        return Triple(out, kw.ifBlank { "all" }, summaryStr)
     }
 
     private suspend fun execSearchKernelRules(

@@ -743,6 +743,10 @@
     <string name="opt_ai_precheck_clock_skew">本機時間與網路標準時間偏差約 %1$d 分鐘，可能導致節點握手失敗</string>
     <string name="opt_ai_precheck_core">核心與模式狀態</string>
     <string name="opt_ai_precheck_nodes">策略組與節點健康度</string>
+    <string name="opt_ai_precheck_conns">連線負載與迴圈偵測</string>
+    <string name="opt_ai_precheck_conns_ok">活躍連線正常（%1$d 條），未偵測到異常堆積或迴圈</string>
+    <string name="opt_ai_precheck_conns_high">活躍連線偏高（%1$s 條），請檢查背景應用或 UDP 堆積</string>
+    <string name="opt_ai_precheck_conns_loop">疑似迴圈/連線風暴（%1$s 條）：%2$s %3$s × %4$d</string>
     <string name="opt_ai_precheck_logs">異常日誌統計</string>
     <string name="opt_ai_btn_start_analyze">開始 AI 深度診斷</string>
     <string name="opt_ai_btn_reanalyze">重新分析</string>
@@ -768,6 +772,9 @@
     <string name="opt_ai_act_open_network">開啟網路與 TUN 設定</string>
     <string name="opt_ai_act_open_override">開啟擴充覆寫與 DNS</string>
     <string name="opt_ai_act_open_profiles">開啟設定管理</string>
+    <string name="opt_ai_act_open_connections">開啟即時連線排查</string>
+    <string name="opt_ai_act_close_all_conns">一鍵中斷全部活躍連線</string>
+    <string name="opt_ai_act_done_close_conns">已中斷全部活躍連線</string>
     <string name="opt_ai_act_done_node">已切換 %1$s 至 %2$s</string>
     <string name="opt_ai_act_done_mode">已切換至 %1$s 模式</string>
     <string name="opt_ai_act_done_health">已完成 %1$s 延遲重測</string>

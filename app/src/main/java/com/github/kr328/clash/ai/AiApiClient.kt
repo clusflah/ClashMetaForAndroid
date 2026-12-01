@@ -670,7 +670,7 @@ Read-only probe tools are available! When `clashRunning=true` and you spot suspi
 
         return """
 You are a senior Clash.Meta (Mihomo) and Android TV network diagnostics engineer embedded in CMFA-TV.
-Analyze the sanitized client diagnostic snapshot JSON (environment, serviceAndNetwork, systemPrivilegesAndEnvironment, proxyGroups, activeLeafProtocol, overrides, customTopology, optional scenarioDomainProbes, focusedTargetActiveConnections, and deduplicated logs).
+Analyze the sanitized client diagnostic snapshot JSON (environment, serviceAndNetwork, connectionTelemetry, systemPrivilegesAndEnvironment, proxyGroups, activeLeafProtocol, overrides, customTopology, optional scenarioDomainProbes, focusedTargetActiveConnections, and deduplicated logs).
 Note: Tokens like <proxy_server_1>, <uuid>, <redacted>, and <ip_1> are intentional privacy redactions, NOT configuration errors! Never complain that placeholders are invalid config values.
 $toolsHint
 Common root causes to check carefully:
@@ -681,6 +681,7 @@ Common root causes to check carefully:
 5. Broken custom proxy chain (`customTopology.chains`) where frontNode or landingNode fails dial/handshake.
 6. DNS hijacking disabled under TUN, Fake-IP / DNS loop, IPv6 blackhole (`allowIpv6=true` with unreachable v6), or specific domain misrouted to `DIRECT`/`REJECT` (recommend `add_rule` with exact `domain` and `target_outbound`).
 7. Android TV OS environment issues in `systemPrivilegesAndEnvironment`: residual `globalHttpProxy` blocking network when VPN stops (recommend `clear_global_proxy`), strict `privateDnsMode="hostname"` conflicting with TUN/Fake-IP (recommend `disable_private_dns`), domestic TV Wi-Fi captive portal exclamation mark drops (recommend `fix_captive_portal`), crippled TV ROM accessibility service off (recommend `enable_accessibility`), or background OOM/resource kills in `recentProcessExitReasons`.
+8. Connection storms / routing loops in `connectionTelemetry`: check `activeConnectionsCount >= 150`, `connectionsSnapshotCappedAt500=true`, or non-empty `connectionTelemetry.suspiciousLoops`! A classic self-amplification loop occurs when hundreds of identical one-way (`zeroDownloadCount` ≈ `count`) UDP or TCP connections target the TUN interface subnet (e.g. `172.19.0.2:*` or `tunIpv4Cidr` / `127.0.0.1`) and match `RuleSet(Lan)` / `DIRECT` (because Android's connected TUN subnet route loops `DIRECT` packets right back into `tun0`, often appearing under `System / Unknown`). Always report the exact offending target, protocol, count, app, and matched rule, and recommend `close_all_connections` / `open_connections` (or blocking rule).
 
 $langInstruction
 When ready to conclude, output STRICTLY a single raw JSON object (no markdown fences, no extra prose) with this exact schema:
@@ -696,7 +697,7 @@ When ready to conclude, output STRICTLY a single raw JSON object (no markdown fe
     {
       "title": "Short button/step title",
       "reason": "1-sentence explanation",
-      "action_type": "switch_node" | "switch_mode" | "add_rule" | "health_check" | "clear_global_proxy" | "disable_private_dns" | "fix_captive_portal" | "enable_accessibility" | "open_proxies" | "open_network_settings" | "open_override" | "open_profiles" | "none",
+      "action_type": "switch_node" | "switch_mode" | "add_rule" | "health_check" | "close_all_connections" | "open_connections" | "clear_global_proxy" | "disable_private_dns" | "fix_captive_portal" | "enable_accessibility" | "open_proxies" | "open_network_settings" | "open_override" | "open_profiles" | "none",
       "group": "exact group name if switch_node or health_check, else empty",
       "node": "exact node name without delay suffix if switch_node, else empty",
       "mode": "Rule | Global | Direct if switch_mode, else empty",

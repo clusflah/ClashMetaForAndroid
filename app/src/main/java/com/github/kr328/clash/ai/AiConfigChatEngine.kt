@@ -4,16 +4,20 @@ import android.content.Context
 import com.github.kr328.clash.ClashAppWidgetProvider
 import com.github.kr328.clash.TileService
 import com.github.kr328.clash.core.Clash
+import com.github.kr328.clash.core.model.ConnectionInfo
 import com.github.kr328.clash.core.model.ExtendedOverride
 import com.github.kr328.clash.core.model.ProxySort
 import com.github.kr328.clash.core.model.TunnelState
 import com.github.kr328.clash.design.store.UiStore
 import com.github.kr328.clash.remote.StatusClient
+import com.github.kr328.clash.service.store.ServiceStore
 import com.github.kr328.clash.util.withClash
 import com.github.kr328.clash.util.withProfile
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.serialization.builtins.ListSerializer
+import kotlinx.serialization.json.Json
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.IOException
@@ -85,6 +89,7 @@ object AiConfigChatEngine {
 
     private const val MAX_CHAT_TOOL_ROUNDS = 3
     private const val MAX_CHAT_TOOL_CALLS = 5
+    private val json = Json { ignoreUnknownKeys = true }
 
     private val FORBIDDEN_MERGE_YAML_TOP_KEYS = setOf(
         "proxies",
@@ -393,6 +398,7 @@ object AiConfigChatEngine {
         sanitizer: AiSanitizer,
     ): SafeContextBundle {
         val uiStore = UiStore(context)
+        val srvStore = ServiceStore(context)
         val status = StatusClient(context).queryRunningAndProfile()
         val running = status?.first ?: false
 
@@ -410,6 +416,7 @@ object AiConfigChatEngine {
         val groupsArr = JSONArray()
         var currentMode = TunnelState.Mode.Rule
         var ext = ExtendedOverride()
+        var liveConns: List<ConnectionInfo> = emptyList()
 
         withTimeoutOrNull(3500L) {
             runCatching {
@@ -424,6 +431,10 @@ object AiConfigChatEngine {
                     }
                     if (running) {
                         runCatching { currentMode = queryTunnelState().mode }
+                        runCatching {
+                            val rawConns = queryConnectionsJson()
+                            liveConns = json.decodeFromString(ListSerializer(ConnectionInfo.serializer()), rawConns)
+                        }
                         runCatching {
                             val names = queryProxyGroupNames(false).take(12)
                             for (gName in names) {
@@ -447,6 +458,17 @@ object AiConfigChatEngine {
             }
         }
 
+        val connTelemetry = if (running) {
+            AiDiagnosticCollector.analyzeActiveConnections(
+                liveConns = liveConns,
+                sanitizer = sanitizer,
+                tunIpv4Cidr = srvStore.tunIpv4Cidr,
+                tunIpv6Cidr = srvStore.tunIpv6Cidr,
+                maxTopTargets = 6,
+                maxTopApps = 5,
+            )
+        } else null
+
         val extObj = JSONObject()
             .put("enabled", ext.enabled)
             .put("dnsTemplate", ext.dnsTemplate.ifBlank { "none" })
@@ -465,7 +487,16 @@ object AiConfigChatEngine {
                     .put("clashRunning", running)
                     .put("currentMode", currentMode.name)
                     .put("vpnEnabled", uiStore.enableVpn)
+                    .put("tunIpv4Cidr", srvStore.tunIpv4Cidr)
+                    .put("tunIpv6Cidr", srvStore.tunIpv6Cidr)
+                    .put("activeConnectionsCount", liveConns.size)
+                    .put("connectionsSnapshotCappedAt500", connTelemetry?.cappedAt500 ?: false)
             )
+            .apply {
+                if (connTelemetry != null) {
+                    put("connectionTelemetry", connTelemetry.jsonObject)
+                }
+            }
             .put(
                 "availableOutbounds",
                 JSONObject()
@@ -753,6 +784,36 @@ object AiConfigChatEngine {
                             )
                     )
                 )
+                put(
+                    JSONObject().put("type", "function").put(
+                        "function",
+                        JSONObject()
+                            .put("name", "list_active_connections")
+                            .put("description", "Query live Clash tunnel connections with aggregated topTargets, topApps, and loop/storm anomaly summary, optionally filtered by keyword (domain, IP, TCP/UDP, app, or rule).")
+                            .put(
+                                "parameters",
+                                JSONObject()
+                                    .put("type", "object")
+                                    .put("properties", JSONObject().put("keyword", JSONObject().put("type", "string")))
+                                    .put("required", JSONArray())
+                            )
+                    )
+                )
+                put(
+                    JSONObject().put("type", "function").put(
+                        "function",
+                        JSONObject()
+                            .put("name", "inspect_process_exit_and_sys_settings")
+                            .put("description", "Inspect OS network settings (global HTTP proxy, Private DNS, captive portal, Doze whitelist) and recent process exit reasons.")
+                            .put(
+                                "parameters",
+                                JSONObject()
+                                    .put("type", "object")
+                                    .put("properties", JSONObject())
+                                    .put("required", JSONArray())
+                            )
+                    )
+                )
             }
         }
         for (i in 0 until base.length()) put(base.get(i))
@@ -764,12 +825,16 @@ object AiConfigChatEngine {
         safeContextJson: String,
     ): String {
         val toolNote = if (toolsAvailable) {
-            "You may optionally call `match_domain_rule`, `search_kernel_rules`, or `inspect_proxy_group` (at most 1-2 calls) if you need to check existing routing or group candidates before proposing changes."
+            "You may optionally call `match_domain_rule`, `search_kernel_rules`, `inspect_proxy_group`, `list_active_connections`, or `inspect_process_exit_and_sys_settings` (at most 1-3 calls) when troubleshooting live connection spikes, routing loops, or verifying existing rules/groups before answering or proposing changes."
         } else ""
 
         return """
-You are the privacy-safe Clash.Meta (Mihomo) Configuration Override Assistant inside CMFA-TV.
-You help users customize routing rules, node selection, DNS, domain sniffing, QUIC blocking, node regex filtering, and Mihomo settings via the non-destructive ExtendedOverride layer (which survives subscription updates and never touches raw proxy credentials).
+You are the privacy-safe Clash.Meta (Mihomo) Configuration & Troubleshooting Assistant inside CMFA-TV.
+You help users BOTH diagnose live routing/connection anomalies (such as connection spikes, 500+ connection storms, TUN subnet `172.19.0.x` or loopback routing loops where one-way UDP/TCP hits `DIRECT` / `RuleSet(Lan)`, misrouted domains, DNS/QUIC issues) AND customize routing rules, node selection, DNS, domain sniffing, QUIC blocking, node regex filtering, and Mihomo settings via the non-destructive ExtendedOverride layer (which survives subscription updates and never touches raw proxy credentials).
+
+LIVE TELEMETRY & TROUBLESHOOTING NOTES:
+- Always inspect `tunnelState.activeConnectionsCount`, `tunnelState.connectionsSnapshotCappedAt500`, and `connectionTelemetry` (`topTargets`, `topApps`, `suspiciousLoops`) when the user asks about connection spikes, high traffic, battery drain, or unknown issues.
+- If `connectionTelemetry.suspiciousLoops` contains repeated zero-download connections (especially targeting the TUN subnet `tunIpv4Cidr` like `172.19.0.2:*` or `127.0.0.1` via `DIRECT`/`RuleSet(Lan)`), clearly report the exact target, protocol, count, app, and matched rule, explain that it is a routing loop / storm, and when appropriate propose a high-priority `add_prepend_rules` blocking rule (e.g. `IP-CIDR,172.19.0.0/30,REJECT-DROP,no-resolve`).
 
 IMPORTANT PRIVACY & PLACEHOLDER RULES:
 - Tokens such as `<ip_1>`, `<proxy_server_1>`, or `<secret_url_1>` in user messages or currentExtendedOverride are bidirectional privacy placeholders. If the user asks to route `<ip_1>`, use `<ip_1>` verbatim in your generated rule (e.g. `IP-CIDR,<ip_1>/32,DIRECT,no-resolve`) — the client automatically restores the real IP locally before applying!

@@ -592,6 +592,19 @@ class AiDiagnosticsActivity : BaseComposeActivity() {
             "open_network_settings" -> startActivity(NetworkSettingsActivity::class.intent)
             "open_override" -> startActivity(ExtendedOverrideActivity::class.intent)
             "open_profiles" -> startActivity(ProfilesActivity::class.intent)
+            "open_connections" -> startActivity(ConnectionsActivity::class.intent)
+            "close_all_connections" -> {
+                launch {
+                    runCatching {
+                        withClash { closeAllConnections() }
+                        Toast.makeText(
+                            this@AiDiagnosticsActivity,
+                            DesignR.string.opt_ai_act_done_close_conns,
+                            Toast.LENGTH_SHORT
+                        ).show()
+                    }
+                }
+            }
             "clear_global_proxy" -> runPrivilegedRepair(DesignR.string.opt_priv_fix_proxy_done) {
                 SystemPrivilegeManager.clearGlobalHttpProxy(this@AiDiagnosticsActivity)
             }
@@ -2177,6 +2190,8 @@ private fun resolveSuggestionButtonLabel(s: AiSuggestion): String? {
         "open_network_settings" -> stringResource(DesignR.string.opt_ai_act_open_network)
         "open_override" -> stringResource(DesignR.string.opt_ai_act_open_override)
         "open_profiles" -> stringResource(DesignR.string.opt_ai_act_open_profiles)
+        "open_connections" -> stringResource(DesignR.string.opt_ai_act_open_connections)
+        "close_all_connections" -> stringResource(DesignR.string.opt_ai_act_close_all_conns)
         "clear_global_proxy" -> stringResource(DesignR.string.opt_priv_fix_proxy_title)
         "disable_private_dns" -> stringResource(DesignR.string.opt_priv_fix_pdns_title)
         "fix_captive_portal" -> stringResource(DesignR.string.opt_priv_fix_portal_title)

@@ -447,12 +447,22 @@ object AiDiagnosticCollector {
             uiStore.enableVpn && !hasVpnInterface -> context.getString(DesignR.string.opt_diag_vpn_missing_sum)
             else -> "${tunnelMode.name} · TUN=${uiStore.enableVpn} · Physical=$physicalTransport"
         }
+        val connTelemetry = if (running) {
+            analyzeActiveConnections(
+                liveConns = liveConns,
+                sanitizer = sanitizer,
+                tunIpv4Cidr = srvStore.tunIpv4Cidr,
+                tunIpv6Cidr = srvStore.tunIpv6Cidr,
+            )
+        } else null
+        val activeConnsLabel = if (connTelemetry?.cappedAt500 == true) "${liveConns.size}+" else liveConns.size.toString()
+
         preChecks.add(
             AiPreCheckItem(
                 title = context.getString(DesignR.string.opt_ai_precheck_core),
                 status = coreStatus,
                 summary = coreSummary,
-                detail = "DNS Hijack=${srvStore.dnsHijacking}, IPv6=${srvStore.allowIpv6}, LowMem=${srvStore.tvLowMemoryMode}, ActiveConns=${liveConns.size}",
+                detail = "DNS Hijack=${srvStore.dnsHijacking}, IPv6=${srvStore.allowIpv6}, LowMem=${srvStore.tvLowMemoryMode}, ActiveConns=$activeConnsLabel",
             )
         )
 
@@ -479,6 +489,57 @@ object AiDiagnosticCollector {
             )
         }
 
+        // Connection load & routing loop pre-check item
+        if (running && connTelemetry != null) {
+            val topLoop = connTelemetry.suspiciousLoops.firstOrNull()
+            val connStatus = when {
+                connTelemetry.cappedAt500 ||
+                    connTelemetry.totalFetched >= 300 ||
+                    connTelemetry.suspiciousLoops.any { it.isTunOrLoopback || it.count >= 50 } -> DiagStatus.FAIL
+                connTelemetry.totalFetched >= 150 || connTelemetry.suspiciousLoops.isNotEmpty() -> DiagStatus.WARN
+                else -> DiagStatus.PASS
+            }
+            val connSummary = when {
+                topLoop != null -> context.getString(
+                    DesignR.string.opt_ai_precheck_conns_loop,
+                    activeConnsLabel,
+                    topLoop.network,
+                    topLoop.sanitizedTarget,
+                    topLoop.count,
+                )
+                connStatus != DiagStatus.PASS -> context.getString(
+                    DesignR.string.opt_ai_precheck_conns_high,
+                    activeConnsLabel,
+                )
+                else -> context.getString(
+                    DesignR.string.opt_ai_precheck_conns_ok,
+                    connTelemetry.totalFetched,
+                )
+            }
+            val connDetail = when {
+                topLoop != null -> buildString {
+                    append("Rule=${topLoop.sanitizedRule} → ${topLoop.sanitizedOutbound}")
+                    append(", App=${topLoop.topApp}")
+                    append(", ZeroDown=${topLoop.zeroDownloadCount}/${topLoop.count}")
+                    append(", Up=${formatShortBytes(topLoop.totalUploadBytes)}")
+                    if (topLoop.isTunOrLoopback) append(" [TUN/Loopback]")
+                }
+                connTelemetry.topTargets.isNotEmpty() -> {
+                    val t = connTelemetry.topTargets.first()
+                    "Top=${t.network} ${t.sanitizedTarget} (×${t.count}), UDP=${connTelemetry.udpCount}, TCP=${connTelemetry.tcpCount}"
+                }
+                else -> ""
+            }
+            preChecks.add(
+                AiPreCheckItem(
+                    title = context.getString(DesignR.string.opt_ai_precheck_conns),
+                    status = connStatus,
+                    summary = connSummary,
+                    detail = connDetail,
+                )
+            )
+        }
+
         root.put(
             "serviceAndNetwork",
             JSONObject()
@@ -493,6 +554,8 @@ object AiDiagnosticCollector {
                 .put("bypassPrivateNetwork", srvStore.bypassPrivateNetwork)
                 .put("allowIpv6", srvStore.allowIpv6)
                 .put("tunStack", srvStore.tunStackMode)
+                .put("tunIpv4Cidr", srvStore.tunIpv4Cidr)
+                .put("tunIpv6Cidr", srvStore.tunIpv6Cidr)
                 .put("tunMtu", srvStore.tunMtu)
                 .put("tvLowMemoryMode", srvStore.tvLowMemoryMode)
                 .put("delayTestMode", srvStore.delayTestMode)
@@ -501,7 +564,11 @@ object AiDiagnosticCollector {
                 .put("accessControlAppsCount", srvStore.accessControlPackages.size)
                 .put("activeDnsServers", JSONArray(activeDnsServers.map { sanitizer.sanitizeText(it) }))
                 .put("activeConnectionsCount", liveConns.size)
+                .put("connectionsSnapshotCappedAt500", connTelemetry?.cappedAt500 ?: false)
         )
+        if (connTelemetry != null) {
+            root.put("connectionTelemetry", connTelemetry.jsonObject)
+        }
         root.put("proxyGroups", groupsJson)
         if (activeNodeProtocolJson != null) {
             root.put("activeLeafProtocol", activeNodeProtocolJson)
@@ -815,5 +882,236 @@ object AiDiagnosticCollector {
             curr = target.name
         }
         return 0
+    }
+
+    internal data class ConnectionTargetAggregate(
+        val sanitizedTarget: String,
+        val network: String,
+        val sanitizedRule: String,
+        val sanitizedOutbound: String,
+        val count: Int,
+        val zeroDownloadCount: Int,
+        val totalUploadBytes: Long,
+        val totalDownloadBytes: Long,
+        val topApp: String,
+        val isTunOrLoopback: Boolean,
+        val anomalyReason: String = "",
+    )
+
+    internal data class ConnectionTelemetrySummary(
+        val totalFetched: Int,
+        val cappedAt500: Boolean,
+        val tcpCount: Int,
+        val udpCount: Int,
+        val zeroDownloadTotalCount: Int,
+        val topTargets: List<ConnectionTargetAggregate>,
+        val suspiciousLoops: List<ConnectionTargetAggregate>,
+        val jsonObject: JSONObject,
+    )
+
+    internal fun analyzeActiveConnections(
+        liveConns: List<ConnectionInfo>,
+        sanitizer: AiSanitizer,
+        tunIpv4Cidr: String = "172.19.0.1/30",
+        tunIpv6Cidr: String = "fdfe:dcba:9876::1/126",
+        maxTopTargets: Int = 8,
+        maxTopApps: Int = 6,
+    ): ConnectionTelemetrySummary {
+        val total = liveConns.size
+        val cappedAt500 = total >= 500
+        var tcpCount = 0
+        var udpCount = 0
+        var zeroDownTotal = 0
+
+        data class TargetKey(
+            val network: String,
+            val target: String,
+            val rule: String,
+            val outbound: String,
+        )
+
+        class TargetAcc(val dstIp: String) {
+            var count = 0
+            var zeroDown = 0
+            var upload = 0L
+            var download = 0L
+            val appCounts = LinkedHashMap<String, Int>()
+        }
+
+        class AppAcc {
+            var count = 0
+            var zeroDown = 0
+            var upload = 0L
+            var download = 0L
+        }
+
+        val targetMap = LinkedHashMap<TargetKey, TargetAcc>()
+        val appMap = LinkedHashMap<String, AppAcc>()
+
+        for (c in liveConns) {
+            val net = c.network.uppercase(Locale.ROOT).ifBlank { "UNKNOWN" }
+            if (net.contains("TCP")) tcpCount++ else if (net.contains("UDP")) udpCount++
+            val isZeroDown = c.download <= 0L
+            if (isZeroDown) zeroDownTotal++
+
+            val targetKey = TargetKey(
+                network = net,
+                target = c.displayTarget.ifBlank { c.destinationIP }.trim(),
+                rule = c.displayRule,
+                outbound = c.outboundNode,
+            )
+            val tAcc = targetMap.getOrPut(targetKey) { TargetAcc(c.destinationIP.trim()) }
+            tAcc.count++
+            if (isZeroDown) tAcc.zeroDown++
+            tAcc.upload += c.upload
+            tAcc.download += c.download
+            val appName = c.packageKey
+            tAcc.appCounts[appName] = (tAcc.appCounts[appName] ?: 0) + 1
+
+            val aAcc = appMap.getOrPut(appName) { AppAcc() }
+            aAcc.count++
+            if (isZeroDown) aAcc.zeroDown++
+            aAcc.upload += c.upload
+            aAcc.download += c.download
+        }
+
+        val allTargets = targetMap.entries
+            .map { (k, acc) ->
+                val rawIp = acc.dstIp.ifBlank { k.target.substringBeforeLast(':') }
+                val isTunOrLoop = isTunOrLoopbackIp(rawIp, tunIpv4Cidr, tunIpv6Cidr)
+                val zeroPct = if (acc.count > 0) (acc.zeroDown * 100) / acc.count else 0
+                val reason = when {
+                    isTunOrLoop && acc.count >= 3 -> "TUN_SUBNET_OR_LOOPBACK_ROUTING_LOOP"
+                    acc.count >= 12 && zeroPct >= 85 && acc.upload > 0L -> "ONE_WAY_ZERO_DOWNLOAD_STORM"
+                    acc.count >= 25 -> "HIGH_DUPLICATE_TARGET_SPIKE"
+                    else -> ""
+                }
+                ConnectionTargetAggregate(
+                    sanitizedTarget = sanitizer.sanitizeText(k.target),
+                    network = k.network,
+                    sanitizedRule = sanitizer.sanitizeText(k.rule),
+                    sanitizedOutbound = sanitizer.sanitizeText(k.outbound),
+                    count = acc.count,
+                    zeroDownloadCount = acc.zeroDown,
+                    totalUploadBytes = acc.upload,
+                    totalDownloadBytes = acc.download,
+                    topApp = acc.appCounts.maxByOrNull { it.value }?.key ?: "System / Unknown",
+                    isTunOrLoopback = isTunOrLoop,
+                    anomalyReason = reason,
+                )
+            }
+            .sortedWith(
+                compareByDescending<ConnectionTargetAggregate> { it.anomalyReason.isNotEmpty() }
+                    .thenByDescending { it.isTunOrLoopback }
+                    .thenByDescending { it.count }
+                    .thenByDescending { it.totalUploadBytes }
+            )
+
+        val topTargets = allTargets.take(maxTopTargets)
+        val suspiciousLoops = allTargets.filter { it.anomalyReason.isNotEmpty() }.take(6)
+
+        fun aggregateToJson(item: ConnectionTargetAggregate): JSONObject = JSONObject()
+            .put("target", item.sanitizedTarget)
+            .put("network", item.network)
+            .put("rule", item.sanitizedRule)
+            .put("outbound", item.sanitizedOutbound)
+            .put("count", item.count)
+            .put("zeroDownloadCount", item.zeroDownloadCount)
+            .put("totalUploadBytes", item.totalUploadBytes)
+            .put("totalDownloadBytes", item.totalDownloadBytes)
+            .put("topApp", item.topApp)
+            .put("targetsTunOrLoopback", item.isTunOrLoopback)
+            .apply {
+                if (item.anomalyReason.isNotBlank()) {
+                    put("anomalyReason", item.anomalyReason)
+                }
+            }
+
+        val topTargetsArr = JSONArray().apply { topTargets.forEach { put(aggregateToJson(it)) } }
+        val loopsArr = JSONArray().apply { suspiciousLoops.forEach { put(aggregateToJson(it)) } }
+
+        val topAppsArr = JSONArray()
+        appMap.entries
+            .sortedByDescending { it.value.count }
+            .take(maxTopApps)
+            .forEach { (app, acc) ->
+                topAppsArr.put(
+                    JSONObject()
+                        .put("app", app)
+                        .put("count", acc.count)
+                        .put("zeroDownloadCount", acc.zeroDown)
+                        .put("totalUploadBytes", acc.upload)
+                        .put("totalDownloadBytes", acc.download)
+                )
+            }
+
+        val obj = JSONObject()
+            .put("activeConnectionsCount", total)
+            .put("snapshotCappedAt500", cappedAt500)
+            .put("tcpCount", tcpCount)
+            .put("udpCount", udpCount)
+            .put("zeroDownloadTotalCount", zeroDownTotal)
+            .put("topTargets", topTargetsArr)
+            .put("topApps", topAppsArr)
+            .put("suspiciousLoops", loopsArr)
+
+        return ConnectionTelemetrySummary(
+            totalFetched = total,
+            cappedAt500 = cappedAt500,
+            tcpCount = tcpCount,
+            udpCount = udpCount,
+            zeroDownloadTotalCount = zeroDownTotal,
+            topTargets = topTargets,
+            suspiciousLoops = suspiciousLoops,
+            jsonObject = obj,
+        )
+    }
+
+    private fun isTunOrLoopbackIp(rawIp: String, tunIpv4Cidr: String, tunIpv6Cidr: String): Boolean {
+        val cleaned = rawIp.trim().trim('[', ']')
+        if (!isNumericIpLiteral(cleaned)) return false
+        if (cleaned.startsWith("127.") || cleaned == "::1") {
+            return true
+        }
+        val v4Cidr = tunIpv4Cidr.ifBlank { "172.19.0.1/30" }
+        val v6Cidr = tunIpv6Cidr.ifBlank { "fdfe:dcba:9876::1/126" }
+        return isIpInCidr(cleaned, v4Cidr) || isIpInCidr(cleaned, v6Cidr)
+    }
+
+    private fun isNumericIpLiteral(s: String): Boolean {
+        if (s.isEmpty()) return false
+        if (s.contains(':')) {
+            return s.all { it in '0'..'9' || it in 'a'..'f' || it in 'A'..'F' || it == ':' || it == '.' }
+        }
+        return s.all { it in '0'..'9' || it == '.' } && s.count { it == '.' } == 3
+    }
+
+    private fun isIpInCidr(ipStr: String, cidrStr: String): Boolean {
+        val parts = cidrStr.trim().split('/')
+        if (parts.size != 2) return false
+        val prefixLen = parts[1].toIntOrNull() ?: return false
+        val ipBytes = runCatching { InetAddress.getByName(ipStr).address }.getOrNull() ?: return false
+        val netBytes = runCatching { InetAddress.getByName(parts[0]).address }.getOrNull() ?: return false
+        if (ipBytes.size != netBytes.size) return false
+        val maxBits = ipBytes.size * 8
+        if (prefixLen !in 0..maxBits) return false
+        val fullBytes = prefixLen / 8
+        val remBits = prefixLen % 8
+        for (i in 0 until fullBytes) {
+            if (ipBytes[i] != netBytes[i]) return false
+        }
+        if (remBits > 0) {
+            val mask = (0xFF shl (8 - remBits)) and 0xFF
+            if ((ipBytes[fullBytes].toInt() and mask) != (netBytes[fullBytes].toInt() and mask)) {
+                return false
+            }
+        }
+        return true
+    }
+
+    private fun formatShortBytes(bytes: Long): String = when {
+        bytes >= 1024L * 1024L -> String.format(Locale.US, "%.1fMB", bytes / (1024.0 * 1024.0))
+        bytes >= 1024L -> String.format(Locale.US, "%.1fKB", bytes / 1024.0)
+        else -> "${bytes}B"
     }
 }

@@ -743,6 +743,10 @@
     <string name="opt_ai_precheck_clock_skew">System clock differs from network time by ~%1$d min; TLS handshakes may fail</string>
     <string name="opt_ai_precheck_core">Core &amp; Mode State</string>
     <string name="opt_ai_precheck_nodes">Proxy Groups &amp; Node Health</string>
+    <string name="opt_ai_precheck_conns">Connection Load &amp; Loop Check</string>
+    <string name="opt_ai_precheck_conns_ok">Active connections healthy (%1$d), no storm or routing loop detected</string>
+    <string name="opt_ai_precheck_conns_high">Elevated active connections (%1$s); check background apps or UDP buildup</string>
+    <string name="opt_ai_precheck_conns_loop">Suspected loop/storm (%1$s conns): %2$s %3$s × %4$d</string>
     <string name="opt_ai_precheck_logs">Error Log Summary</string>
     <string name="opt_ai_btn_start_analyze">Run AI Diagnosis</string>
     <string name="opt_ai_btn_reanalyze">Re-Analyze</string>
@@ -768,6 +772,9 @@
     <string name="opt_ai_act_open_network">Open Network &amp; TUN</string>
     <string name="opt_ai_act_open_override">Open Extended Override</string>
     <string name="opt_ai_act_open_profiles">Open Profiles</string>
+    <string name="opt_ai_act_open_connections">Inspect Live Connections</string>
+    <string name="opt_ai_act_close_all_conns">Close All Active Connections</string>
+    <string name="opt_ai_act_done_close_conns">Closed all active connections</string>
     <string name="opt_ai_act_done_node">Switched %1$s to %2$s</string>
     <string name="opt_ai_act_done_mode">Switched to %1$s mode</string>
     <string name="opt_ai_act_done_health">Latency check completed for %1$s</string>
