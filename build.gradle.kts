@@ -64,7 +64,7 @@ subprojects {
 
             val tvReleaseTag = (project.findProperty("tvReleaseTag") as? String)
                 ?.takeIf { it.isNotBlank() }
-                ?: "v$versionName-tv37"
+                ?: "v$versionName-tv38"
             val tvRevision = Regex("-tv(\\d+)$").find(tvReleaseTag)?.groupValues?.getOrNull(1)?.toIntOrNull() ?: 0
             versionCode = baseVersionCode * 100 + tvRevision
             buildConfigField("String", "TV_RELEASE_TAG", "\"$tvReleaseTag\"")

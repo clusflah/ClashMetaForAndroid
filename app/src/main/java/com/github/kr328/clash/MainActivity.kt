@@ -77,6 +77,7 @@ import com.github.kr328.clash.ui.BaseComposeActivity
 import com.github.kr328.clash.ui.HudComposeDialog
 import com.github.kr328.clash.ui.HudModalPrimaryButton
 import com.github.kr328.clash.ui.HudModalSecondaryButton
+import com.github.kr328.clash.ui.TvWirelessAdbGrantDialog
 import com.github.kr328.clash.ui.theme.*
 import com.github.kr328.clash.util.*
 import kotlinx.coroutines.Dispatchers
@@ -125,6 +126,7 @@ class MainActivity : BaseComposeActivity() {
     private val connJson = Json { ignoreUnknownKeys = true }
     private var state by mutableStateOf(cachedDashboardState ?: DashboardState(running = Remote.broadcasts.clashRunning))
     private var showAboutDialog by mutableStateOf(false)
+    private var showTvWirelessAdbDialog by mutableStateOf(false)
     private var aboutVersion by mutableStateOf("")
     private var showPureProxyDialogPort by mutableStateOf<Int?>(null)
     private var availableUpdate by mutableStateOf<AppUpdateManager.ReleaseInfo?>(null)
@@ -224,6 +226,7 @@ class MainActivity : BaseComposeActivity() {
                             )
                         }
                     },
+                    onOpenTvWirelessAdb = { showTvWirelessAdbDialog = true },
                     onOpenAbout = {
                         launch {
                             aboutVersion = queryAppVersionName()
@@ -231,6 +234,13 @@ class MainActivity : BaseComposeActivity() {
                         }
                     }
                 )
+
+                if (showTvWirelessAdbDialog) {
+                    TvWirelessAdbGrantDialog(
+                        uiStore = uiStore,
+                        onDismiss = { showTvWirelessAdbDialog = false }
+                    )
+                }
 
                 if (showAboutDialog) {
                     val extColors = LocalCmfaColors.current
@@ -971,6 +981,7 @@ private fun MainDashboardScreen(
     onOpenOnDemand: () -> Unit,
     onOpenSettings: () -> Unit,
     onOpenRemoteControl: () -> Unit,
+    onOpenTvWirelessAdb: () -> Unit,
     onOpenAbout: () -> Unit,
 ) {
     val configuration = LocalConfiguration.current
@@ -1020,6 +1031,8 @@ private fun MainDashboardScreen(
     val backupSubtitle = stringResource(DesignR.string.opt_backup_sync_summary)
     val remoteTitle = stringResource(DesignR.string.opt_tile_remote)
     val remoteSubtitle = stringResource(DesignR.string.opt_tile_remote_sub)
+    val tvAdbTitle = stringResource(DesignR.string.opt_tile_tv_adb_grant)
+    val tvAdbSubtitle = stringResource(DesignR.string.opt_tile_tv_adb_grant_sub)
     val settingsTitle = stringResource(DesignR.string.opt_tile_settings)
     val settingsSubtitle = stringResource(DesignR.string.opt_tile_settings_sub)
 
@@ -1135,6 +1148,16 @@ private fun MainDashboardScreen(
                         subtitle = remoteSubtitle,
                         icon = Icons.Rounded.QrCode2,
                         onClick = onOpenRemoteControl
+                    )
+                )
+            } else {
+                add(
+                    SecondaryToolTile(
+                        id = "tv_adb_grant",
+                        title = tvAdbTitle,
+                        subtitle = tvAdbSubtitle,
+                        icon = Icons.Rounded.CastConnected,
+                        onClick = onOpenTvWirelessAdb
                     )
                 )
             }

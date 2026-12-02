@@ -159,6 +159,11 @@ class UiStore(context: Context) {
         defaultValue = "{}"
     )
 
+    var tvAdbLastEndpoint: String by store.string(
+        key = "tv_adb_last_endpoint",
+        defaultValue = ""
+    )
+
     fun fontScaleMultiplier(): Float = when (fontScalePreset) {
         "small" -> 0.85f
         "large" -> 1.15f

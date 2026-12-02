@@ -45,6 +45,7 @@ import com.github.kr328.clash.ui.BaseComposeActivity
 import com.github.kr328.clash.ui.HudComposeDialog
 import com.github.kr328.clash.ui.HudModalPrimaryButton
 import com.github.kr328.clash.ui.HudModalSecondaryButton
+import com.github.kr328.clash.ui.TvWirelessAdbGrantDialog
 import com.github.kr328.clash.ui.theme.*
 import com.github.kr328.clash.util.NetworkIpUtils
 import kotlinx.coroutines.launch
@@ -196,19 +197,29 @@ class AiSettingsActivity : BaseComposeActivity() {
                 }
 
                 if (showAdbGrantDialog) {
-                    LanAdbGrantDialog(
-                        commandsText = remember { SystemPrivilegeManager.buildLanAdbGrantCommands(this@AiSettingsActivity) },
-                        singleLineText = remember { SystemPrivilegeManager.buildSingleShellGrantLine(packageName) },
-                        onCopy = { text ->
-                            val clip = ClipData.newPlainText("cmfa_adb_grant", text)
-                            getSystemService<ClipboardManager>()?.setPrimaryClip(clip)
-                            Toast.makeText(this@AiSettingsActivity, DesignR.string.opt_priv_adb_copy_toast, Toast.LENGTH_SHORT).show()
-                        },
-                        onDismiss = {
-                            showAdbGrantDialog = false
-                            privSnap = SystemPrivilegeManager.inspect(this@AiSettingsActivity)
-                        }
-                    )
+                    if (TvDeviceInfo.isTelevisionHardware(this@AiSettingsActivity)) {
+                        LanAdbGrantDialog(
+                            commandsText = remember { SystemPrivilegeManager.buildLanAdbGrantCommands(this@AiSettingsActivity) },
+                            singleLineText = remember { SystemPrivilegeManager.buildSingleShellGrantLine(packageName) },
+                            onCopy = { text ->
+                                val clip = ClipData.newPlainText("cmfa_adb_grant", text)
+                                getSystemService<ClipboardManager>()?.setPrimaryClip(clip)
+                                Toast.makeText(this@AiSettingsActivity, DesignR.string.opt_priv_adb_copy_toast, Toast.LENGTH_SHORT).show()
+                            },
+                            onDismiss = {
+                                showAdbGrantDialog = false
+                                privSnap = SystemPrivilegeManager.inspect(this@AiSettingsActivity)
+                            }
+                        )
+                    } else {
+                        TvWirelessAdbGrantDialog(
+                            uiStore = uiStore,
+                            onDismiss = {
+                                showAdbGrantDialog = false
+                                privSnap = SystemPrivilegeManager.inspect(this@AiSettingsActivity)
+                            }
+                        )
+                    }
                 }
             }
         }
@@ -1335,26 +1346,31 @@ private fun SystemPrivilegeCard(
                         )
                     }
 
-                    if (isTv) {
-                        val adbInt = remember { MutableInteractionSource() }
-                        FilledTonalButton(
-                            onClick = onOpenAdbGrantDialog,
-                            interactionSource = adbInt,
-                            contentPadding = compactBtnPadding,
-                            shape = RoundedCornerShape(12.dp),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .pressScale(adbInt, 0.96f)
-                                .tvFocusHighlight(12)
-                        ) {
-                            Icon(Icons.Rounded.Terminal, contentDescription = null, modifier = Modifier.size(16.dp))
-                            Spacer(Modifier.width(5.dp))
-                            Text(
-                                text = stringResource(DesignR.string.opt_priv_btn_adb_guide),
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
+                    val adbInt = remember { MutableInteractionSource() }
+                    FilledTonalButton(
+                        onClick = onOpenAdbGrantDialog,
+                        interactionSource = adbInt,
+                        contentPadding = compactBtnPadding,
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .pressScale(adbInt, 0.96f)
+                            .tvFocusHighlight(12)
+                    ) {
+                        Icon(
+                            imageVector = if (isTv) Icons.Rounded.Terminal else Icons.Rounded.CastConnected,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(Modifier.width(5.dp))
+                        Text(
+                            text = stringResource(
+                                if (isTv) DesignR.string.opt_priv_btn_adb_guide
+                                else DesignR.string.opt_priv_btn_phone_grant_tv
+                            ),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
                     }
                 }
             }

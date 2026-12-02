@@ -466,7 +466,7 @@ input:focus,select:focus{border-color:var(--cy)}
   </div>
   <div class="card" id="adbCard" style="display:none">
     <div class="lbl" style="margin-top:0;color:var(--cy)" id="adbTitle">系统级深度排障权限（局域网 ADB 永久固化）</div>
-    <p class="sub" style="line-height:1.5;margin-bottom:8px">用手机「甲壳虫 ADB 助手」连接电视后执行一次下方 Shell 命令即可永久解锁跨应用报错抓取与系统疑难一键修复，断电重启不失效：</p>
+    <p class="sub" style="line-height:1.5;margin-bottom:8px">手机安装同款 CMFA 后，在首页点击「TV 无线 ADB 授权」即可免命令一键完成；或用「甲壳虫 ADB 助手」/ 电脑执行一次下方 Shell 命令（断电重启不失效）：</p>
     <pre id="adbPre" style="margin:0;padding:10px;border-radius:10px;background:var(--rec);border:1px solid var(--bd);font-size:11.5px;white-space:pre-wrap;word-break:break-all;color:var(--txt)"></pre>
     <div class="row" style="margin-top:10px">
       <button class="btn btn-sec" onclick="copyCmd(true)">复制甲壳虫单行 Shell</button>

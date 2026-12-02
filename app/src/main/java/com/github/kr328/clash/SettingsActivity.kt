@@ -29,6 +29,7 @@ import com.github.kr328.clash.common.util.TvDeviceInfo
 import com.github.kr328.clash.common.util.intent
 import com.github.kr328.clash.design.R as DesignR
 import com.github.kr328.clash.ui.BaseComposeActivity
+import com.github.kr328.clash.ui.TvWirelessAdbGrantDialog
 import com.github.kr328.clash.ui.theme.*
 import com.github.kr328.clash.util.AppUpdateManager
 import com.github.kr328.clash.util.LinkOpener
@@ -37,6 +38,7 @@ class SettingsActivity : BaseComposeActivity() {
 
     private var cachedRelease by mutableStateOf(AppUpdateManager.cachedRelease)
     private var aiConfig by mutableStateOf(AiConfig("", "", ""))
+    private var showTvWirelessAdbDialog by mutableStateOf(false)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -58,6 +60,7 @@ class SettingsActivity : BaseComposeActivity() {
                     onStartOnDemand = { startActivity(OnDemandSettingsActivity::class.intent) },
                     onStartAiSettings = { startActivity(AiSettingsActivity::class.intent) },
                     onStartBackupSync = { startActivity(BackupSyncActivity::class.intent) },
+                    onOpenTvWirelessAdb = { showTvWirelessAdbDialog = true },
                     onCheckUpdate = {
                         AppUpdateManager.checkAndPromptUpdate(this@SettingsActivity, this@SettingsActivity)
                     },
@@ -76,6 +79,13 @@ class SettingsActivity : BaseComposeActivity() {
                         )
                     }
                 )
+
+                if (showTvWirelessAdbDialog) {
+                    TvWirelessAdbGrantDialog(
+                        uiStore = uiStore,
+                        onDismiss = { showTvWirelessAdbDialog = false }
+                    )
+                }
             }
         }
     }
@@ -103,6 +113,7 @@ private fun SettingsHubHudScreen(
     onStartOnDemand: () -> Unit,
     onStartAiSettings: () -> Unit,
     onStartBackupSync: () -> Unit,
+    onOpenTvWirelessAdb: () -> Unit,
     onCheckUpdate: () -> Unit,
     onOpenGithubRepo: () -> Unit,
     onOpenGithubReleases: () -> Unit,
@@ -225,9 +236,19 @@ private fun SettingsHubHudScreen(
                         icon = Icons.Rounded.CloudSync,
                         title = stringResource(DesignR.string.opt_backup_sync),
                         subtitle = stringResource(DesignR.string.opt_backup_sync_summary),
-                        showDivider = false,
+                        showDivider = !isTv,
                         onClick = onStartBackupSync
                     )
+                    if (!isTv) {
+                        HudPreferenceRow(
+                            icon = Icons.Rounded.CastConnected,
+                            title = stringResource(DesignR.string.opt_tile_tv_adb_grant),
+                            subtitle = stringResource(DesignR.string.opt_tile_tv_adb_grant_sub),
+                            showDivider = false,
+                            onClick = onOpenTvWirelessAdb,
+                            trailing = { HudTechBadge(text = "ADB", accent = ext.accentCyan) }
+                        )
+                    }
                 }
 
                 HudPreferenceGroup(title = stringResource(DesignR.string.opt_settings_hub_about)) {
