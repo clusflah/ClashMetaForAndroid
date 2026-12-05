@@ -95,7 +95,7 @@ abstract class BaseComposeActivity : AppCompatActivity(),
     }
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
-        if (TvCompat.isDpadKey(event.keyCode)) {
+        if (TvCompat.isDpadNavigationEvent(event)) {
             TvCompat.dpadSessionActive = true
             TvComposeSession.dpadActive = true
         }

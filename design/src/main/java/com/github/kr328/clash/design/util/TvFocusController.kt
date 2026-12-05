@@ -93,7 +93,7 @@ class TvFocusController(private val context: Context) {
     }
 
     fun handleKeyEvent(activity: Activity, event: KeyEvent): Boolean {
-        if (TvCompat.isDpadKey(event.keyCode)) {
+        if (TvCompat.isDpadNavigationEvent(event)) {
             if (!active) {
                 active = true
                 TvCompat.dpadSessionActive = true

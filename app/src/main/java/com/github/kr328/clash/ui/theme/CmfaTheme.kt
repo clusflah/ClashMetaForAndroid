@@ -760,7 +760,8 @@ fun HudSearchBar(
     modifier: Modifier = Modifier,
 ) {
     val ext = LocalCmfaColors.current
-    val tvMode = LocalTvConfirmEditMode.current
+    var directFocused by remember { mutableStateOf(false) }
+    val tvMode = LocalTvConfirmEditMode.current && !directFocused
     val keyboardController = LocalSoftwareKeyboardController.current
     val focusManager = LocalFocusManager.current
     val imeVisible = WindowInsets.isImeVisible
@@ -934,7 +935,9 @@ fun HudSearchBar(
                                     } else false
                                 }
                         } else {
-                            Modifier.tvDpadEscapeField()
+                            Modifier
+                                .onFocusChanged { directFocused = it.hasFocus }
+                                .tvDpadEscapeField()
                         }
                     )
             )
@@ -988,12 +991,13 @@ fun TvOutlinedTextField(
     shape: Shape = RoundedCornerShape(12.dp),
     colors: TextFieldColors? = null,
 ) {
-    val tvMode = LocalTvConfirmEditMode.current
+    var directFocused by remember { mutableStateOf(false) }
+    val tvMode = LocalTvConfirmEditMode.current && !directFocused
     if (!tvMode || !enabled || readOnly) {
         OutlinedTextField(
             value = value,
             onValueChange = onValueChange,
-            modifier = modifier,
+            modifier = modifier.onFocusChanged { directFocused = it.hasFocus },
             enabled = enabled,
             readOnly = readOnly,
             textStyle = textStyle,

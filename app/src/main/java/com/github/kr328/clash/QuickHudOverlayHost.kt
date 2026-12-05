@@ -784,7 +784,7 @@ object QuickHudOverlayHost {
         }
 
         override fun dispatchKeyEvent(event: KeyEvent): Boolean {
-            if (TvCompat.isDpadKey(event.keyCode)) {
+            if (TvCompat.isDpadNavigationEvent(event)) {
                 TvCompat.dpadSessionActive = true
             }
             if (event.keyCode == KeyEvent.KEYCODE_BACK || event.keyCode == KeyEvent.KEYCODE_ESCAPE) {
@@ -806,7 +806,7 @@ object QuickHudOverlayHost {
                 }
             }
             val cv = targetComposeView
-            if (cv != null && !cv.hasFocus() && TvCompat.isDpadKey(event.keyCode)) {
+            if (cv != null && !cv.hasFocus() && TvCompat.isDpadNavigationEvent(event)) {
                 cv.requestFocus()
                 if (cv.childCount > 0) {
                     cv.getChildAt(0)?.requestFocus()

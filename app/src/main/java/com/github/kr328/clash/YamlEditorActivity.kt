@@ -347,7 +347,7 @@ private class YamlHighlightTransformation(
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 private fun YamlEditorScreen(
     title: String,
@@ -537,104 +537,158 @@ private fun YamlEditorScreen(
                         }
                     }
                 }
-                Row(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .verticalScroll(vScroll)
-                        .padding(horizontal = 8.dp, vertical = 6.dp)
+                val keyboardController = LocalSoftwareKeyboardController.current
+                val imeVisible = WindowInsets.isImeVisible
+                var directFocused by remember(readOnly) { mutableStateOf(false) }
+                val tvMode = LocalTvConfirmEditMode.current && !readOnly && !directFocused
+                var tvEditing by remember(readOnly) { mutableStateOf(false) }
+                var outerFocused by remember { mutableStateOf(false) }
+                var confirmDown by remember { mutableStateOf(false) }
+                var hadInnerFocus by remember(tvEditing) { mutableStateOf(false) }
+                var sawImeOpen by remember(tvEditing) { mutableStateOf(false) }
+                val outerFocus = remember { FocusRequester() }
+                val innerFocus = remember { FocusRequester() }
+
+                LaunchedEffect(tvEditing, tvMode) {
+                    if (tvEditing && tvMode) {
+                        kotlinx.coroutines.delay(16)
+                        runCatching { innerFocus.requestFocus() }
+                        keyboardController?.show()
+                    }
+                }
+
+                LaunchedEffect(tvEditing, tvMode, imeVisible) {
+                    if (!tvMode || !tvEditing) return@LaunchedEffect
+                    if (imeVisible) {
+                        sawImeOpen = true
+                    } else if (sawImeOpen) {
+                        tvEditing = false
+                        runCatching { outerFocus.requestFocus() }
+                    }
+                }
+
+                BoxWithConstraints(
+                    modifier = Modifier.fillMaxSize()
                 ) {
-                    Box(
-                        contentAlignment = Alignment.TopEnd,
+                    val editorMinHeight = (maxHeight - 12.dp).coerceAtLeast(160.dp)
+                    Row(
                         modifier = Modifier
-                            .background(extColors.cardSurface)
-                            .padding(horizontal = 8.dp, vertical = 4.dp)
+                            .fillMaxSize()
+                            .verticalScroll(vScroll)
+                            .padding(horizontal = 8.dp, vertical = 6.dp)
                     ) {
-                        Text(
-                            text = gutterNumbers,
-                            style = HudMonoTextStyle.copy(
-                                fontSize = 13.sp,
-                                lineHeight = 20.sp,
-                                color = outlineColor,
-                                textAlign = TextAlign.End,
-                            ),
-                            softWrap = false,
-                        )
-                    }
-
-                    Spacer(Modifier.width(8.dp))
-
-                    val tvMode = LocalTvConfirmEditMode.current && !readOnly
-                    val keyboardController = LocalSoftwareKeyboardController.current
-                    var tvEditing by remember(readOnly) { mutableStateOf(false) }
-                    var outerFocused by remember { mutableStateOf(false) }
-                    var confirmDown by remember { mutableStateOf(false) }
-                    val outerFocus = remember { FocusRequester() }
-                    val innerFocus = remember { FocusRequester() }
-
-                    LaunchedEffect(tvEditing) {
-                        if (tvEditing && tvMode) {
-                            kotlinx.coroutines.delay(16)
-                            runCatching { innerFocus.requestFocus() }
-                            keyboardController?.show()
-                        }
-                    }
-
-                    Box(
-                        modifier = Modifier
-                            .weight(1f)
-                            .then(
-                                if (tvMode) {
-                                    Modifier
-                                        .then(
-                                            if (outerFocused && !tvEditing) {
-                                                Modifier.border(1.5.dp, extColors.accentCyan, RoundedCornerShape(8.dp))
-                                            } else Modifier
-                                        )
-                                        .focusRequester(outerFocus)
-                                        .onFocusChanged { outerFocused = it.isFocused }
-                                        .onPreviewKeyEvent { event ->
-                                            if (!tvEditing && outerFocused && isTvConfirmKeyCode(event.nativeKeyEvent.keyCode)) {
-                                                when (event.type) {
-                                                    KeyEventType.KeyDown -> { confirmDown = true; true }
-                                                    KeyEventType.KeyUp -> {
-                                                        if (confirmDown) { confirmDown = false; tvEditing = true }
-                                                        true
-                                                    }
-                                                    else -> false
-                                                }
-                                            } else false
-                                        }
-                                        .pointerInput(tvEditing) {
-                                            if (!tvEditing) detectTapGestures { tvEditing = true }
-                                        }
-                                        .focusable()
-                                } else Modifier
-                            )
-                    ) {
-                        BasicTextField(
-                            value = value,
-                            onValueChange = onValueChange,
-                            readOnly = readOnly,
-                            textStyle = HudMonoTextStyle.copy(
-                                fontSize = 13.sp,
-                                lineHeight = 20.sp,
-                                color = MaterialTheme.colorScheme.onSurface,
-                            ),
-                            cursorBrush = SolidColor(extColors.accentCyan),
-                            visualTransformation = highlight,
+                        Box(
+                            contentAlignment = Alignment.TopEnd,
                             modifier = Modifier
-                                .fillMaxWidth()
-                                .horizontalScroll(hScroll)
-                                .padding(vertical = 4.dp)
+                                .heightIn(min = editorMinHeight)
+                                .background(extColors.cardSurface)
+                                .padding(horizontal = 8.dp, vertical = 4.dp)
+                        ) {
+                            Text(
+                                text = gutterNumbers,
+                                style = HudMonoTextStyle.copy(
+                                    fontSize = 13.sp,
+                                    lineHeight = 20.sp,
+                                    color = outlineColor,
+                                    textAlign = TextAlign.End,
+                                ),
+                                softWrap = false,
+                            )
+                        }
+
+                        Spacer(Modifier.width(8.dp))
+
+                        BoxWithConstraints(
+                            modifier = Modifier
+                                .weight(1f)
                                 .then(
                                     if (tvMode) {
                                         Modifier
-                                            .focusRequester(innerFocus)
-                                            .focusProperties { canFocus = tvEditing }
-                                            .onFocusChanged { if (!it.isFocused && tvEditing) tvEditing = false }
+                                            .then(
+                                                if (outerFocused && !tvEditing) {
+                                                    Modifier.border(1.5.dp, extColors.accentCyan, RoundedCornerShape(8.dp))
+                                                } else Modifier
+                                            )
+                                            .focusRequester(outerFocus)
+                                            .onFocusChanged { outerFocused = it.isFocused }
+                                            .onPreviewKeyEvent { event ->
+                                                if (!tvEditing && outerFocused && isTvConfirmKeyCode(event.nativeKeyEvent.keyCode)) {
+                                                    when (event.type) {
+                                                        KeyEventType.KeyDown -> { confirmDown = true; true }
+                                                        KeyEventType.KeyUp -> {
+                                                            if (confirmDown) { confirmDown = false; tvEditing = true }
+                                                            true
+                                                        }
+                                                        else -> false
+                                                    }
+                                                } else false
+                                            }
+                                            .pointerInput(tvEditing) {
+                                                if (!tvEditing) detectTapGestures { tvEditing = true }
+                                            }
+                                            .focusable()
                                     } else Modifier
                                 )
-                        )
+                        ) {
+                            val editorMinWidth = maxWidth
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .horizontalScroll(hScroll)
+                            ) {
+                                BasicTextField(
+                                    value = value,
+                                    onValueChange = onValueChange,
+                                    readOnly = readOnly,
+                                    textStyle = HudMonoTextStyle.copy(
+                                        fontSize = 13.sp,
+                                        lineHeight = 20.sp,
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                    ),
+                                    cursorBrush = SolidColor(extColors.accentCyan),
+                                    visualTransformation = highlight,
+                                    modifier = Modifier
+                                        .widthIn(min = editorMinWidth)
+                                        .heightIn(min = editorMinHeight)
+                                        .padding(vertical = 4.dp)
+                                        .then(
+                                            if (tvMode) {
+                                                Modifier
+                                                    .focusRequester(innerFocus)
+                                                    .focusProperties { canFocus = tvEditing }
+                                                    .onFocusChanged { st ->
+                                                        if (st.isFocused) {
+                                                            hadInnerFocus = true
+                                                        } else if (hadInnerFocus && tvEditing) {
+                                                            tvEditing = false
+                                                        }
+                                                    }
+                                                    .onPreviewKeyEvent { event ->
+                                                        if (event.type == KeyEventType.KeyDown) {
+                                                            when (event.nativeKeyEvent.keyCode) {
+                                                                android.view.KeyEvent.KEYCODE_ESCAPE -> {
+                                                                    keyboardController?.hide()
+                                                                    tvEditing = false
+                                                                    runCatching { outerFocus.requestFocus() }
+                                                                    true
+                                                                }
+                                                                android.view.KeyEvent.KEYCODE_BACK -> if (!imeVisible) {
+                                                                    keyboardController?.hide()
+                                                                    tvEditing = false
+                                                                    runCatching { outerFocus.requestFocus() }
+                                                                    true
+                                                                } else false
+                                                                else -> false
+                                                            }
+                                                        } else false
+                                                    }
+                                            } else {
+                                                Modifier.onFocusChanged { directFocused = it.hasFocus }
+                                            }
+                                        )
+                                )
+                            }
+                        }
                     }
                 }
             }
