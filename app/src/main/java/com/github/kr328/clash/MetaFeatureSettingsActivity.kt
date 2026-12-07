@@ -10,6 +10,9 @@ import android.text.format.Formatter
 import android.widget.Toast
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -21,6 +24,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
@@ -36,11 +40,15 @@ import com.github.kr328.clash.common.util.intent
 import com.github.kr328.clash.core.Clash
 import com.github.kr328.clash.core.model.ConfigurationOverride
 import com.github.kr328.clash.design.R as DesignR
+import com.github.kr328.clash.service.util.sendOverrideChanged
 import com.github.kr328.clash.ui.*
 import com.github.kr328.clash.ui.theme.*
+import com.github.kr328.clash.util.GeoFiles
 import com.github.kr328.clash.util.clashDir
 import com.github.kr328.clash.util.withClash
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -55,12 +63,35 @@ class MetaFeatureSettingsActivity : BaseComposeActivity() {
         GeoIp, GeoSite, Country, Asn
     }
 
+    data class GeoFileEntry(
+        val name: String,
+        val formatTag: String?,
+        val sizeText: String,
+        val timeText: String,
+    ) {
+        fun formatLine(): String {
+            val tagPart = if (formatTag != null) " ($formatTag)" else ""
+            return "$name$tagPart · $sizeText · $timeText"
+        }
+    }
+
     data class GeoFilesStatus(
         val geoIp: String = "",
         val geoSite: String = "",
         val country: String = "",
         val asn: String = "",
-    )
+        val geoIpFiles: List<GeoFileEntry> = emptyList(),
+        val geoSiteFiles: List<GeoFileEntry> = emptyList(),
+        val countryFiles: List<GeoFileEntry> = emptyList(),
+        val asnFiles: List<GeoFileEntry> = emptyList(),
+    ) {
+        fun filesFor(type: GeoImportType): List<GeoFileEntry> = when (type) {
+            GeoImportType.GeoIp -> geoIpFiles
+            GeoImportType.GeoSite -> geoSiteFiles
+            GeoImportType.Country -> countryFiles
+            GeoImportType.Asn -> asnFiles
+        }
+    }
 
     private var configState by mutableStateOf(ConfigurationOverride())
     private var configRevision by mutableIntStateOf(0)
@@ -68,10 +99,23 @@ class MetaFeatureSettingsActivity : BaseComposeActivity() {
     private var geoStatus by mutableStateOf(GeoFilesStatus())
     private var unknownFormatError by mutableStateOf<String?>(null)
     private var pendingGeoImportType: GeoImportType? = null
+    private var geoDownloadProgress by mutableStateOf<GeoFiles.DownloadProgress?>(null)
+    private var geoDownloadError by mutableStateOf<String?>(null)
+    private var geoDownloadJob: Job? = null
 
-    private val validDatabaseExtensions = listOf(
-        ".metadb", ".db", ".dat", ".mmdb"
-    )
+    private fun supportedExtensionsFor(type: GeoImportType): List<String> = when (type) {
+        GeoImportType.GeoIp -> listOf(".metadb", ".dat", ".db")
+        GeoImportType.GeoSite -> listOf(".dat")
+        GeoImportType.Country -> listOf(".mmdb")
+        GeoImportType.Asn -> listOf(".mmdb")
+    }
+
+    private fun canonicalOutputNameFor(type: GeoImportType, ext: String): String = when (type) {
+        GeoImportType.GeoIp -> GeoFiles.canonicalNameFor("geoip$ext")
+        GeoImportType.GeoSite -> GeoFiles.canonicalNameFor("geosite$ext")
+        GeoImportType.Country -> GeoFiles.canonicalNameFor("country$ext")
+        GeoImportType.Asn -> GeoFiles.canonicalNameFor("asn$ext")
+    }
 
     private val geoFilePicker = registerForActivityResult(ActivityResultContracts.GetContent()) { uri ->
         val importType = pendingGeoImportType ?: return@registerForActivityResult
@@ -111,8 +155,11 @@ class MetaFeatureSettingsActivity : BaseComposeActivity() {
                     config = configState,
                     revision = configRevision,
                     geoStatus = geoStatus,
+                    downloadProgress = geoDownloadProgress,
+                    downloadError = geoDownloadError,
                     unknownFormatMessage = unknownFormatError,
                     onDismissUnknownFormat = { unknownFormatError = null },
+                    onClearDownloadError = { geoDownloadError = null },
                     onBack = { finish() },
                     onOpenOverrideSettings = { startActivity(OverrideSettingsActivity::class.intent) },
                     onOpenExtendedOverride = { startActivity(ExtendedOverrideActivity::class.intent) },
@@ -137,6 +184,17 @@ class MetaFeatureSettingsActivity : BaseComposeActivity() {
                                 err.localizedMessage ?: getString(DesignR.string.geofile_import_failed),
                                 Toast.LENGTH_LONG
                             ).show()
+                        }
+                    },
+                    onDownloadGeoPreset = { preset ->
+                        startDownloadGeo(preset)
+                    },
+                    onCancelDownloadGeo = {
+                        cancelDownloadGeo()
+                    },
+                    onDeleteGeoFile = { fileName ->
+                        launch {
+                            deleteGeoFile(fileName)
                         }
                     }
                 )
@@ -182,38 +240,143 @@ class MetaFeatureSettingsActivity : BaseComposeActivity() {
 
     private suspend fun refreshGeoFilesStatus() {
         val updated = withContext(Dispatchers.IO) {
+            GeoFiles.deduplicateCaseVariants(clashDir)
+
             val files = clashDir.listFiles()?.filter { it.isFile && it.length() > 0L }.orEmpty()
             val dateFormat = SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.getDefault())
             val notImported = getString(DesignR.string.geofile_not_imported)
 
-            fun formatForBaseName(targetBase: String): String {
-                val matched = files
+            fun entriesForBaseName(targetBase: String): List<GeoFileEntry> {
+                return files
                     .filter { file ->
                         val dotIdx = file.name.lastIndexOf('.')
                         if (dotIdx <= 0) return@filter false
                         val base = file.name.substring(0, dotIdx).lowercase(Locale.ROOT)
                         val ext = file.name.substring(dotIdx).lowercase(Locale.ROOT)
-                        base == targetBase && ext in validDatabaseExtensions
+                        base == targetBase && ext in GeoFiles.allDatabaseExtensions
                     }
                     .sortedBy { it.name.lowercase(Locale.ROOT) }
-
-                if (matched.isEmpty()) return notImported
-
-                return matched.joinToString("\n") { file ->
-                    val size = Formatter.formatShortFileSize(this@MetaFeatureSettingsActivity, file.length())
-                    val time = dateFormat.format(Date(file.lastModified()))
-                    "${file.name} · $size · $time"
-                }
+                    .map { file ->
+                        GeoFileEntry(
+                            name = file.name,
+                            formatTag = if (targetBase == "geoip") GeoFiles.geoIpFormatTag(file.name) else null,
+                            sizeText = Formatter.formatShortFileSize(this@MetaFeatureSettingsActivity, file.length()),
+                            timeText = dateFormat.format(Date(file.lastModified())),
+                        )
+                    }
             }
 
+            fun formatEntries(entries: List<GeoFileEntry>): String {
+                if (entries.isEmpty()) return notImported
+                return entries.joinToString("\n") { it.formatLine() }
+            }
+
+            val geoIpEntries = entriesForBaseName("geoip")
+            val geoSiteEntries = entriesForBaseName("geosite")
+            val countryEntries = entriesForBaseName("country")
+            val asnEntries = entriesForBaseName("asn")
+
             GeoFilesStatus(
-                geoIp = formatForBaseName("geoip"),
-                geoSite = formatForBaseName("geosite"),
-                country = formatForBaseName("country"),
-                asn = formatForBaseName("asn"),
+                geoIp = formatEntries(geoIpEntries),
+                geoSite = formatEntries(geoSiteEntries),
+                country = formatEntries(countryEntries),
+                asn = formatEntries(asnEntries),
+                geoIpFiles = geoIpEntries,
+                geoSiteFiles = geoSiteEntries,
+                countryFiles = countryEntries,
+                asnFiles = asnEntries,
             )
         }
         geoStatus = updated
+    }
+
+    override fun onDestroy() {
+        cancelDownloadGeo()
+        super.onDestroy()
+    }
+
+    private fun notifyCoreGeoUpdated(): Boolean {
+        if (!clashRunning) return false
+        return runCatching {
+            sendOverrideChanged()
+            true
+        }.getOrDefault(false)
+    }
+
+    private fun customDownloadUrlFor(preset: GeoFiles.GeoDownloadPreset): String? {
+        val urls = configState.geoxurl
+        return when (preset) {
+            GeoFiles.GeoDownloadPreset.GeoIpDat -> urls.geoip
+            GeoFiles.GeoDownloadPreset.GeoIpMetadb ->
+                urls.mmdb?.takeIf { !it.trim().endsWith(".mmdb", ignoreCase = true) }
+            GeoFiles.GeoDownloadPreset.CountryMmdb ->
+                urls.mmdb?.takeIf { it.trim().endsWith(".mmdb", ignoreCase = true) }
+            GeoFiles.GeoDownloadPreset.GeoSiteDat -> urls.geosite
+            GeoFiles.GeoDownloadPreset.AsnMmdb -> null
+        }
+    }
+
+    private fun startDownloadGeo(preset: GeoFiles.GeoDownloadPreset) {
+        geoDownloadJob?.cancel()
+        geoDownloadError = null
+        geoDownloadProgress = GeoFiles.DownloadProgress(
+            preset = preset,
+            downloadedBytes = 0L,
+            totalBytes = -1L,
+            sourceLabel = "连接中...",
+        )
+
+        val customUrl = customDownloadUrlFor(preset)
+        geoDownloadJob = launch {
+            try {
+                val result = GeoFiles.downloadToDir(
+                    dir = clashDir,
+                    preset = preset,
+                    customUrl = customUrl,
+                ) { progress ->
+                    runOnUiThread {
+                        if (geoDownloadJob?.isActive == true) {
+                            geoDownloadProgress = progress
+                        }
+                    }
+                }
+
+                geoDownloadProgress = null
+                result.onSuccess {
+                    refreshGeoFilesStatus()
+                    val reloaded = notifyCoreGeoUpdated()
+                    val msg = if (reloaded) {
+                        "${preset.fileName} 已下载并重载生效"
+                    } else {
+                        "${preset.fileName} 已下载"
+                    }
+                    Toast.makeText(this@MetaFeatureSettingsActivity, msg, Toast.LENGTH_LONG).show()
+                }.onFailure { err ->
+                    geoDownloadError = "下载 ${preset.fileName} 失败：${err.message ?: "请检查网络或代理后重试"}"
+                }
+            } catch (_: CancellationException) {
+                geoDownloadProgress = null
+            } finally {
+                geoDownloadJob = null
+            }
+        }
+    }
+
+    private fun cancelDownloadGeo() {
+        geoDownloadJob?.cancel()
+        geoDownloadJob = null
+        geoDownloadProgress = null
+    }
+
+    private suspend fun deleteGeoFile(fileName: String) {
+        withContext(Dispatchers.IO) {
+            val target = File(clashDir, fileName)
+            if (target.isFile && target.parentFile == clashDir) {
+                runCatching { target.delete() }
+            }
+        }
+        refreshGeoFilesStatus()
+        notifyCoreGeoUpdated()
     }
 
     private suspend fun importGeoFile(uri: Uri, importType: GeoImportType) {
@@ -228,34 +391,49 @@ class MetaFeatureSettingsActivity : BaseComposeActivity() {
                 val rawExt = displayName.substringAfterLast('.', "")
                 val ext = if (rawExt.isNotEmpty()) ".${rawExt.lowercase(Locale.ROOT)}" else ""
 
-                if (ext !in validDatabaseExtensions) {
+                val allowedExts = supportedExtensionsFor(importType)
+                if (ext !in allowedExts) {
                     unknownFormatError = getString(
                         DesignR.string.geofile_unknown_db_format_message,
-                        validDatabaseExtensions.joinToString("/")
+                        allowedExts.joinToString("/")
                     )
                     return
                 }
 
-                val outputFileName = when (importType) {
-                    GeoImportType.GeoIp -> "geoip$ext"
-                    GeoImportType.GeoSite -> "geosite$ext"
-                    GeoImportType.Country -> "country$ext"
-                    GeoImportType.Asn -> "ASN$ext"
-                }
+                val outputFileName = canonicalOutputNameFor(importType, ext)
 
                 val copiedOk = runCatching {
                     withContext(Dispatchers.IO) {
+                        clashDir.mkdirs()
+                        val tempFile = File(clashDir, "$outputFileName.import.tmp")
                         val outputFile = File(clashDir, outputFileName)
-                        contentResolver.openInputStream(uri)?.use { ins ->
-                            FileOutputStream(outputFile).use { outs ->
+                        val wrote = contentResolver.openInputStream(uri)?.use { ins ->
+                            FileOutputStream(tempFile).use { outs ->
                                 ins.copyTo(outs)
                             }
-                            true
+                            tempFile.length() > 0L
                         } ?: false
+
+                        if (!wrote) {
+                            tempFile.delete()
+                            return@withContext false
+                        }
+
+                        // Remove any case-variant duplicate (e.g. geoip.dat vs GeoIP.dat)
+                        GeoFiles.removeCaseVariants(clashDir, outputFileName)
+                        if (outputFile.exists()) {
+                            outputFile.delete()
+                        }
+                        if (!tempFile.renameTo(outputFile)) {
+                            tempFile.copyTo(outputFile, overwrite = true)
+                            tempFile.delete()
+                        }
+                        outputFile.isFile && outputFile.length() > 0L
                     }
                 }.getOrDefault(false)
 
                 if (copiedOk) {
+                    notifyCoreGeoUpdated()
                     Toast.makeText(
                         this,
                         getString(DesignR.string.geofile_imported, displayName),
@@ -290,6 +468,10 @@ private sealed class MetaModal {
         val hybrid: Boolean,
     ) : MetaModal()
 
+    data class GeoFileManage(
+        val type: MetaFeatureSettingsActivity.GeoImportType,
+    ) : MetaModal()
+
     object ConfirmReset : MetaModal()
 }
 
@@ -300,14 +482,20 @@ private fun MetaFeatureSettingsHudScreen(
     config: ConfigurationOverride,
     revision: Int,
     geoStatus: MetaFeatureSettingsActivity.GeoFilesStatus,
+    downloadProgress: GeoFiles.DownloadProgress?,
+    downloadError: String?,
     unknownFormatMessage: String?,
     onDismissUnknownFormat: () -> Unit,
+    onClearDownloadError: () -> Unit,
     onBack: () -> Unit,
     onOpenOverrideSettings: () -> Unit,
     onOpenExtendedOverride: () -> Unit,
     onMutate: ((ConfigurationOverride) -> Unit) -> Unit,
     onResetPage: () -> Unit,
     onRequestImportGeo: (MetaFeatureSettingsActivity.GeoImportType) -> Unit,
+    onDownloadGeoPreset: (GeoFiles.GeoDownloadPreset) -> Unit,
+    onCancelDownloadGeo: () -> Unit,
+    onDeleteGeoFile: (String) -> Unit,
 ) {
     // Subscribe to in-place nested mutations of ConfigurationOverride
     @Suppress("UNUSED_EXPRESSION")
@@ -748,28 +936,40 @@ private fun MetaFeatureSettingsHudScreen(
                             title = stringResource(DesignR.string.import_geoip_file),
                             subtitle = geoStatus.geoIp,
                             showDivider = true,
-                            onClick = { onRequestImportGeo(MetaFeatureSettingsActivity.GeoImportType.GeoIp) }
+                            onClick = {
+                                onClearDownloadError()
+                                activeModal = MetaModal.GeoFileManage(MetaFeatureSettingsActivity.GeoImportType.GeoIp)
+                            }
                         )
                         HudPreferenceRow(
                             icon = Icons.Rounded.Language,
                             title = stringResource(DesignR.string.import_geosite_file),
                             subtitle = geoStatus.geoSite,
                             showDivider = true,
-                            onClick = { onRequestImportGeo(MetaFeatureSettingsActivity.GeoImportType.GeoSite) }
+                            onClick = {
+                                onClearDownloadError()
+                                activeModal = MetaModal.GeoFileManage(MetaFeatureSettingsActivity.GeoImportType.GeoSite)
+                            }
                         )
                         HudPreferenceRow(
                             icon = Icons.Rounded.Map,
                             title = stringResource(DesignR.string.import_country_file),
                             subtitle = geoStatus.country,
                             showDivider = true,
-                            onClick = { onRequestImportGeo(MetaFeatureSettingsActivity.GeoImportType.Country) }
+                            onClick = {
+                                onClearDownloadError()
+                                activeModal = MetaModal.GeoFileManage(MetaFeatureSettingsActivity.GeoImportType.Country)
+                            }
                         )
                         HudPreferenceRow(
                             icon = Icons.Rounded.Hub,
                             title = stringResource(DesignR.string.import_asn_file),
                             subtitle = geoStatus.asn,
                             showDivider = false,
-                            onClick = { onRequestImportGeo(MetaFeatureSettingsActivity.GeoImportType.Asn) }
+                            onClick = {
+                                onClearDownloadError()
+                                activeModal = MetaModal.GeoFileManage(MetaFeatureSettingsActivity.GeoImportType.Asn)
+                            }
                         )
                     }
 
@@ -804,6 +1004,28 @@ private fun MetaFeatureSettingsHudScreen(
                 HudAgeKeyHelperDialog(
                     hybrid = modal.hybrid,
                     onDismiss = { activeModal = null }
+                )
+            }
+            is MetaModal.GeoFileManage -> {
+                HudGeoFileManageDialog(
+                    type = modal.type,
+                    geoStatus = geoStatus,
+                    downloadProgress = downloadProgress,
+                    downloadError = downloadError,
+                    onDownload = onDownloadGeoPreset,
+                    onCancelDownload = onCancelDownloadGeo,
+                    onImport = {
+                        onCancelDownloadGeo()
+                        onClearDownloadError()
+                        activeModal = null
+                        onRequestImportGeo(modal.type)
+                    },
+                    onDelete = onDeleteGeoFile,
+                    onDismiss = {
+                        onCancelDownloadGeo()
+                        onClearDownloadError()
+                        activeModal = null
+                    }
                 )
             }
             MetaModal.ConfirmReset -> {
@@ -851,7 +1073,10 @@ private fun HudAgeKeyHelperDialog(
     }
 
     HudComposeDialog(onDismissRequest = onDismiss, accentColor = accent) {
-        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Column(
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+            modifier = Modifier.verticalScroll(rememberScrollState())
+        ) {
             Text(
                 text = stringResource(
                     if (hybrid) DesignR.string.age_key_type_hybrid else DesignR.string.age_key_type_x25519
@@ -990,6 +1215,402 @@ private fun HudUnknownGeoFormatDialog(
                     accentColor = ext.warning,
                     onClick = onDismiss
                 )
+            }
+        }
+    }
+}
+
+@Composable
+private fun HudGeoFileManageDialog(
+    type: MetaFeatureSettingsActivity.GeoImportType,
+    geoStatus: MetaFeatureSettingsActivity.GeoFilesStatus,
+    downloadProgress: GeoFiles.DownloadProgress?,
+    downloadError: String?,
+    onDownload: (GeoFiles.GeoDownloadPreset) -> Unit,
+    onCancelDownload: () -> Unit,
+    onImport: () -> Unit,
+    onDelete: (String) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val ext = LocalCmfaColors.current
+    val accent = if (ext.isDark) ext.accentCyan else ext.techAccent
+    val files = geoStatus.filesFor(type)
+    val isDownloading = downloadProgress != null
+
+    val titleRes = when (type) {
+        MetaFeatureSettingsActivity.GeoImportType.GeoIp -> DesignR.string.import_geoip_file
+        MetaFeatureSettingsActivity.GeoImportType.GeoSite -> DesignR.string.import_geosite_file
+        MetaFeatureSettingsActivity.GeoImportType.Country -> DesignR.string.import_country_file
+        MetaFeatureSettingsActivity.GeoImportType.Asn -> DesignR.string.import_asn_file
+    }
+
+    val downloadPresets = remember(type) {
+        when (type) {
+            MetaFeatureSettingsActivity.GeoImportType.GeoIp -> listOf(
+                GeoFiles.GeoDownloadPreset.GeoIpMetadb,
+                GeoFiles.GeoDownloadPreset.GeoIpDat,
+            )
+            MetaFeatureSettingsActivity.GeoImportType.GeoSite -> listOf(
+                GeoFiles.GeoDownloadPreset.GeoSiteDat,
+            )
+            MetaFeatureSettingsActivity.GeoImportType.Country -> listOf(
+                GeoFiles.GeoDownloadPreset.CountryMmdb,
+            )
+            MetaFeatureSettingsActivity.GeoImportType.Asn -> listOf(
+                GeoFiles.GeoDownloadPreset.AsnMmdb,
+            )
+        }
+    }
+
+    val hintText = when (type) {
+        MetaFeatureSettingsActivity.GeoImportType.GeoIp -> {
+            val hasMmdb = files.any { it.formatTag == "MMDB" }
+            val hasCountry = geoStatus.countryFiles.isNotEmpty()
+            buildString {
+                append("GeoIP.dat 用于 Geodata 模式，geoip.metadb / geoip.db 用于默认 MMDB 模式。")
+                if (hasMmdb && hasCountry) {
+                    append("\n当前同时存在 Country.mmdb，MMDB 模式下内核优先读取 Country.mmdb。")
+                }
+            }
+        }
+        MetaFeatureSettingsActivity.GeoImportType.Country -> {
+            val hasGeoIpMmdb = geoStatus.geoIpFiles.any { it.formatTag == "MMDB" }
+            if (hasGeoIpMmdb) {
+                "MMDB 模式下内核会优先读取 Country.mmdb，与 geoip.metadb 作用相同，可按需保留其一。"
+            } else null
+        }
+        else -> null
+    }
+
+    HudComposeDialog(onDismissRequest = onDismiss, accentColor = accent) {
+        Column(
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+            modifier = Modifier.verticalScroll(rememberScrollState())
+        ) {
+            Text(
+                text = stringResource(titleRes),
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.onSurface,
+            )
+
+            // ── 1. 已安装文件 ──
+            if (files.isEmpty()) {
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(48.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(ext.recessedSurface.copy(alpha = 0.7f))
+                ) {
+                    Text(
+                        text = "当前未安装，可在下方直接点击下载",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            } else {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    files.forEach { entry ->
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(ext.recessedSurface)
+                                .border(0.8.dp, ext.cardBorder, RoundedCornerShape(10.dp))
+                                .padding(start = 12.dp, end = 6.dp, top = 8.dp, bottom = 8.dp)
+                        ) {
+                            Column(
+                                verticalArrangement = Arrangement.spacedBy(2.dp),
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Text(
+                                        text = entry.name,
+                                        style = HudMonoTextStyle.copy(
+                                            fontSize = 12.5.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                        ),
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                    if (entry.formatTag != null) {
+                                        Text(
+                                            text = entry.formatTag,
+                                            style = MaterialTheme.typography.labelSmall.copy(
+                                                fontSize = 10.sp,
+                                                fontWeight = FontWeight.SemiBold,
+                                            ),
+                                            color = accent,
+                                            modifier = Modifier
+                                                .clip(RoundedCornerShape(5.dp))
+                                                .background(accent.copy(alpha = if (ext.isDark) 0.16f else 0.11f))
+                                                .padding(horizontal = 5.dp, vertical = 1.dp)
+                                        )
+                                    }
+                                }
+                                Text(
+                                    text = "${entry.sizeText} · ${entry.timeText}",
+                                    style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.5.sp),
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                            IconButton(
+                                enabled = !isDownloading,
+                                onClick = { onDelete(entry.name) },
+                                modifier = Modifier
+                                    .size(32.dp)
+                                    .tvFocusHighlight(16)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.DeleteOutline,
+                                    contentDescription = stringResource(DesignR.string.delete),
+                                    tint = if (isDownloading) MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f) else ext.danger,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            // ── 2. 在线下载 / 更新 ──
+            Text(
+                text = "在线下载 / 更新",
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = FontWeight.SemiBold,
+                color = accent,
+            )
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                downloadPresets.forEach { preset ->
+                    val alreadyInstalled = files.any { it.name.equals(preset.fileName, ignoreCase = true) }
+                    val isThisDownloading = downloadProgress?.preset == preset
+                    val cardShape = RoundedCornerShape(10.dp)
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(cardShape)
+                            .background(
+                                if (isThisDownloading) accent.copy(alpha = if (ext.isDark) 0.16f else 0.10f)
+                                else ext.recessedSurface.copy(alpha = 0.85f)
+                            )
+                            .border(
+                                0.9.dp,
+                                if (isThisDownloading) accent.copy(alpha = 0.65f) else ext.cardBorder,
+                                cardShape
+                            )
+                            .tvFocusHighlight(10)
+                            .clickable(enabled = !isDownloading) {
+                                onDownload(preset)
+                            }
+                            .padding(horizontal = 12.dp, vertical = 9.dp)
+                    ) {
+                        Column(
+                            verticalArrangement = Arrangement.spacedBy(2.dp),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Text(
+                                    text = preset.fileName,
+                                    style = HudMonoTextStyle.copy(
+                                        fontSize = 12.5.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                    ),
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                if (preset.formatTag != null) {
+                                    Text(
+                                        text = preset.formatTag,
+                                        style = MaterialTheme.typography.labelSmall.copy(
+                                            fontSize = 10.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                        ),
+                                        color = accent,
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(5.dp))
+                                            .background(accent.copy(alpha = if (ext.isDark) 0.16f else 0.11f))
+                                            .padding(horizontal = 5.dp, vertical = 1.dp)
+                                    )
+                                }
+                            }
+                            Text(
+                                text = preset.description,
+                                style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.5.sp),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(7.dp))
+                                .background(
+                                    if (isDownloading) ext.recessedSurface
+                                    else accent.copy(alpha = if (ext.isDark) 0.18f else 0.12f)
+                                )
+                                .padding(horizontal = 8.dp, vertical = 5.dp)
+                        ) {
+                            Icon(
+                                imageVector = if (alreadyInstalled) Icons.Rounded.Refresh else Icons.Rounded.CloudDownload,
+                                contentDescription = null,
+                                tint = if (isDownloading) MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f) else accent,
+                                modifier = Modifier.size(14.dp)
+                            )
+                            Text(
+                                text = when {
+                                    isThisDownloading -> "下载中"
+                                    alreadyInstalled -> "更新"
+                                    else -> "下载"
+                                },
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontSize = 11.5.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                ),
+                                color = if (isDownloading) MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f) else accent,
+                            )
+                        }
+                    }
+                }
+            }
+
+            // ── 3. 下载进度 ──
+            if (downloadProgress != null) {
+                val frac = if (downloadProgress.totalBytes > 0L) {
+                    (downloadProgress.downloadedBytes.toFloat() / downloadProgress.totalBytes.toFloat()).coerceIn(0f, 1f)
+                } else null
+                val progressText = if (frac != null) {
+                    val pct = (frac * 100f).toInt().coerceIn(0, 100)
+                    val dlMb = String.format(Locale.US, "%.1f", downloadProgress.downloadedBytes / (1024.0 * 1024.0))
+                    val totMb = String.format(Locale.US, "%.1f", downloadProgress.totalBytes / (1024.0 * 1024.0))
+                    "$dlMb MB / $totMb MB ($pct%)"
+                } else if (downloadProgress.downloadedBytes > 0L) {
+                    val dlMb = String.format(Locale.US, "%.1f", downloadProgress.downloadedBytes / (1024.0 * 1024.0))
+                    "$dlMb MB"
+                } else {
+                    "连接中..."
+                }
+
+                Column(
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(accent.copy(alpha = if (ext.isDark) 0.12f else 0.08f))
+                        .border(0.8.dp, accent.copy(alpha = 0.4f), RoundedCornerShape(10.dp))
+                        .padding(horizontal = 12.dp, vertical = 9.dp)
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(
+                            text = "${downloadProgress.preset.fileName} · ${downloadProgress.sourceLabel}",
+                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            text = progressText,
+                            style = HudMonoTextStyle.copy(fontSize = 11.sp),
+                            color = accent,
+                        )
+                    }
+                    if (frac != null) {
+                        LinearProgressIndicator(
+                            progress = { frac },
+                            color = accent,
+                            trackColor = ext.recessedSurface,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(4.dp)
+                                .clip(RoundedCornerShape(2.dp))
+                        )
+                    } else {
+                        LinearProgressIndicator(
+                            color = accent,
+                            trackColor = ext.recessedSurface,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(4.dp)
+                                .clip(RoundedCornerShape(2.dp))
+                        )
+                    }
+                }
+            }
+
+            if (downloadError != null) {
+                Text(
+                    text = downloadError,
+                    style = MaterialTheme.typography.bodySmall.copy(
+                        fontSize = 11.5.sp,
+                        lineHeight = 16.sp,
+                    ),
+                    color = ext.danger,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(ext.danger.copy(alpha = if (ext.isDark) 0.14f else 0.09f))
+                        .padding(horizontal = 10.dp, vertical = 7.dp)
+                )
+            }
+
+            if (hintText != null) {
+                Text(
+                    text = hintText,
+                    style = MaterialTheme.typography.bodySmall.copy(
+                        fontSize = 11.5.sp,
+                        lineHeight = 16.sp,
+                    ),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                if (isDownloading) {
+                    HudModalSecondaryButton(
+                        text = stringResource(DesignR.string.cancel),
+                        tint = ext.danger,
+                        onClick = onCancelDownload
+                    )
+                } else {
+                    HudModalSecondaryButton(
+                        text = stringResource(DesignR.string.import_from_file),
+                        icon = Icons.Rounded.FileUpload,
+                        onClick = onImport
+                    )
+                    HudModalPrimaryButton(
+                        text = stringResource(DesignR.string.close),
+                        accentColor = accent,
+                        onClick = onDismiss
+                    )
+                }
             }
         }
     }

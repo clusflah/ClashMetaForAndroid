@@ -7,6 +7,7 @@ import com.github.kr328.clash.common.compat.currentProcessName
 import com.github.kr328.clash.common.log.Log
 import com.github.kr328.clash.remote.Remote
 import com.github.kr328.clash.service.util.sendServiceRecreated
+import com.github.kr328.clash.util.GeoFiles
 import com.github.kr328.clash.util.clashDir
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -52,6 +53,9 @@ class MainApplication : Application() {
     private fun extractGeoFiles() {
         clashDir.mkdirs()
 
+        // Merge legacy case-variant duplicates (e.g. GeoIP.dat + geoip.dat) before checking assets
+        GeoFiles.deduplicateCaseVariants(clashDir)
+
         val updateDate = runCatching {
             packageManager.getPackageInfo(packageName, 0).lastUpdateTime
         }.getOrDefault(0L)
@@ -65,15 +69,13 @@ class MainApplication : Application() {
 
         val prefs = getSharedPreferences("geo_assets_state", Context.MODE_PRIVATE)
         val lastExtractedUpdate = prefs.getLong("last_package_update_time", -1L)
-        val allExist = bundledAssets.all { name ->
-            val f = File(clashDir, name)
-            f.isFile && f.length() > 0L
-        }
-        if (lastExtractedUpdate == updateDate && allExist) {
+        if (lastExtractedUpdate == updateDate) {
             return
         }
 
+        var allOk = true
         for (assetName in bundledAssets) {
+            GeoFiles.removeCaseVariants(clashDir, assetName)
             val targetFile = File(clashDir, assetName)
             if (targetFile.exists() && targetFile.lastModified() < updateDate) {
                 targetFile.delete()
@@ -91,11 +93,14 @@ class MainApplication : Application() {
                         tempFile.delete()
                     }
                 }.onFailure {
+                    allOk = false
                     tempFile.delete()
                 }
             }
         }
 
-        prefs.edit().putLong("last_package_update_time", updateDate).apply()
+        if (allOk) {
+            prefs.edit().putLong("last_package_update_time", updateDate).apply()
+        }
     }
 }

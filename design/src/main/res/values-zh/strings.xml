@@ -259,12 +259,12 @@
     <string name="geox_geosite">Geosite 链接</string>
     <string name="prefer_h3">H3 优先</string>
     <string name="geox_files" >Geo 文件</string>
-    <string name="import_geoip_file">导入 GeoIP 数据库</string>
-    <string name="import_geosite_file">导入 GeoSite 数据库</string>
-    <string name="import_country_file">导入 Country 数据库</string>
-    <string name="import_asn_file">导入 ASN 数据库</string>
+    <string name="import_geoip_file">GeoIP 数据库</string>
+    <string name="import_geosite_file">GeoSite 数据库</string>
+    <string name="import_country_file">Country 数据库</string>
+    <string name="import_asn_file">ASN 数据库</string>
     <string name="press_to_import">点击导入...</string>
-    <string name="geofile_not_imported">未导入 · 点击导入...</string>
+    <string name="geofile_not_imported">未安装 · 点击下载或导入...</string>
     <string name="geofile_import_failed">导入失败</string>
     <string name="geofile_unknown_db_format">数据库类型错误</string>
     <string name="geofile_unknown_db_format_message">只支持 %1$s 格式的 Geo 数据库</string>

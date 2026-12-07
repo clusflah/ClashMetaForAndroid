@@ -12,6 +12,8 @@ import (
 	"cfa/native/tunnel"
 
 	"github.com/metacubex/mihomo/common/yaml"
+	"github.com/metacubex/mihomo/component/geodata"
+	"github.com/metacubex/mihomo/component/mmdb"
 	"github.com/metacubex/mihomo/config"
 	"github.com/metacubex/mihomo/hub"
 	"github.com/metacubex/mihomo/log"
@@ -124,6 +126,13 @@ func Load(path string) error {
 	}
 
 	logDns(rawCfg)
+
+	// Reset cached GeoIP/GeoSite/MMDB/ASN readers so newly downloaded or imported
+	// Geo databases take effect immediately when configuration reloads.
+	mmdb.ReloadIP()
+	mmdb.ReloadASN()
+	geodata.ClearGeoIPCache()
+	geodata.ClearGeoSiteCache()
 
 	cfg, err := Parse(rawCfg)
 	if err != nil {

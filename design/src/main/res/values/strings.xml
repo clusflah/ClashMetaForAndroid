@@ -345,12 +345,12 @@
     <string name="mmdb_url" translatable="false">https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/release/country.mmdb</string>
     <string name="geosite_url" translatable="false">https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/release/geosite.dat</string>
     <string name="geox_files" >Geo Files</string>
-    <string name="import_geoip_file">Import GeoIP Database</string>
-    <string name="import_geosite_file">Import GeoSite Database</string>
-    <string name="import_country_file">Import Country Database</string>
-    <string name="import_asn_file">Import ASN Database</string>
+    <string name="import_geoip_file">GeoIP Database</string>
+    <string name="import_geosite_file">GeoSite Database</string>
+    <string name="import_country_file">Country Database</string>
+    <string name="import_asn_file">ASN Database</string>
     <string name="press_to_import">Press to import...</string>
-    <string name="geofile_not_imported">Not imported · Press to import...</string>
+    <string name="geofile_not_imported">Not installed · Tap to download or import...</string>
     <string name="geofile_import_failed">Import failed</string>
     <string name="geofile_unknown_db_format">Unknown Database format</string>
     <string name="geofile_unknown_db_format_message">Only %1$s are supported</string>
