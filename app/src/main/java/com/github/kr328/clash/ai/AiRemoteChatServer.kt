@@ -310,8 +310,9 @@ body{margin:0;padding:12px 12px 96px;font-family:-apple-system,BlinkMacSystemFon
 @media(prefers-color-scheme:light){.btn-pri{color:#fff}}
 .btn-sec{background:var(--rec);color:var(--txt)}
 .bar{position:fixed;left:0;right:0;bottom:0;background:var(--card);border-top:1px solid var(--bd);padding:10px 12px}
-.bar-in{max-width:540px;margin:0 auto;display:flex;gap:8px}
-input{flex:1;padding:11px 12px;border-radius:11px;border:1px solid var(--bd);background:var(--rec);color:var(--txt);font-size:14px;outline:none}
+.bar-in{max-width:540px;margin:0 auto;display:flex;gap:8px;align-items:flex-end}
+textarea{flex:1;padding:10px 12px;border-radius:11px;border:1px solid var(--bd);background:var(--rec);color:var(--txt);font-size:14px;line-height:1.45;font-family:inherit;outline:none;resize:none;min-height:42px;max-height:160px;overflow-y:auto}
+textarea.exp{min-height:160px;max-height:48vh}
 </style>
 </head>
 <body>
@@ -333,12 +334,29 @@ input{flex:1;padding:11px 12px;border-radius:11px;border:1px solid var(--bd);bac
 </div>
 <div class="bar">
   <div class="bar-in">
-    <input id="inp" type="text" placeholder="输入或语音说出你想改的配置…" onkeydown="if(event.key==='Enter')sendMsg()">
+    <textarea id="inp" rows="1" placeholder="输入或语音说出你想改的配置…" oninput="autoResize()" onkeydown="if(event.key==='Enter'&&!event.shiftKey&&!inpExpanded){event.preventDefault();sendMsg();}"></textarea>
+    <button class="btn btn-sec" id="expBtn" style="padding:10px 10px" title="展开/收起" onclick="toggleExp()">⤢</button>
     <button class="btn btn-pri" id="sendBtn" onclick="sendMsg()">发送</button>
   </div>
 </div>
 <script>
 let lastHtml = '';
+let inpExpanded = false;
+function autoResize(){
+  const inp = document.getElementById('inp');
+  if (!inp || inpExpanded) return;
+  inp.style.height = 'auto';
+  inp.style.height = Math.min(inp.scrollHeight, 160) + 'px';
+}
+function toggleExp(){
+  const inp = document.getElementById('inp');
+  const btn = document.getElementById('expBtn');
+  inpExpanded = !inpExpanded;
+  inp.classList.toggle('exp', inpExpanded);
+  btn.textContent = inpExpanded ? '⤡' : '⤢';
+  if (inpExpanded) { inp.style.height = ''; } else { autoResize(); }
+  inp.focus();
+}
 function esc(s){return (s||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');}
 function render(d){
   document.getElementById('devSub').textContent = (d.busy ? 'AI 正在思考生成中… · ' : '已连接：') + (d.device || 'TV');
@@ -378,6 +396,7 @@ function sendMsg(){
   const v = inp.value.trim();
   if(!v) return;
   inp.value = '';
+  if (inpExpanded) toggleExp(); else autoResize();
   document.getElementById('sendBtn').disabled = true;
   document.getElementById('devSub').textContent = 'AI 正在生成安全覆写方案…';
   fetch('/api/chat/send',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({prompt:v})})

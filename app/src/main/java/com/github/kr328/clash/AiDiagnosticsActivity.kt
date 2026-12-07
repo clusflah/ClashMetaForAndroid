@@ -802,6 +802,8 @@ private fun AiDiagnosticsScreen(
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(padding)
+                    .consumeWindowInsets(padding)
+                    .imePadding()
             ) {
                 // Top Segmented Hub Switcher: [Smart Diagnostics] | [AI Config Chat]
                 Row(
@@ -1439,6 +1441,7 @@ private fun AiConfigChatPane(
     val isTv = TvDeviceInfo.isTelevisionHardware(LocalContext.current)
     val listState = rememberLazyListState()
     val compactBtnPadding = PaddingValues(horizontal = 12.dp, vertical = 11.dp)
+    var inputExpanded by remember { mutableStateOf(false) }
 
     LaunchedEffect(messages.size, sending) {
         if (messages.isNotEmpty()) {
@@ -1447,7 +1450,9 @@ private fun AiConfigChatPane(
         }
     }
 
-    Column(modifier = Modifier.fillMaxSize()) {
+    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+        val expandedFieldMaxHeight = (maxHeight * 0.56f).coerceIn(150.dp, 340.dp)
+        Column(modifier = Modifier.fillMaxSize()) {
         LazyColumn(
             state = listState,
             contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
@@ -1797,63 +1802,204 @@ private fun AiConfigChatPane(
             }
         }
 
-        // Bottom Input Bar (TV Confirm-to-Edit + Phone QR Scan-to-Chat button)
+        // Bottom Input Bar (Auto-expanding multi-line + Explicit Expand/Collapse + TV Confirm-to-Edit)
         Surface(
             color = ext.cardSurfaceElevated,
             border = BorderStroke(0.8.dp, ext.cardBorder),
-            modifier = Modifier.fillMaxWidth()
+            modifier = Modifier
+                .fillMaxWidth()
+                .animateContentSize(spring(stiffness = Spring.StiffnessMediumLow))
         ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 12.dp, vertical = 8.dp)
-            ) {
-                if (isTv) {
-                    IconButton(
-                        onClick = onOpenPhoneQrChat,
+            if (inputExpanded) {
+                Column(
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp, vertical = 10.dp)
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(
+                            text = stringResource(DesignR.string.opt_ai_chat_input_expanded_title),
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            color = ext.accentCyan,
+                            modifier = Modifier.weight(1f)
+                        )
+                        if (inputText.isNotEmpty()) {
+                            Text(
+                                text = "${inputText.length}",
+                                style = HudMonoTextStyle.copy(fontSize = 11.sp),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            IconButton(
+                                onClick = { onInputChange("") },
+                                modifier = Modifier
+                                    .size(32.dp)
+                                    .tvFocusHighlight(10)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Clear,
+                                    contentDescription = stringResource(DesignR.string.opt_ai_chat_clear_input),
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(17.dp)
+                                )
+                            }
+                        }
+                        IconButton(
+                            onClick = { inputExpanded = false },
+                            modifier = Modifier
+                                .size(32.dp)
+                                .tvFocusHighlight(10)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.CloseFullscreen,
+                                contentDescription = stringResource(DesignR.string.opt_ai_chat_collapse_input),
+                                tint = ext.accentCyan,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                    }
+
+                    TvOutlinedTextField(
+                        value = inputText,
+                        onValueChange = onInputChange,
+                        placeholder = {
+                            Text(text = stringResource(DesignR.string.opt_ai_chat_input_hint))
+                        },
+                        singleLine = false,
+                        minLines = 6,
+                        maxLines = 14,
+                        shape = RoundedCornerShape(12.dp),
                         modifier = Modifier
-                            .size(42.dp)
+                            .fillMaxWidth()
+                            .heightIn(max = expandedFieldMaxHeight)
+                    )
+
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        if (isTv) {
+                            IconButton(
+                                onClick = onOpenPhoneQrChat,
+                                modifier = Modifier
+                                    .size(40.dp)
+                                    .tvFocusHighlight(12)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.QrCode2,
+                                    contentDescription = stringResource(DesignR.string.opt_ai_chat_qr_btn),
+                                    tint = ext.accentCyan
+                                )
+                            }
+                        }
+                        Spacer(Modifier.weight(1f))
+                        val sendInt = remember { MutableInteractionSource() }
+                        Button(
+                            onClick = {
+                                inputExpanded = false
+                                onSend(inputText)
+                            },
+                            enabled = !sending && inputText.isNotBlank(),
+                            interactionSource = sendInt,
+                            contentPadding = PaddingValues(horizontal = 18.dp, vertical = 10.dp),
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier
+                                .pressScale(sendInt, 0.95f)
+                                .tvFocusHighlight(12)
+                        ) {
+                            Icon(
+                                Icons.AutoMirrored.Rounded.Send,
+                                contentDescription = null,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Spacer(Modifier.width(6.dp))
+                            Text(text = stringResource(DesignR.string.opt_ai_chat_send))
+                        }
+                    }
+                }
+            } else {
+                Row(
+                    verticalAlignment = Alignment.Bottom,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 10.dp, vertical = 8.dp)
+                ) {
+                    if (isTv) {
+                        IconButton(
+                            onClick = onOpenPhoneQrChat,
+                            modifier = Modifier
+                                .padding(bottom = 4.dp)
+                                .size(40.dp)
+                                .tvFocusHighlight(12)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.QrCode2,
+                                contentDescription = stringResource(DesignR.string.opt_ai_chat_qr_btn),
+                                tint = ext.accentCyan
+                            )
+                        }
+                    }
+
+                    TvOutlinedTextField(
+                        value = inputText,
+                        onValueChange = onInputChange,
+                        placeholder = {
+                            Text(
+                                text = stringResource(DesignR.string.opt_ai_chat_input_hint),
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        },
+                        singleLine = false,
+                        minLines = 1,
+                        maxLines = 5,
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.weight(1f)
+                    )
+
+                    IconButton(
+                        onClick = { inputExpanded = true },
+                        modifier = Modifier
+                            .padding(bottom = 4.dp)
+                            .size(38.dp)
+                            .tvFocusHighlight(10)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.OpenInFull,
+                            contentDescription = stringResource(DesignR.string.opt_ai_chat_expand_input),
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(19.dp)
+                        )
+                    }
+
+                    val sendInt = remember { MutableInteractionSource() }
+                    Button(
+                        onClick = { onSend(inputText) },
+                        enabled = !sending && inputText.isNotBlank(),
+                        interactionSource = sendInt,
+                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier
+                            .padding(bottom = 2.dp)
+                            .pressScale(sendInt, 0.95f)
                             .tvFocusHighlight(12)
                     ) {
                         Icon(
-                            imageVector = Icons.Rounded.QrCode2,
-                            contentDescription = stringResource(DesignR.string.opt_ai_chat_qr_btn),
-                            tint = ext.accentCyan
+                            Icons.AutoMirrored.Rounded.Send,
+                            contentDescription = stringResource(DesignR.string.opt_ai_chat_send),
+                            modifier = Modifier.size(17.dp)
                         )
                     }
                 }
-
-                TvOutlinedTextField(
-                    value = inputText,
-                    onValueChange = onInputChange,
-                    placeholder = {
-                        Text(
-                            text = stringResource(DesignR.string.opt_ai_chat_input_hint),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    },
-                    singleLine = true,
-                    shape = RoundedCornerShape(12.dp),
-                    modifier = Modifier.weight(1f)
-                )
-
-                val sendInt = remember { MutableInteractionSource() }
-                Button(
-                    onClick = { onSend(inputText) },
-                    enabled = !sending && inputText.isNotBlank(),
-                    interactionSource = sendInt,
-                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
-                    shape = RoundedCornerShape(12.dp),
-                    modifier = Modifier
-                        .pressScale(sendInt, 0.95f)
-                        .tvFocusHighlight(12)
-                ) {
-                    Icon(Icons.AutoMirrored.Rounded.Send, contentDescription = stringResource(DesignR.string.opt_ai_chat_send), modifier = Modifier.size(17.dp))
-                }
             }
+        }
         }
     }
 }

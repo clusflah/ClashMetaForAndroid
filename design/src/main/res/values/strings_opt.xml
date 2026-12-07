@@ -847,6 +847,10 @@
     <string name="opt_ai_chat_welcome_desc">Sends only proxy group names and Extended Override schema — never reads or uploads raw proxy server IPs, ports, UUIDs, passwords, or subscription URLs. Includes bidirectional redaction, kernel YAML validation, diff preview, and 1-click undo.</string>
     <string name="opt_ai_chat_input_hint">Describe config changes (e.g. route Netflix to HK, block QUIC, direct LAN NAS)…</string>
     <string name="opt_ai_chat_send">Send</string>
+    <string name="opt_ai_chat_expand_input">Expand input</string>
+    <string name="opt_ai_chat_collapse_input">Collapse input</string>
+    <string name="opt_ai_chat_clear_input">Clear input</string>
+    <string name="opt_ai_chat_input_expanded_title">Full Input Editor</string>
     <string name="opt_ai_chat_qr_btn">Phone QR Chat</string>
     <string name="opt_ai_chat_qr_title">Phone Scan-to-Chat Assistant</string>
     <string name="opt_ai_chat_qr_desc">Scan on the same LAN to type or dictate config changes from your phone, preview diffs, and apply or undo live</string>

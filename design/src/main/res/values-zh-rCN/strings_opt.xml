@@ -847,6 +847,10 @@
     <string name="opt_ai_chat_welcome_desc">仅传递策略组名称与扩展覆写结构，绝不读取或上传原始订阅节点的服务器 IP、端口、UUID、密码与订阅链接；自动完成双向脱敏还原、内核语法预检，确认后才生效并支持一键回退。</string>
     <string name="opt_ai_chat_input_hint">输入配置需求（如：把奈飞走香港、禁用QUIC、192.168.1.50直连）…</string>
     <string name="opt_ai_chat_send">发送</string>
+    <string name="opt_ai_chat_expand_input">展开输入框</string>
+    <string name="opt_ai_chat_collapse_input">收起输入框</string>
+    <string name="opt_ai_chat_clear_input">清空输入</string>
+    <string name="opt_ai_chat_input_expanded_title">完整内容输入</string>
     <string name="opt_ai_chat_qr_btn">手机扫码对话</string>
     <string name="opt_ai_chat_qr_title">手机扫码同屏对话改配置</string>
     <string name="opt_ai_chat_qr_desc">手机扫码后可直接打字或语音输入配置需求，在手机与电视上同步预览变更并一键应用或回退</string>

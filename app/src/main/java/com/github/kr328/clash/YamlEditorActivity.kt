@@ -38,6 +38,7 @@ import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.stringResource
@@ -469,6 +470,8 @@ private fun YamlEditorScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(padding)
+                .consumeWindowInsets(padding)
+                .imePadding()
         ) {
             if (!readOnly) {
                 Row(
@@ -582,10 +585,11 @@ private fun YamlEditorScreen(
                 var lastViewportHeightPx by remember { mutableFloatStateOf(0f) }
                 var pendingArrowScroll by remember { mutableStateOf(false) }
                 val isEditorFocused = if (tvMode) tvEditing else directFocused
+                val currentIsEditorFocused by rememberUpdatedState(isEditorFocused)
                 val rowVertPadPx = with(density) { 6.dp.toPx() }
                 val fieldVertPadPx = with(density) { 4.dp.toPx() }
                 val editorTopOffsetPx = rowVertPadPx + fieldVertPadPx
-                val vertMarginPx = with(density) { 24.dp.toPx() }
+                val vertMarginPx = with(density) { 36.dp.toPx() }
                 val horizMarginPx = with(density) { 24.dp.toPx() }
 
                 suspend fun ensureCursorVisible(onlyScrollDownIfCovered: Boolean = false) {
@@ -648,16 +652,29 @@ private fun YamlEditorScreen(
                 LaunchedEffect(value.selection) {
                     if (pendingArrowScroll) {
                         pendingArrowScroll = false
-                        if (isEditorFocused) {
+                        if (currentIsEditorFocused) {
                             ensureCursorVisible(onlyScrollDownIfCovered = false)
                         }
+                    } else if (currentIsEditorFocused && imeVisible) {
+                        ensureCursorVisible(onlyScrollDownIfCovered = true)
                     }
                 }
 
-                LaunchedEffect(viewportHeightPx, imeVisible) {
-                    val prevH = lastViewportHeightPx
-                    lastViewportHeightPx = viewportHeightPx
-                    if (isEditorFocused && prevH > 0f && viewportHeightPx > 0f && viewportHeightPx < prevH - 1f) {
+                // Track viewport shrink frame-by-frame as the IME animates open (without cancelling
+                // mid-animation) so a line tapped in the lower half rises smoothly above the keyboard.
+                LaunchedEffect(Unit) {
+                    snapshotFlow { viewportHeightPx }
+                        .collect { curH ->
+                            val prevH = lastViewportHeightPx
+                            lastViewportHeightPx = curH
+                            if (currentIsEditorFocused && prevH > 0f && curH > 0f && curH < prevH - 1f) {
+                                ensureCursorVisible(onlyScrollDownIfCovered = true)
+                            }
+                        }
+                }
+
+                LaunchedEffect(imeVisible) {
+                    if (imeVisible && currentIsEditorFocused) {
                         withFrameNanos { }
                         ensureCursorVisible(onlyScrollDownIfCovered = true)
                     }
@@ -691,13 +708,12 @@ private fun YamlEditorScreen(
                         modifier = Modifier.fillMaxSize()
                     ) {
                         val editorMinHeight = (maxHeight - 12.dp).coerceAtLeast(160.dp)
-                        val measuredViewportHeightPx = with(density) { maxHeight.toPx() }
-                        SideEffect { viewportHeightPx = measuredViewportHeightPx }
                         Row(
                             modifier = Modifier
                                 .fillMaxSize()
+                                .onSizeChanged { viewportHeightPx = it.height.toFloat() }
                                 .verticalScroll(vScroll)
-                                .padding(horizontal = 8.dp, vertical = 6.dp)
+                                .padding(start = 8.dp, end = 8.dp, top = 6.dp, bottom = 36.dp)
                         ) {
                             Box(
                                 contentAlignment = Alignment.TopEnd,

@@ -239,7 +239,8 @@
             android:name=".AiDiagnosticsActivity"
             android:configChanges="uiMode|keyboard|keyboardHidden|navigation"
             android:exported="false"
-            android:label="@string/opt_ai_diag_title" />
+            android:label="@string/opt_ai_diag_title"
+            android:windowSoftInputMode="adjustResize" />
         <activity
             android:name=".AiSettingsActivity"
             android:configChanges="uiMode|keyboard|keyboardHidden|navigation"
@@ -254,7 +255,8 @@
             android:name=".YamlEditorActivity"
             android:configChanges="uiMode|keyboard|keyboardHidden|navigation"
             android:exported="false"
-            android:label="@string/opt_yaml_editor" />
+            android:label="@string/opt_yaml_editor"
+            android:windowSoftInputMode="adjustResize" />
         <activity
             android:name=".BackupSyncActivity"
             android:configChanges="uiMode|keyboard|keyboardHidden|navigation"

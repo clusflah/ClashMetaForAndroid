@@ -847,6 +847,10 @@
     <string name="opt_ai_chat_welcome_desc">僅傳遞策略組名稱與擴充覆寫結構，絕不讀取或上傳原始訂閱節點的伺服器 IP、連接埠、UUID、密碼與訂閱連結；自動完成雙向脫敏還原、核心語法預檢，確認後才生效並支援一鍵復原。</string>
     <string name="opt_ai_chat_input_hint">輸入設定需求（如：把 Netflix 走香港、停用 QUIC、192.168.1.50 直連）…</string>
     <string name="opt_ai_chat_send">傳送</string>
+    <string name="opt_ai_chat_expand_input">展開輸入框</string>
+    <string name="opt_ai_chat_collapse_input">收合輸入框</string>
+    <string name="opt_ai_chat_clear_input">清空輸入</string>
+    <string name="opt_ai_chat_input_expanded_title">完整內容輸入</string>
     <string name="opt_ai_chat_qr_btn">手機掃碼對話</string>
     <string name="opt_ai_chat_qr_title">手機掃碼同螢幕對話改設定</string>
     <string name="opt_ai_chat_qr_desc">手機掃碼後可直接打字或語音輸入設定需求，在手機與電視上同步預覽變更並一鍵套用或復原</string>
