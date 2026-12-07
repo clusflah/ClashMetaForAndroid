@@ -19,6 +19,8 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.selection.DisableSelection
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
@@ -1267,12 +1269,13 @@ private fun DiagnoseModePane(
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             Icon(Icons.Rounded.ErrorOutline, contentDescription = null, tint = ext.danger, modifier = Modifier.size(20.dp))
-                            Text(
-                                text = errorMessage,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurface,
-                                modifier = Modifier.weight(1f)
-                            )
+                            SelectionContainer(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = errorMessage,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                            }
                         }
                         Row(
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -1572,12 +1575,14 @@ private fun AiConfigChatPane(
                             border = BorderStroke(0.9.dp, ext.accentCyan.copy(alpha = 0.55f)),
                             modifier = Modifier.widthIn(max = 520.dp)
                         ) {
-                            Text(
-                                text = msg.text,
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurface,
-                                modifier = Modifier.padding(horizontal = 13.dp, vertical = 10.dp)
-                            )
+                            SelectionContainer {
+                                Text(
+                                    text = msg.text,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    modifier = Modifier.padding(horizontal = 13.dp, vertical = 10.dp)
+                                )
+                            }
                         }
                     }
                 } else {
@@ -1586,146 +1591,152 @@ private fun AiConfigChatPane(
                         highlighted = msg.proposal != null && !msg.applied,
                         modifier = Modifier.fillMaxWidth()
                     ) {
-                        Column(
-                            modifier = Modifier.padding(14.dp),
-                            verticalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
-                            Text(
-                                text = msg.text,
-                                style = MaterialTheme.typography.bodyMedium.copy(lineHeight = 20.sp),
-                                color = MaterialTheme.colorScheme.onSurface
-                            )
+                        SelectionContainer {
+                            Column(
+                                modifier = Modifier.padding(14.dp),
+                                verticalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                Text(
+                                    text = msg.text,
+                                    style = MaterialTheme.typography.bodyMedium.copy(lineHeight = 20.sp),
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
 
-                            if (msg.toolTraces.isNotEmpty()) {
-                                Surface(
-                                    shape = RoundedCornerShape(9.dp),
-                                    color = ext.terminalBg,
-                                    border = BorderStroke(0.7.dp, ext.cardBorder),
-                                    modifier = Modifier.fillMaxWidth()
-                                ) {
-                                    Column(
-                                        modifier = Modifier.padding(8.dp),
-                                        verticalArrangement = Arrangement.spacedBy(3.dp)
+                                if (msg.toolTraces.isNotEmpty()) {
+                                    Surface(
+                                        shape = RoundedCornerShape(9.dp),
+                                        color = ext.terminalBg,
+                                        border = BorderStroke(0.7.dp, ext.cardBorder),
+                                        modifier = Modifier.fillMaxWidth()
                                     ) {
-                                        msg.toolTraces.forEachIndexed { i, tr ->
-                                            Text(
-                                                text = "${i + 1}. ${tr.toolName}(${tr.argsSummary}) → ${tr.resultSummary}",
-                                                style = HudMonoTextStyle.copy(fontSize = 10.sp),
-                                                color = Color(0xFF93C5FD)
-                                            )
+                                        Column(
+                                            modifier = Modifier.padding(8.dp),
+                                            verticalArrangement = Arrangement.spacedBy(3.dp)
+                                        ) {
+                                            msg.toolTraces.forEachIndexed { i, tr ->
+                                                Text(
+                                                    text = "${i + 1}. ${tr.toolName}(${tr.argsSummary}) → ${tr.resultSummary}",
+                                                    style = HudMonoTextStyle.copy(fontSize = 10.sp),
+                                                    color = Color(0xFF93C5FD)
+                                                )
+                                            }
                                         }
                                     }
                                 }
-                            }
 
-                            val prop = msg.proposal
-                            if (prop != null && prop.hasAnyMutation) {
-                                Surface(
-                                    shape = RoundedCornerShape(12.dp),
-                                    color = ext.recessedSurface,
-                                    border = BorderStroke(0.9.dp, ext.accentViolet.copy(alpha = 0.45f)),
-                                    modifier = Modifier.fillMaxWidth()
-                                ) {
-                                    Column(
-                                        modifier = Modifier.padding(12.dp),
-                                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                                val prop = msg.proposal
+                                if (prop != null && prop.hasAnyMutation) {
+                                    Surface(
+                                        shape = RoundedCornerShape(12.dp),
+                                        color = ext.recessedSurface,
+                                        border = BorderStroke(0.9.dp, ext.accentViolet.copy(alpha = 0.45f)),
+                                        modifier = Modifier.fillMaxWidth()
                                     ) {
-                                        Row(
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                            modifier = Modifier.fillMaxWidth()
+                                        Column(
+                                            modifier = Modifier.padding(12.dp),
+                                            verticalArrangement = Arrangement.spacedBy(8.dp)
                                         ) {
-                                            Text(
-                                                text = stringResource(DesignR.string.opt_ai_chat_diff_title),
-                                                style = MaterialTheme.typography.labelLarge,
-                                                fontWeight = FontWeight.Bold,
-                                                color = ext.accentCyan,
-                                                modifier = Modifier.weight(1f)
-                                            )
-                                            if (prop.yamlValidationPassed) {
-                                                HudTechBadge(
-                                                    text = stringResource(DesignR.string.opt_ai_chat_yaml_ok),
-                                                    accent = ext.success
-                                                )
-                                            }
-                                        }
-
-                                        Surface(
-                                            shape = RoundedCornerShape(9.dp),
-                                            color = ext.terminalBg,
-                                            modifier = Modifier.fillMaxWidth()
-                                        ) {
-                                            Column(
-                                                modifier = Modifier.padding(10.dp),
-                                                verticalArrangement = Arrangement.spacedBy(4.dp)
-                                            ) {
-                                                prop.diffLines.forEach { dLine ->
-                                                    val lineColor = when {
-                                                        dLine.startsWith("+") -> Color(0xFF34D399)
-                                                        dLine.startsWith("-") -> Color(0xFFFB7185)
-                                                        else -> Color(0xFF7DD3FC)
+                                            DisableSelection {
+                                                Row(
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                                    modifier = Modifier.fillMaxWidth()
+                                                ) {
+                                                    Text(
+                                                        text = stringResource(DesignR.string.opt_ai_chat_diff_title),
+                                                        style = MaterialTheme.typography.labelLarge,
+                                                        fontWeight = FontWeight.Bold,
+                                                        color = ext.accentCyan,
+                                                        modifier = Modifier.weight(1f)
+                                                    )
+                                                    if (prop.yamlValidationPassed) {
+                                                        HudTechBadge(
+                                                            text = stringResource(DesignR.string.opt_ai_chat_yaml_ok),
+                                                            accent = ext.success
+                                                        )
                                                     }
-                                                    Text(
-                                                        text = dLine,
-                                                        style = HudMonoTextStyle.copy(fontSize = 11.sp, lineHeight = 16.sp),
-                                                        color = lineColor
-                                                    )
                                                 }
                                             }
-                                        }
 
-                                        if (!prop.yamlValidationPassed && prop.validationWarning.isNotBlank()) {
-                                            Text(
-                                                text = prop.validationWarning,
-                                                style = MaterialTheme.typography.labelSmall,
-                                                color = ext.danger
-                                            )
-                                        }
-
-                                        Row(
-                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            modifier = Modifier.fillMaxWidth()
-                                        ) {
-                                            if (msg.applied && !msg.undone) {
-                                                HudTechBadge(
-                                                    text = "✓ " + stringResource(DesignR.string.opt_ai_chat_btn_applied),
-                                                    accent = ext.success
-                                                )
-                                                Spacer(Modifier.weight(1f))
-                                                OutlinedButton(
-                                                    onClick = onUndo,
-                                                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
-                                                    shape = RoundedCornerShape(10.dp),
-                                                    modifier = Modifier.tvFocusHighlight(10)
+                                            Surface(
+                                                shape = RoundedCornerShape(9.dp),
+                                                color = ext.terminalBg,
+                                                modifier = Modifier.fillMaxWidth()
+                                            ) {
+                                                Column(
+                                                    modifier = Modifier.padding(10.dp),
+                                                    verticalArrangement = Arrangement.spacedBy(4.dp)
                                                 ) {
-                                                    Icon(Icons.Rounded.Undo, contentDescription = null, modifier = Modifier.size(15.dp))
-                                                    Spacer(Modifier.width(4.dp))
-                                                    Text(
-                                                        text = stringResource(DesignR.string.opt_ai_chat_btn_undo),
-                                                        maxLines = 1,
-                                                        overflow = TextOverflow.Ellipsis
-                                                    )
+                                                    prop.diffLines.forEach { dLine ->
+                                                        val lineColor = when {
+                                                            dLine.startsWith("+") -> Color(0xFF34D399)
+                                                            dLine.startsWith("-") -> Color(0xFFFB7185)
+                                                            else -> Color(0xFF7DD3FC)
+                                                        }
+                                                        Text(
+                                                            text = dLine,
+                                                            style = HudMonoTextStyle.copy(fontSize = 11.sp, lineHeight = 16.sp),
+                                                            color = lineColor
+                                                        )
+                                                    }
                                                 }
-                                            } else {
-                                                val appInt = remember { MutableInteractionSource() }
-                                                Button(
-                                                    onClick = { onApplyProposal(msg.id) },
-                                                    enabled = prop.yamlValidationPassed,
-                                                    interactionSource = appInt,
-                                                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 9.dp),
-                                                    shape = RoundedCornerShape(10.dp),
-                                                    modifier = Modifier
-                                                        .pressScale(appInt, 0.95f)
-                                                        .tvFocusHighlight(10)
+                                            }
+
+                                            if (!prop.yamlValidationPassed && prop.validationWarning.isNotBlank()) {
+                                                Text(
+                                                    text = prop.validationWarning,
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = ext.danger
+                                                )
+                                            }
+
+                                            DisableSelection {
+                                                Row(
+                                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    modifier = Modifier.fillMaxWidth()
                                                 ) {
-                                                    Icon(Icons.Rounded.Check, contentDescription = null, modifier = Modifier.size(16.dp))
-                                                    Spacer(Modifier.width(5.dp))
-                                                    Text(
-                                                        text = stringResource(DesignR.string.opt_ai_chat_btn_apply),
-                                                        maxLines = 1,
-                                                        overflow = TextOverflow.Ellipsis
-                                                    )
+                                                    if (msg.applied && !msg.undone) {
+                                                        HudTechBadge(
+                                                            text = "✓ " + stringResource(DesignR.string.opt_ai_chat_btn_applied),
+                                                            accent = ext.success
+                                                        )
+                                                        Spacer(Modifier.weight(1f))
+                                                        OutlinedButton(
+                                                            onClick = onUndo,
+                                                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                                                            shape = RoundedCornerShape(10.dp),
+                                                            modifier = Modifier.tvFocusHighlight(10)
+                                                        ) {
+                                                            Icon(Icons.Rounded.Undo, contentDescription = null, modifier = Modifier.size(15.dp))
+                                                            Spacer(Modifier.width(4.dp))
+                                                            Text(
+                                                                text = stringResource(DesignR.string.opt_ai_chat_btn_undo),
+                                                                maxLines = 1,
+                                                                overflow = TextOverflow.Ellipsis
+                                                            )
+                                                        }
+                                                    } else {
+                                                        val appInt = remember { MutableInteractionSource() }
+                                                        Button(
+                                                            onClick = { onApplyProposal(msg.id) },
+                                                            enabled = prop.yamlValidationPassed,
+                                                            interactionSource = appInt,
+                                                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 9.dp),
+                                                            shape = RoundedCornerShape(10.dp),
+                                                            modifier = Modifier
+                                                                .pressScale(appInt, 0.95f)
+                                                                .tvFocusHighlight(10)
+                                                        ) {
+                                                            Icon(Icons.Rounded.Check, contentDescription = null, modifier = Modifier.size(16.dp))
+                                                            Spacer(Modifier.width(5.dp))
+                                                            Text(
+                                                                text = stringResource(DesignR.string.opt_ai_chat_btn_apply),
+                                                                maxLines = 1,
+                                                                overflow = TextOverflow.Ellipsis
+                                                            )
+                                                        }
+                                                    }
                                                 }
                                             }
                                         }
@@ -1773,12 +1784,14 @@ private fun AiConfigChatPane(
                         border = BorderStroke(0.9.dp, ext.danger.copy(alpha = 0.45f)),
                         modifier = Modifier.fillMaxWidth()
                     ) {
-                        Text(
-                            text = errorText,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurface,
-                            modifier = Modifier.padding(12.dp)
-                        )
+                        SelectionContainer {
+                            Text(
+                                text = errorText,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                modifier = Modifier.padding(12.dp)
+                            )
+                        }
                     }
                 }
             }
@@ -1870,167 +1883,181 @@ private fun AiDiagnosisReportCard(
             .fillMaxWidth()
             .animateContentSize(spring(stiffness = Spring.StiffnessMediumLow))
     ) {
-        Column(
-            modifier = Modifier.padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                modifier = Modifier.fillMaxWidth()
+        SelectionContainer {
+            Column(
+                modifier = Modifier.padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                HudIconBadge(icon = sevIcon, tint = sevColor)
-                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                    Text(
-                        text = report.headline,
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        HudTechBadge(text = sevLabel, accent = sevColor)
-                        HudTechBadge(
-                            text = stringResource(DesignR.string.opt_ai_confidence_fmt, report.confidence),
-                            accent = ext.accentCyan
-                        )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    HudIconBadge(icon = sevIcon, tint = sevColor)
+                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
                         Text(
-                            text = "$routeText · ${report.latencyMs}ms",
-                            style = HudMonoTextStyle.copy(fontSize = 10.5.sp),
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
+                            text = report.headline,
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onSurface
                         )
-                    }
-                }
-            }
-
-            Surface(
-                shape = RoundedCornerShape(12.dp),
-                color = ext.recessedSurface,
-                border = BorderStroke(0.8.dp, ext.cardBorder),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Text(
-                    text = report.rootCause,
-                    style = MaterialTheme.typography.bodyMedium.copy(lineHeight = 21.sp),
-                    color = MaterialTheme.colorScheme.onSurface,
-                    modifier = Modifier.padding(12.dp)
-                )
-            }
-
-            if (report.toolTraces.isNotEmpty()) {
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text(
-                        text = stringResource(DesignR.string.opt_ai_tool_trace_title, report.toolTraces.size),
-                        style = MaterialTheme.typography.labelLarge,
-                        fontWeight = FontWeight.SemiBold,
-                        color = ext.accentCyan
-                    )
-                    Surface(
-                        shape = RoundedCornerShape(10.dp),
-                        color = ext.terminalBg,
-                        border = BorderStroke(0.8.dp, ext.cardBorder),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Column(
-                            modifier = Modifier.padding(10.dp),
-                            verticalArrangement = Arrangement.spacedBy(4.dp)
-                        ) {
-                            report.toolTraces.forEachIndexed { i, tr ->
+                        DisableSelection {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                HudTechBadge(text = sevLabel, accent = sevColor)
+                                HudTechBadge(
+                                    text = stringResource(DesignR.string.opt_ai_confidence_fmt, report.confidence),
+                                    accent = ext.accentCyan
+                                )
                                 Text(
-                                    text = "${i + 1}. ${tr.toolName}(${tr.argsSummary}) → ${tr.resultSummary} [${tr.durationMs}ms]",
-                                    style = HudMonoTextStyle.copy(fontSize = 10.5.sp, lineHeight = 15.sp),
-                                    color = Color(0xFF93C5FD)
+                                    text = "$routeText · ${report.latencyMs}ms",
+                                    style = HudMonoTextStyle.copy(fontSize = 10.5.sp),
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
                                 )
                             }
                         }
                     }
                 }
-            }
 
-            if (report.evidence.isNotEmpty()) {
-                Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = ext.recessedSurface,
+                    border = BorderStroke(0.8.dp, ext.cardBorder),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
                     Text(
-                        text = stringResource(DesignR.string.opt_ai_evidence_title),
-                        style = MaterialTheme.typography.labelLarge,
-                        fontWeight = FontWeight.SemiBold,
-                        color = ext.accentCyan
+                        text = report.rootCause,
+                        style = MaterialTheme.typography.bodyMedium.copy(lineHeight = 21.sp),
+                        color = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.padding(12.dp)
                     )
-                    report.evidence.forEach { ev ->
-                        Row(
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Text("•", color = ext.accentCyan, fontWeight = FontWeight.Bold)
+                }
+
+                if (report.toolTraces.isNotEmpty()) {
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        DisableSelection {
                             Text(
-                                text = ev,
-                                style = HudMonoTextStyle.copy(fontSize = 11.5.sp, lineHeight = 17.sp),
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.weight(1f)
+                                text = stringResource(DesignR.string.opt_ai_tool_trace_title, report.toolTraces.size),
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.SemiBold,
+                                color = ext.accentCyan
                             )
                         }
-                    }
-                }
-            }
-
-            if (report.suggestions.isNotEmpty()) {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(
-                        text = stringResource(DesignR.string.opt_ai_suggestions_title),
-                        style = MaterialTheme.typography.labelLarge,
-                        fontWeight = FontWeight.SemiBold,
-                        color = ext.accentCyan
-                    )
-                    report.suggestions.forEach { sug ->
-                        val actionLabel = resolveSuggestionButtonLabel(sug)
                         Surface(
-                            shape = RoundedCornerShape(12.dp),
-                            color = ext.accentViolet.copy(alpha = if (ext.isDark) 0.13f else 0.08f),
-                            border = BorderStroke(0.8.dp, ext.accentViolet.copy(alpha = 0.28f)),
+                            shape = RoundedCornerShape(10.dp),
+                            color = ext.terminalBg,
+                            border = BorderStroke(0.8.dp, ext.cardBorder),
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Column(
-                                modifier = Modifier.padding(12.dp),
-                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                                modifier = Modifier.padding(10.dp),
+                                verticalArrangement = Arrangement.spacedBy(4.dp)
                             ) {
-                                Text(
-                                    text = sug.title,
-                                    style = MaterialTheme.typography.titleSmall,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = MaterialTheme.colorScheme.onSurface
-                                )
-                                if (sug.reason.isNotBlank()) {
+                                report.toolTraces.forEachIndexed { i, tr ->
                                     Text(
-                                        text = sug.reason,
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        text = "${i + 1}. ${tr.toolName}(${tr.argsSummary}) → ${tr.resultSummary} [${tr.durationMs}ms]",
+                                        style = HudMonoTextStyle.copy(fontSize = 10.5.sp, lineHeight = 15.sp),
+                                        color = Color(0xFF93C5FD)
                                     )
                                 }
-                                if (actionLabel != null) {
-                                    val btnInt = remember { MutableInteractionSource() }
-                                    FilledTonalButton(
-                                        onClick = { onExecuteSuggestion(sug) },
-                                        interactionSource = btnInt,
-                                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 9.dp),
-                                        shape = RoundedCornerShape(10.dp),
-                                        modifier = Modifier
-                                            .pressScale(btnInt, 0.95f)
-                                            .tvFocusHighlight(10)
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Rounded.AutoFixHigh,
-                                            contentDescription = null,
-                                            modifier = Modifier.size(16.dp)
-                                        )
-                                        Spacer(Modifier.width(5.dp))
+                            }
+                        }
+                    }
+                }
+
+                if (report.evidence.isNotEmpty()) {
+                    Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                        DisableSelection {
+                            Text(
+                                text = stringResource(DesignR.string.opt_ai_evidence_title),
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.SemiBold,
+                                color = ext.accentCyan
+                            )
+                        }
+                        report.evidence.forEach { ev ->
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                DisableSelection {
+                                    Text("•", color = ext.accentCyan, fontWeight = FontWeight.Bold)
+                                }
+                                Text(
+                                    text = ev,
+                                    style = HudMonoTextStyle.copy(fontSize = 11.5.sp, lineHeight = 17.sp),
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.weight(1f)
+                                )
+                            }
+                        }
+                    }
+                }
+
+                if (report.suggestions.isNotEmpty()) {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        DisableSelection {
+                            Text(
+                                text = stringResource(DesignR.string.opt_ai_suggestions_title),
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.SemiBold,
+                                color = ext.accentCyan
+                            )
+                        }
+                        report.suggestions.forEach { sug ->
+                            val actionLabel = resolveSuggestionButtonLabel(sug)
+                            Surface(
+                                shape = RoundedCornerShape(12.dp),
+                                color = ext.accentViolet.copy(alpha = if (ext.isDark) 0.13f else 0.08f),
+                                border = BorderStroke(0.8.dp, ext.accentViolet.copy(alpha = 0.28f)),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(12.dp),
+                                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Text(
+                                        text = sug.title,
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = MaterialTheme.colorScheme.onSurface
+                                    )
+                                    if (sug.reason.isNotBlank()) {
                                         Text(
-                                            text = actionLabel,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
+                                            text = sug.reason,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
                                         )
+                                    }
+                                    if (actionLabel != null) {
+                                        DisableSelection {
+                                            val btnInt = remember { MutableInteractionSource() }
+                                            FilledTonalButton(
+                                                onClick = { onExecuteSuggestion(sug) },
+                                                interactionSource = btnInt,
+                                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 9.dp),
+                                                shape = RoundedCornerShape(10.dp),
+                                                modifier = Modifier
+                                                    .pressScale(btnInt, 0.95f)
+                                                    .tvFocusHighlight(10)
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Rounded.AutoFixHigh,
+                                                    contentDescription = null,
+                                                    modifier = Modifier.size(16.dp)
+                                                )
+                                                Spacer(Modifier.width(5.dp))
+                                                Text(
+                                                    text = actionLabel,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                            }
+                                        }
                                     }
                                 }
                             }
@@ -2249,11 +2276,13 @@ private fun SanitizedPayloadPreviewDialog(
                     .verticalScroll(rememberScrollState())
                     .padding(10.dp)
             ) {
-                Text(
-                    text = jsonText,
-                    style = HudMonoTextStyle.copy(fontSize = 10.5.sp, lineHeight = 15.sp),
-                    color = Color(0xFFE2E8F0)
-                )
+                SelectionContainer {
+                    Text(
+                        text = jsonText,
+                        style = HudMonoTextStyle.copy(fontSize = 10.5.sp, lineHeight = 15.sp),
+                        color = Color(0xFFE2E8F0)
+                    )
+                }
             }
 
             Row(

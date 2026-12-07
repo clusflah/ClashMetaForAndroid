@@ -301,10 +301,10 @@ body{margin:0;padding:12px 12px 96px;font-family:-apple-system,BlinkMacSystemFon
 .hdr{background:var(--card);border:1px solid var(--bd);border-radius:14px;padding:12px 14px;margin-bottom:10px;display:flex;justify-content:space-between;align-items:center}
 .chips{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:10px}
 .chip{padding:6px 10px;border-radius:9px;border:1px solid var(--bd);background:var(--card);color:var(--txt);font-size:12px;cursor:pointer}
-.msg{border-radius:14px;padding:12px 14px;margin-bottom:10px;font-size:13.5px;line-height:1.55;word-break:break-word}
+.msg{border-radius:14px;padding:12px 14px;margin-bottom:10px;font-size:13.5px;line-height:1.55;word-break:break-word;user-select:text;-webkit-user-select:text}
 .msg.u{background:rgba(0,229,255,.14);border:1px solid var(--cy);margin-left:28px}
 .msg.a{background:var(--card);border:1px solid var(--bd);margin-right:16px}
-.diff{margin-top:9px;padding:9px 10px;border-radius:10px;background:var(--rec);border:1px solid var(--bd);font-family:monospace;font-size:11.5px;white-space:pre-wrap}
+.diff{margin-top:9px;padding:9px 10px;border-radius:10px;background:var(--rec);border:1px solid var(--bd);font-family:monospace;font-size:11.5px;white-space:pre-wrap;user-select:text;-webkit-user-select:text}
 .btn{padding:9px 13px;border-radius:10px;border:1px solid var(--bd);font-size:13px;font-weight:700;cursor:pointer}
 .btn-pri{background:var(--cy);color:#031720;border-color:var(--cy)}
 @media(prefers-color-scheme:light){.btn-pri{color:#fff}}
@@ -338,6 +338,7 @@ input{flex:1;padding:11px 12px;border-radius:11px;border:1px solid var(--bd);bac
   </div>
 </div>
 <script>
+let lastHtml = '';
 function esc(s){return (s||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');}
 function render(d){
   document.getElementById('devSub').textContent = (d.busy ? 'AI 正在思考生成中… · ' : '已连接：') + (d.device || 'TV');
@@ -345,24 +346,29 @@ function render(d){
   document.getElementById('sendBtn').disabled = !!d.busy;
   const box = document.getElementById('chatBox');
   const msgs = d.messages || [];
+  let html;
   if (!msgs.length) {
-    box.innerHTML = '<div class="msg a" style="color:var(--sub)">只传递策略组名与扩展覆写摘要，绝不读取节点密码、UUID 或服务器真实 IP。请在下方输入你的配置需求。</div>';
-    return;
-  }
-  box.innerHTML = msgs.map(m => {
-    let extra = '';
-    if (m.hasProposal && m.diffLines && m.diffLines.length) {
-      extra += '<div class="diff">' + esc(m.diffLines.join('\n')) + '</div>';
-      extra += '<div style="margin-top:8px">';
-      if (m.applied && !m.undone) {
-        extra += '<span style="color:var(--ok);font-size:12px;font-weight:700">✓ 已应用生效</span>';
-      } else {
-        extra += '<button class="btn btn-pri" style="padding:7px 12px;font-size:12.5px" onclick="doApply(\''+m.id+'\')">✓ 确认应用修改</button>';
+    html = '<div class="msg a" style="color:var(--sub)">只传递策略组名与扩展覆写摘要，绝不读取节点密码、UUID 或服务器真实 IP。请在下方输入你的配置需求。</div>';
+  } else {
+    html = msgs.map(m => {
+      let extra = '';
+      if (m.hasProposal && m.diffLines && m.diffLines.length) {
+        extra += '<div class="diff">' + esc(m.diffLines.join('\n')) + '</div>';
+        extra += '<div style="margin-top:8px">';
+        if (m.applied && !m.undone) {
+          extra += '<span style="color:var(--ok);font-size:12px;font-weight:700">✓ 已应用生效</span>';
+        } else {
+          extra += '<button class="btn btn-pri" style="padding:7px 12px;font-size:12.5px" onclick="doApply(\''+m.id+'\')">✓ 确认应用修改</button>';
+        }
+        extra += '</div>';
       }
-      extra += '</div>';
-    }
-    return '<div class="msg '+(m.isUser?'u':'a')+'"><div>'+esc(m.text).replace(/\n/g,'<br>')+'</div>'+extra+'</div>';
-  }).join('');
+      return '<div class="msg '+(m.isUser?'u':'a')+'"><div>'+esc(m.text).replace(/\n/g,'<br>')+'</div>'+extra+'</div>';
+    }).join('');
+  }
+  if (html !== lastHtml) {
+    lastHtml = html;
+    box.innerHTML = html;
+  }
 }
 function poll(){fetch('/api/chat/state').then(r=>r.json()).then(render).catch(()=>{});}
 setInterval(poll, 2500); poll();

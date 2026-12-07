@@ -6,9 +6,12 @@ import android.net.Uri
 import android.os.Bundle
 import android.widget.Toast
 import androidx.activity.compose.setContent
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.focusable
+import androidx.compose.foundation.gestures.BringIntoViewSpec
+import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
@@ -28,16 +31,19 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -51,6 +57,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlin.math.roundToInt
 import com.github.kr328.clash.common.util.intent
 import com.github.kr328.clash.design.R as DesignR
 import com.github.kr328.clash.ui.BaseComposeActivity
@@ -347,7 +354,23 @@ private class YamlHighlightTransformation(
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@OptIn(ExperimentalFoundationApi::class)
+private val EditorNoOpBringIntoViewSpec = object : BringIntoViewSpec {
+    override fun calculateScrollDistance(offset: Float, size: Float, containerSize: Float): Float = 0f
+}
+
+private fun isEditorNavKeyCode(keyCode: Int): Boolean {
+    return keyCode == android.view.KeyEvent.KEYCODE_DPAD_UP ||
+        keyCode == android.view.KeyEvent.KEYCODE_DPAD_DOWN ||
+        keyCode == android.view.KeyEvent.KEYCODE_DPAD_LEFT ||
+        keyCode == android.view.KeyEvent.KEYCODE_DPAD_RIGHT ||
+        keyCode == android.view.KeyEvent.KEYCODE_MOVE_HOME ||
+        keyCode == android.view.KeyEvent.KEYCODE_MOVE_END ||
+        keyCode == android.view.KeyEvent.KEYCODE_PAGE_UP ||
+        keyCode == android.view.KeyEvent.KEYCODE_PAGE_DOWN
+}
+
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class, ExperimentalFoundationApi::class)
 @Composable
 private fun YamlEditorScreen(
     title: String,
@@ -538,6 +561,7 @@ private fun YamlEditorScreen(
                     }
                 }
                 val keyboardController = LocalSoftwareKeyboardController.current
+                val density = LocalDensity.current
                 val imeVisible = WindowInsets.isImeVisible
                 var directFocused by remember(readOnly) { mutableStateOf(false) }
                 val tvMode = LocalTvConfirmEditMode.current && !readOnly && !directFocused
@@ -548,6 +572,96 @@ private fun YamlEditorScreen(
                 var sawImeOpen by remember(tvEditing) { mutableStateOf(false) }
                 val outerFocus = remember { FocusRequester() }
                 val innerFocus = remember { FocusRequester() }
+
+                val currentValue by rememberUpdatedState(value)
+                val currentOnValueChange by rememberUpdatedState(onValueChange)
+                var textLayoutResult by remember { mutableStateOf<TextLayoutResult?>(null) }
+                var viewportHeightPx by remember { mutableFloatStateOf(0f) }
+                var viewportWidthPx by remember { mutableFloatStateOf(0f) }
+                var lastKnownText by remember { mutableStateOf(value.text) }
+                var lastViewportHeightPx by remember { mutableFloatStateOf(0f) }
+                var pendingArrowScroll by remember { mutableStateOf(false) }
+                val isEditorFocused = if (tvMode) tvEditing else directFocused
+                val rowVertPadPx = with(density) { 6.dp.toPx() }
+                val fieldVertPadPx = with(density) { 4.dp.toPx() }
+                val editorTopOffsetPx = rowVertPadPx + fieldVertPadPx
+                val vertMarginPx = with(density) { 24.dp.toPx() }
+                val horizMarginPx = with(density) { 24.dp.toPx() }
+
+                suspend fun ensureCursorVisible(onlyScrollDownIfCovered: Boolean = false) {
+                    val layout = textLayoutResult ?: return
+                    if (viewportHeightPx <= 0f || viewportWidthPx <= 0f) return
+                    val textLen = layout.layoutInput.text.length
+                    val offset = currentValue.selection.end.coerceIn(0, textLen)
+                    val cursorRect = runCatching { layout.getCursorRect(offset) }.getOrNull() ?: return
+
+                    val cursorTop = editorTopOffsetPx + cursorRect.top
+                    val cursorBottom = editorTopOffsetPx + cursorRect.bottom
+                    val curV = vScroll.value.toFloat()
+                    val targetV = when {
+                        cursorBottom > curV + viewportHeightPx - vertMarginPx &&
+                            (!onlyScrollDownIfCovered || cursorTop >= curV) -> {
+                            (cursorBottom - viewportHeightPx + vertMarginPx).roundToInt()
+                        }
+                        !onlyScrollDownIfCovered && cursorTop < curV + vertMarginPx -> {
+                            (cursorTop - vertMarginPx).roundToInt()
+                        }
+                        else -> null
+                    }
+                    if (targetV != null) {
+                        val clampedV = targetV.coerceIn(0, vScroll.maxValue)
+                        if (clampedV != vScroll.value) {
+                            vScroll.scrollTo(clampedV)
+                        }
+                    }
+
+                    if (!onlyScrollDownIfCovered) {
+                        val curH = hScroll.value.toFloat()
+                        val targetH = when {
+                            cursorRect.right > curH + viewportWidthPx - horizMarginPx -> {
+                                (cursorRect.right - viewportWidthPx + horizMarginPx).roundToInt()
+                            }
+                            cursorRect.left < curH + horizMarginPx -> {
+                                (cursorRect.left - horizMarginPx).roundToInt()
+                            }
+                            else -> null
+                        }
+                        if (targetH != null) {
+                            val clampedH = targetH.coerceIn(0, hScroll.maxValue)
+                            if (clampedH != hScroll.value) {
+                                hScroll.scrollTo(clampedH)
+                            }
+                        }
+                    }
+                }
+
+                LaunchedEffect(value.text) {
+                    if (value.text != lastKnownText) {
+                        lastKnownText = value.text
+                        if (isEditorFocused) {
+                            withFrameNanos { }
+                            ensureCursorVisible(onlyScrollDownIfCovered = false)
+                        }
+                    }
+                }
+
+                LaunchedEffect(value.selection) {
+                    if (pendingArrowScroll) {
+                        pendingArrowScroll = false
+                        if (isEditorFocused) {
+                            ensureCursorVisible(onlyScrollDownIfCovered = false)
+                        }
+                    }
+                }
+
+                LaunchedEffect(viewportHeightPx, imeVisible) {
+                    val prevH = lastViewportHeightPx
+                    lastViewportHeightPx = viewportHeightPx
+                    if (isEditorFocused && prevH > 0f && viewportHeightPx > 0f && viewportHeightPx < prevH - 1f) {
+                        withFrameNanos { }
+                        ensureCursorVisible(onlyScrollDownIfCovered = true)
+                    }
+                }
 
                 LaunchedEffect(tvEditing, tvMode) {
                     if (tvEditing && tvMode) {
@@ -567,126 +681,179 @@ private fun YamlEditorScreen(
                     }
                 }
 
-                BoxWithConstraints(
-                    modifier = Modifier.fillMaxSize()
-                ) {
-                    val editorMinHeight = (maxHeight - 12.dp).coerceAtLeast(160.dp)
-                    Row(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .verticalScroll(vScroll)
-                            .padding(horizontal = 8.dp, vertical = 6.dp)
+                // Disable Compose's automatic BringIntoView on the outer scroll containers:
+                // CoreTextField's focusModifier invokes bringSelectionEndIntoView with the stale
+                // pre-tap selection (initially 0,0) before setCursorOffset runs, and FocusableNode
+                // triggers scrollIntoView(null) on the whole editor bounds — either of which yanks
+                // vScroll/hScroll back to the very beginning whenever a line is tapped/selected.
+                CompositionLocalProvider(LocalBringIntoViewSpec provides EditorNoOpBringIntoViewSpec) {
+                    BoxWithConstraints(
+                        modifier = Modifier.fillMaxSize()
                     ) {
-                        Box(
-                            contentAlignment = Alignment.TopEnd,
+                        val editorMinHeight = (maxHeight - 12.dp).coerceAtLeast(160.dp)
+                        val measuredViewportHeightPx = with(density) { maxHeight.toPx() }
+                        SideEffect { viewportHeightPx = measuredViewportHeightPx }
+                        Row(
                             modifier = Modifier
-                                .heightIn(min = editorMinHeight)
-                                .background(extColors.cardSurface)
-                                .padding(horizontal = 8.dp, vertical = 4.dp)
+                                .fillMaxSize()
+                                .verticalScroll(vScroll)
+                                .padding(horizontal = 8.dp, vertical = 6.dp)
                         ) {
-                            Text(
-                                text = gutterNumbers,
-                                style = HudMonoTextStyle.copy(
-                                    fontSize = 13.sp,
-                                    lineHeight = 20.sp,
-                                    color = outlineColor,
-                                    textAlign = TextAlign.End,
-                                ),
-                                softWrap = false,
-                            )
-                        }
-
-                        Spacer(Modifier.width(8.dp))
-
-                        BoxWithConstraints(
-                            modifier = Modifier
-                                .weight(1f)
-                                .then(
-                                    if (tvMode) {
-                                        Modifier
-                                            .then(
-                                                if (outerFocused && !tvEditing) {
-                                                    Modifier.border(1.5.dp, extColors.accentCyan, RoundedCornerShape(8.dp))
-                                                } else Modifier
-                                            )
-                                            .focusRequester(outerFocus)
-                                            .onFocusChanged { outerFocused = it.isFocused }
-                                            .onPreviewKeyEvent { event ->
-                                                if (!tvEditing && outerFocused && isTvConfirmKeyCode(event.nativeKeyEvent.keyCode)) {
-                                                    when (event.type) {
-                                                        KeyEventType.KeyDown -> { confirmDown = true; true }
-                                                        KeyEventType.KeyUp -> {
-                                                            if (confirmDown) { confirmDown = false; tvEditing = true }
-                                                            true
-                                                        }
-                                                        else -> false
-                                                    }
-                                                } else false
-                                            }
-                                            .pointerInput(tvEditing) {
-                                                if (!tvEditing) detectTapGestures { tvEditing = true }
-                                            }
-                                            .focusable()
-                                    } else Modifier
-                                )
-                        ) {
-                            val editorMinWidth = maxWidth
                             Box(
+                                contentAlignment = Alignment.TopEnd,
                                 modifier = Modifier
-                                    .fillMaxWidth()
-                                    .horizontalScroll(hScroll)
+                                    .heightIn(min = editorMinHeight)
+                                    .background(extColors.cardSurface)
+                                    .padding(horizontal = 8.dp, vertical = 4.dp)
                             ) {
-                                BasicTextField(
-                                    value = value,
-                                    onValueChange = onValueChange,
-                                    readOnly = readOnly,
-                                    textStyle = HudMonoTextStyle.copy(
+                                Text(
+                                    text = gutterNumbers,
+                                    style = HudMonoTextStyle.copy(
                                         fontSize = 13.sp,
                                         lineHeight = 20.sp,
-                                        color = MaterialTheme.colorScheme.onSurface,
+                                        color = outlineColor,
+                                        textAlign = TextAlign.End,
                                     ),
-                                    cursorBrush = SolidColor(extColors.accentCyan),
-                                    visualTransformation = highlight,
-                                    modifier = Modifier
-                                        .widthIn(min = editorMinWidth)
-                                        .heightIn(min = editorMinHeight)
-                                        .padding(vertical = 4.dp)
-                                        .then(
-                                            if (tvMode) {
-                                                Modifier
-                                                    .focusRequester(innerFocus)
-                                                    .focusProperties { canFocus = tvEditing }
-                                                    .onFocusChanged { st ->
-                                                        if (st.isFocused) {
-                                                            hadInnerFocus = true
-                                                        } else if (hadInnerFocus && tvEditing) {
-                                                            tvEditing = false
+                                    softWrap = false,
+                                )
+                            }
+
+                            Spacer(Modifier.width(8.dp))
+
+                            BoxWithConstraints(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .then(
+                                        if (tvMode) {
+                                            Modifier
+                                                .then(
+                                                    if (outerFocused && !tvEditing) {
+                                                        Modifier.border(1.5.dp, extColors.accentCyan, RoundedCornerShape(8.dp))
+                                                    } else Modifier
+                                                )
+                                                .focusRequester(outerFocus)
+                                                .onFocusChanged { outerFocused = it.isFocused }
+                                                .onPreviewKeyEvent { event ->
+                                                    if (!tvEditing && outerFocused && isTvConfirmKeyCode(event.nativeKeyEvent.keyCode)) {
+                                                        when (event.type) {
+                                                            KeyEventType.KeyDown -> { confirmDown = true; true }
+                                                            KeyEventType.KeyUp -> {
+                                                                if (confirmDown) {
+                                                                    confirmDown = false
+                                                                    val layout = textLayoutResult
+                                                                    if (layout != null && viewportHeightPx > 0f) {
+                                                                        val curOff = currentValue.selection.end.coerceIn(0, layout.layoutInput.text.length)
+                                                                        val curRect = runCatching { layout.getCursorRect(curOff) }.getOrNull()
+                                                                        val curTop = curRect?.let { editorTopOffsetPx + it.top }
+                                                                        val curBot = curRect?.let { editorTopOffsetPx + it.bottom }
+                                                                        val visible = curTop != null && curBot != null &&
+                                                                            curBot >= vScroll.value && curTop <= vScroll.value + viewportHeightPx
+                                                                        if (!visible) {
+                                                                            val visibleY = (vScroll.value.toFloat() - editorTopOffsetPx).coerceAtLeast(0f)
+                                                                            val line = layout.getLineForVerticalPosition(visibleY)
+                                                                            val lineStart = layout.getLineStart(line).coerceIn(0, currentValue.text.length)
+                                                                            currentOnValueChange(currentValue.copy(selection = TextRange(lineStart)))
+                                                                        }
+                                                                    }
+                                                                    tvEditing = true
+                                                                }
+                                                                true
+                                                            }
+                                                            else -> false
+                                                        }
+                                                    } else false
+                                                }
+                                                .pointerInput(tvEditing) {
+                                                    if (!tvEditing) {
+                                                        detectTapGestures { tapOffset ->
+                                                            val layout = textLayoutResult
+                                                            if (layout != null) {
+                                                                val textPos = Offset(
+                                                                    x = (tapOffset.x + hScroll.value.toFloat()).coerceAtLeast(0f),
+                                                                    y = (tapOffset.y - fieldVertPadPx).coerceAtLeast(0f),
+                                                                )
+                                                                val offset = runCatching { layout.getOffsetForPosition(textPos) }
+                                                                    .getOrNull()
+                                                                    ?.coerceIn(0, currentValue.text.length)
+                                                                if (offset != null) {
+                                                                    currentOnValueChange(currentValue.copy(selection = TextRange(offset)))
+                                                                }
+                                                            }
+                                                            tvEditing = true
                                                         }
                                                     }
-                                                    .onPreviewKeyEvent { event ->
-                                                        if (event.type == KeyEventType.KeyDown) {
-                                                            when (event.nativeKeyEvent.keyCode) {
-                                                                android.view.KeyEvent.KEYCODE_ESCAPE -> {
-                                                                    keyboardController?.hide()
-                                                                    tvEditing = false
-                                                                    runCatching { outerFocus.requestFocus() }
-                                                                    true
-                                                                }
-                                                                android.view.KeyEvent.KEYCODE_BACK -> if (!imeVisible) {
-                                                                    keyboardController?.hide()
-                                                                    tvEditing = false
-                                                                    runCatching { outerFocus.requestFocus() }
-                                                                    true
-                                                                } else false
-                                                                else -> false
-                                                            }
-                                                        } else false
-                                                    }
-                                            } else {
-                                                Modifier.onFocusChanged { directFocused = it.hasFocus }
+                                                }
+                                                .focusable()
+                                        } else Modifier
+                                    )
+                            ) {
+                                val editorMinWidth = maxWidth
+                                val measuredViewportWidthPx = with(density) { maxWidth.toPx() }
+                                SideEffect { viewportWidthPx = measuredViewportWidthPx }
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .horizontalScroll(hScroll)
+                                ) {
+                                    BasicTextField(
+                                        value = value,
+                                        onValueChange = onValueChange,
+                                        readOnly = readOnly,
+                                        onTextLayout = { textLayoutResult = it },
+                                        textStyle = HudMonoTextStyle.copy(
+                                            fontSize = 13.sp,
+                                            lineHeight = 20.sp,
+                                            color = MaterialTheme.colorScheme.onSurface,
+                                        ),
+                                        cursorBrush = SolidColor(extColors.accentCyan),
+                                        visualTransformation = highlight,
+                                        modifier = Modifier
+                                            .widthIn(min = editorMinWidth)
+                                            .heightIn(min = editorMinHeight)
+                                            .padding(vertical = 4.dp)
+                                            .onPreviewKeyEvent { event ->
+                                                if (event.type == KeyEventType.KeyDown && isEditorNavKeyCode(event.nativeKeyEvent.keyCode)) {
+                                                    pendingArrowScroll = true
+                                                }
+                                                false
                                             }
-                                        )
-                                )
+                                            .then(
+                                                if (tvMode) {
+                                                    Modifier
+                                                        .focusRequester(innerFocus)
+                                                        .focusProperties { canFocus = tvEditing }
+                                                        .onFocusChanged { st ->
+                                                            if (st.isFocused) {
+                                                                hadInnerFocus = true
+                                                            } else if (hadInnerFocus && tvEditing) {
+                                                                tvEditing = false
+                                                            }
+                                                        }
+                                                        .onPreviewKeyEvent { event ->
+                                                            if (event.type == KeyEventType.KeyDown) {
+                                                                when (event.nativeKeyEvent.keyCode) {
+                                                                    android.view.KeyEvent.KEYCODE_ESCAPE -> {
+                                                                        keyboardController?.hide()
+                                                                        tvEditing = false
+                                                                        runCatching { outerFocus.requestFocus() }
+                                                                        true
+                                                                    }
+                                                                    android.view.KeyEvent.KEYCODE_BACK -> if (!imeVisible) {
+                                                                        keyboardController?.hide()
+                                                                        tvEditing = false
+                                                                        runCatching { outerFocus.requestFocus() }
+                                                                        true
+                                                                    } else false
+                                                                    else -> false
+                                                                }
+                                                            } else false
+                                                        }
+                                                } else {
+                                                    Modifier.onFocusChanged { directFocused = it.hasFocus }
+                                                }
+                                            )
+                                    )
+                                }
                             }
                         }
                     }
