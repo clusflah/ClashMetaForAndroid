@@ -81,7 +81,8 @@ object AiRemoteChatController {
                     dialog.show(
                         port = port,
                         ips = ips,
-                        initialStatus = activity.getString(DesignR.string.opt_ai_qr_waiting)
+                        initialStatus = activity.getString(DesignR.string.opt_ai_qr_waiting),
+                        authToken = server.sessionToken,
                     )
                 }
             }
@@ -103,6 +104,8 @@ private class AiRemoteChatServer(
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var serverSocket: ServerSocket? = null
     private var acceptJob: Job? = null
+    val sessionToken: String = ByteArray(16).also { java.security.SecureRandom().nextBytes(it) }
+        .joinToString("") { "%02x".format(it) }
 
     fun start(): Int {
         val candidatePorts = (19110..19119).toList() + listOf(0)
@@ -158,7 +161,8 @@ private class AiRemoteChatServer(
         val parts = lines[0].split(' ')
         if (parts.size < 2) return
         val method = parts[0].uppercase(Locale.US)
-        val path = parts[1].substringBefore('?')
+        val fullPath = parts[1]
+        val path = fullPath.substringBefore('?')
 
         val headers = HashMap<String, String>()
         for (i in 1 until lines.size) {
@@ -167,6 +171,16 @@ private class AiRemoteChatServer(
                 headers[lines[i].substring(0, idx).trim().lowercase(Locale.US)] =
                     lines[i].substring(idx + 1).trim()
             }
+        }
+
+        if (method == "GET" && path == "/favicon.ico") {
+            writeHttp(output, 204, "text/plain; charset=utf-8", ByteArray(0))
+            return
+        }
+
+        if (!isAuthorized(fullPath, headers)) {
+            writeHttp(output, 403, "application/json; charset=utf-8", """{"ok":false,"error":"Unauthorized"}""".toByteArray(Charsets.UTF_8))
+            return
         }
 
         if (method == "GET" && (path == "/" || path == "/index.html")) {
@@ -273,8 +287,44 @@ private class AiRemoteChatServer(
         return null
     }
 
+    private fun isAuthorized(fullPath: String, headers: Map<String, String>): Boolean {
+        val origin = headers["origin"]?.trim()
+        if (!origin.isNullOrEmpty()) {
+            val host = headers["host"]?.trim()?.lowercase(Locale.US)
+            val originHost = runCatching {
+                val u = java.net.URI(origin)
+                val h = u.host?.lowercase(Locale.US) ?: ""
+                if (u.port > 0) "$h:${u.port}" else h
+            }.getOrDefault("")
+            if (host.isNullOrEmpty() || originHost != host) return false
+        }
+        val query = fullPath.substringAfter('?', "")
+        var queryToken = ""
+        if (query.isNotEmpty()) {
+            for (pair in query.split('&')) {
+                val eq = pair.indexOf('=')
+                if (eq > 0 && pair.substring(0, eq) == "token") {
+                    queryToken = android.net.Uri.decode(pair.substring(eq + 1)).trim()
+                    break
+                }
+            }
+        }
+        val candidate = headers["x-session-token"]?.trim().orEmpty().ifEmpty { queryToken }
+        if (candidate.isEmpty()) return false
+        return java.security.MessageDigest.isEqual(
+            candidate.toByteArray(Charsets.UTF_8),
+            sessionToken.toByteArray(Charsets.UTF_8)
+        )
+    }
+
     private fun writeHttp(output: OutputStream, code: Int, contentType: String, body: ByteArray) {
-        val statusText = if (code == 200) "OK" else "Bad Request"
+        val statusText = when (code) {
+            200 -> "OK"
+            204 -> "No Content"
+            400 -> "Bad Request"
+            403 -> "Forbidden"
+            else -> "Not Found"
+        }
         val header = "HTTP/1.1 $code $statusText\r\n" +
             "Content-Type: $contentType\r\n" +
             "Content-Length: ${body.size}\r\n" +
@@ -340,6 +390,15 @@ textarea.exp{min-height:160px;max-height:48vh}
   </div>
 </div>
 <script>
+const __SESSION_TOKEN = new URLSearchParams(location.search).get('token') || '';
+const __ORIG_FETCH = window.fetch.bind(window);
+window.fetch = function(input, init) {
+  const opts = Object.assign({}, init);
+  const hdrs = new Headers(opts.headers || {});
+  if (__SESSION_TOKEN) hdrs.set('X-Session-Token', __SESSION_TOKEN);
+  opts.headers = hdrs;
+  return __ORIG_FETCH(input, opts);
+};
 let lastHtml = '';
 let inpExpanded = false;
 function autoResize(){

@@ -151,12 +151,13 @@ object BackupManager {
                 proxyFavorites = ui.proxyFavorites.sorted(),
                 proxySort = ui.proxySort.name,
                 aiBaseUrl = ui.aiBaseUrl,
-                aiApiKey = ui.aiApiKey,
+                // Never export decrypted API keys into unencrypted ZIP/WebDAV archives
+                aiApiKey = "",
                 aiModel = ui.aiModel,
                 aiRouteMode = ui.aiRouteMode,
                 aiSanitizeStrict = ui.aiSanitizeStrict,
                 aiEnableTools = ui.aiEnableTools,
-                aiProviderProfilesJson = ui.aiProviderProfilesJson,
+                aiProviderProfilesJson = "{}",
                 profiles = entries,
             )
         }
@@ -185,13 +186,32 @@ object BackupManager {
     }
 
     suspend fun restoreBackup(context: Context, input: InputStream): String {
+        val maxEntries = 512
+        val maxTotalBytes = 64L * 1024L * 1024L
         val zipContents = withContext(Dispatchers.IO) {
             val map = linkedMapOf<String, ByteArray>()
+            var totalRead = 0L
+            var entryCount = 0
             ZipInputStream(input).use { zis ->
+                val buf = ByteArray(16 * 1024)
                 while (true) {
                     val entry = zis.nextEntry ?: break
+                    entryCount++
+                    if (entryCount > maxEntries) {
+                        throw IllegalArgumentException("Backup archive contains too many entries (> $maxEntries)")
+                    }
                     if (!entry.isDirectory) {
-                        map[entry.name] = zis.readBytes()
+                        val bos = java.io.ByteArrayOutputStream()
+                        while (true) {
+                            val n = zis.read(buf)
+                            if (n < 0) break
+                            totalRead += n
+                            if (totalRead > maxTotalBytes) {
+                                throw IllegalArgumentException("Backup archive exceeds 64MB safety limit")
+                            }
+                            bos.write(buf, 0, n)
+                        }
+                        map[entry.name] = bos.toByteArray()
                     }
                     zis.closeEntry()
                 }
@@ -241,7 +261,9 @@ object BackupManager {
             runCatching { ProxySort.valueOf(manifest.proxySort) }.getOrNull()?.let { ui.proxySort = it }
             if (manifest.aiBaseUrl.isNotBlank() || manifest.aiModel.isNotBlank()) {
                 ui.aiBaseUrl = manifest.aiBaseUrl
-                ui.aiApiKey = manifest.aiApiKey
+                if (manifest.aiApiKey.isNotBlank()) {
+                    ui.aiApiKey = manifest.aiApiKey
+                }
                 ui.aiModel = manifest.aiModel
                 ui.aiRouteMode = manifest.aiRouteMode
                 ui.aiSanitizeStrict = manifest.aiSanitizeStrict

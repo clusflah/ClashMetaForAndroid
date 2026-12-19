@@ -47,8 +47,12 @@ object AiRemoteConfigController {
             hasPermanentPriv = SystemPrivilegeManager.inspect(activity).hasAllPermanent,
             onFetchModels = { draft, keepExistingKey ->
                 val slot = AiConfig.resolveProviderKey(draft.baseUrl)
-                val savedKey = AiConfig.loadAllProviderProfiles(uiStore)[slot]?.apiKey.orEmpty()
-                val effKey = if (keepExistingKey && draft.apiKey.isBlank()) savedKey else draft.apiKey
+                val savedProfile = AiConfig.loadAllProviderProfiles(uiStore)[slot]
+                val canReuseKey = keepExistingKey &&
+                    draft.apiKey.isBlank() &&
+                    savedProfile != null &&
+                    AiConfig.sameEndpointHost(draft.baseUrl, savedProfile.baseUrl)
+                val effKey = if (canReuseKey) savedProfile!!.apiKey else draft.apiKey
                 val finalCfg = draft.copy(apiKey = effKey.trim())
                 AiApiClient.fetchModels(activity, finalCfg).fold(
                     onSuccess = { list ->
@@ -62,8 +66,12 @@ object AiRemoteConfigController {
             onSubmit = { submitted, keepExistingKey, testFirst ->
                 val targetSlot = AiConfig.resolveProviderKey(submitted.baseUrl)
                 val savedForSlot = AiConfig.loadAllProviderProfiles(uiStore)[targetSlot]
-                val effectiveKey = if (keepExistingKey && submitted.apiKey.isBlank()) {
-                    savedForSlot?.apiKey.orEmpty()
+                val canReuseKey = keepExistingKey &&
+                    submitted.apiKey.isBlank() &&
+                    savedForSlot != null &&
+                    AiConfig.sameEndpointHost(submitted.baseUrl, savedForSlot.baseUrl)
+                val effectiveKey = if (canReuseKey) {
+                    savedForSlot!!.apiKey
                 } else {
                     submitted.apiKey
                 }
@@ -150,7 +158,8 @@ object AiRemoteConfigController {
                     dialog.show(
                         port = port,
                         ips = ips,
-                        initialStatus = activity.getString(DesignR.string.opt_ai_qr_waiting)
+                        initialStatus = activity.getString(DesignR.string.opt_ai_qr_waiting),
+                        authToken = server.sessionToken,
                     )
                 }
             }
@@ -173,6 +182,8 @@ private class AiRemoteConfigServer(
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var serverSocket: ServerSocket? = null
     private var acceptJob: Job? = null
+    val sessionToken: String = ByteArray(16).also { java.security.SecureRandom().nextBytes(it) }
+        .joinToString("") { "%02x".format(it) }
 
     fun start(): Int {
         val candidatePorts = (19100..19109).toList() + listOf(0)
@@ -228,7 +239,8 @@ private class AiRemoteConfigServer(
         val parts = lines[0].split(' ')
         if (parts.size < 2) return
         val method = parts[0].uppercase(Locale.US)
-        val path = parts[1].substringBefore('?')
+        val fullPath = parts[1]
+        val path = fullPath.substringBefore('?')
 
         val headers = HashMap<String, String>()
         for (i in 1 until lines.size) {
@@ -237,6 +249,16 @@ private class AiRemoteConfigServer(
                 headers[lines[i].substring(0, idx).trim().lowercase(Locale.US)] =
                     lines[i].substring(idx + 1).trim()
             }
+        }
+
+        if (method == "GET" && path == "/favicon.ico") {
+            writeHttp(output, 204, "text/plain; charset=utf-8", ByteArray(0))
+            return
+        }
+
+        if (!isAuthorized(fullPath, headers)) {
+            writeHttp(output, 403, "application/json; charset=utf-8", """{"ok":false,"error":"Unauthorized"}""".toByteArray(Charsets.UTF_8))
+            return
         }
 
         if (method == "GET" && (path == "/" || path == "/index.html")) {
@@ -366,10 +388,42 @@ private class AiRemoteConfigServer(
         return null
     }
 
+    private fun isAuthorized(fullPath: String, headers: Map<String, String>): Boolean {
+        val origin = headers["origin"]?.trim()
+        if (!origin.isNullOrEmpty()) {
+            val host = headers["host"]?.trim()?.lowercase(Locale.US)
+            val originHost = runCatching {
+                val u = java.net.URI(origin)
+                val h = u.host?.lowercase(Locale.US) ?: ""
+                if (u.port > 0) "$h:${u.port}" else h
+            }.getOrDefault("")
+            if (host.isNullOrEmpty() || originHost != host) return false
+        }
+        val query = fullPath.substringAfter('?', "")
+        var queryToken = ""
+        if (query.isNotEmpty()) {
+            for (pair in query.split('&')) {
+                val eq = pair.indexOf('=')
+                if (eq > 0 && pair.substring(0, eq) == "token") {
+                    queryToken = android.net.Uri.decode(pair.substring(eq + 1)).trim()
+                    break
+                }
+            }
+        }
+        val candidate = headers["x-session-token"]?.trim().orEmpty().ifEmpty { queryToken }
+        if (candidate.isEmpty()) return false
+        return java.security.MessageDigest.isEqual(
+            candidate.toByteArray(Charsets.UTF_8),
+            sessionToken.toByteArray(Charsets.UTF_8)
+        )
+    }
+
     private fun writeHttp(output: OutputStream, code: Int, contentType: String, body: ByteArray) {
         val statusText = when (code) {
             200 -> "OK"
+            204 -> "No Content"
             400 -> "Bad Request"
+            403 -> "Forbidden"
             else -> "Not Found"
         }
         val header = buildString {
@@ -475,6 +529,15 @@ input:focus,select:focus{border-color:var(--cy)}
   </div>
 </div>
 <script>
+const __SESSION_TOKEN = new URLSearchParams(location.search).get('token') || '';
+const __ORIG_FETCH = window.fetch.bind(window);
+window.fetch = function(input, init) {
+  const opts = Object.assign({}, init);
+  const hdrs = new Headers(opts.headers || {});
+  if (__SESSION_TOKEN) hdrs.set('X-Session-Token', __SESSION_TOKEN);
+  opts.headers = hdrs;
+  return __ORIG_FETCH(input, opts);
+};
 let ollamaUrl = 'http://192.168.1.100:11434/v1';
 let savedProviders = {};
 let adbSingle = '';

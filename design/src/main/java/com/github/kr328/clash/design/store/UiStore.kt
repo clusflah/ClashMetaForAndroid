@@ -112,10 +112,16 @@ class UiStore(context: Context) {
         defaultValue = ""
     )
 
-    var webDavPassword: String by store.string(
+    private var webDavPasswordRaw: String by store.string(
         key = "webdav_password",
         defaultValue = ""
     )
+
+    var webDavPassword: String
+        get() = SecretPrefCipher.decrypt(webDavPasswordRaw)
+        set(value) {
+            webDavPasswordRaw = if (value.isEmpty()) "" else SecretPrefCipher.encrypt(value)
+        }
 
     var webDavRemoteDir: String by store.string(
         key = "webdav_remote_dir",
@@ -128,10 +134,16 @@ class UiStore(context: Context) {
         defaultValue = ""
     )
 
-    var aiApiKey: String by store.string(
+    private var aiApiKeyRaw: String by store.string(
         key = "ai_api_key",
         defaultValue = ""
     )
+
+    var aiApiKey: String
+        get() = SecretPrefCipher.decrypt(aiApiKeyRaw)
+        set(value) {
+            aiApiKeyRaw = if (value.isEmpty()) "" else SecretPrefCipher.encrypt(value)
+        }
 
     var aiModel: String by store.string(
         key = "ai_model",
@@ -154,10 +166,16 @@ class UiStore(context: Context) {
         defaultValue = true
     )
 
-    var aiProviderProfilesJson: String by store.string(
+    private var aiProviderProfilesJsonRaw: String by store.string(
         key = "ai_provider_profiles_json",
         defaultValue = "{}"
     )
+
+    var aiProviderProfilesJson: String
+        get() = SecretPrefCipher.decrypt(aiProviderProfilesJsonRaw).ifBlank { "{}" }
+        set(value) {
+            aiProviderProfilesJsonRaw = if (value.isBlank() || value == "{}") "{}" else SecretPrefCipher.encrypt(value)
+        }
 
     var tvAdbLastEndpoint: String by store.string(
         key = "tv_adb_last_endpoint",

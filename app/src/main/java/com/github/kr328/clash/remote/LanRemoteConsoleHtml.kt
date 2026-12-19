@@ -580,6 +580,15 @@ body {
 </div>
 
 <script>
+const __SESSION_TOKEN = new URLSearchParams(location.search).get('token') || '';
+const __ORIG_FETCH = window.fetch.bind(window);
+window.fetch = function(input, init) {
+  const opts = Object.assign({}, init);
+  const hdrs = new Headers(opts.headers || {});
+  if (__SESSION_TOKEN) hdrs.set('X-Session-Token', __SESSION_TOKEN);
+  opts.headers = hdrs;
+  return __ORIG_FETCH(input, opts);
+};
 let serverMode = 'console';
 let currentTab = '';
 let fileSubMode = 'upload';
@@ -688,7 +697,9 @@ function onUrlReplaceChange() {
     document.getElementById('urlName').value = found.name || '';
     document.getElementById('urlInput').value = found.source || '';
     setIntervalUI(found.intervalMinutes || 0);
-    document.getElementById('urlAgeKey').value = found.ageSecretKey || '';
+    const ageInput = document.getElementById('urlAgeKey');
+    ageInput.value = found.ageSecretKey || '';
+    if (found.hasAgeSecretKey) ageInput.placeholder = '已保存 AGE 私钥（留空保持原密钥不变）';
   }
 }
 
@@ -1613,7 +1624,9 @@ async function loadInfo(isInitial) {
         document.getElementById('fileProfileName').value = cur.name || '';
         document.getElementById('urlInput').value = cur.source || '';
         setIntervalUI(cur.intervalMinutes || 0);
-        document.getElementById('urlAgeKey').value = cur.ageSecretKey || '';
+        const ageInput = document.getElementById('urlAgeKey');
+        ageInput.value = cur.ageSecretKey || '';
+        if (cur.hasAgeSecretKey) ageInput.placeholder = '已保存 AGE 私钥（留空保持原密钥不变）';
         switchTab(cur.type === 'File' ? 'file' : 'url');
       } else {
         switchTab(info.initialTab || 'control');

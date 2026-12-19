@@ -104,26 +104,42 @@ data class AiConfig(
             }
         }
 
+        private fun parseNormalizedHostPort(baseUrl: String): Pair<String, Int>? {
+            val raw = baseUrl.trim()
+            if (raw.isEmpty()) return null
+            val withScheme = if (raw.startsWith("http://", true) || raw.startsWith("https://", true)) {
+                raw
+            } else {
+                "https://$raw"
+            }
+            return runCatching {
+                val uri = java.net.URI(withScheme)
+                val host = uri.host?.trim()?.lowercase(Locale.ROOT)?.trim('[', ']')?.takeIf { it.isNotEmpty() }
+                    ?: return null
+                val defaultPort = if (uri.scheme.equals("http", true)) 80 else 443
+                val port = if (uri.port > 0) uri.port else defaultPort
+                host to port
+            }.getOrNull()
+        }
+
+        fun sameEndpointHost(urlA: String, urlB: String): Boolean {
+            val a = parseNormalizedHostPort(urlA) ?: return false
+            val b = parseNormalizedHostPort(urlB) ?: return false
+            return a == b
+        }
+
         fun resolveProviderKey(baseUrl: String): String {
-            val raw = baseUrl.trim().lowercase(Locale.ROOT)
-            if (raw.isEmpty()) return "custom"
+            val parsed = parseNormalizedHostPort(baseUrl) ?: return "custom"
+            val (host, port) = parsed
             return when {
-                raw.contains("generativelanguage.googleapis.com") -> "gemini"
-                raw.contains("api.deepseek.com") -> "deepseek"
-                raw.contains("api.siliconflow.cn") -> "siliconflow"
-                raw.contains("dashscope.aliyuncs.com") -> "qwen"
-                raw.contains("open.bigmodel.cn") -> "zhipu"
-                raw.contains("api.openai.com") -> "openai"
-                raw.contains(":11434") -> "ollama"
-                else -> {
-                    val host = raw
-                        .removePrefix("https://")
-                        .removePrefix("http://")
-                        .substringBefore('/')
-                        .substringBefore(':')
-                        .trim()
-                    if (host.isNotBlank()) "custom:$host" else "custom"
-                }
+                host == "generativelanguage.googleapis.com" -> "gemini"
+                host == "api.deepseek.com" -> "deepseek"
+                host == "api.siliconflow.cn" -> "siliconflow"
+                host == "dashscope.aliyuncs.com" -> "qwen"
+                host == "open.bigmodel.cn" -> "zhipu"
+                host == "api.openai.com" -> "openai"
+                port == 11434 -> "ollama"
+                else -> "custom:$host"
             }
         }
 

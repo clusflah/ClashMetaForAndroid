@@ -445,14 +445,16 @@ class HudRemoteInputDialog(
     private var dialog: ComponentDialog? = null
     private var currentPort by mutableIntStateOf(0)
     private var currentIps by mutableStateOf<List<String>>(emptyList())
+    private var currentAuthToken by mutableStateOf("")
     private var selectedIpIndex by mutableIntStateOf(0)
     private var qrBitmap by mutableStateOf<Bitmap?>(null)
     private var statusMessage by mutableStateOf("")
     private var statusTone by mutableStateOf(StatusTone.Normal)
 
-    suspend fun show(port: Int, ips: List<String>, initialStatus: CharSequence) {
+    suspend fun show(port: Int, ips: List<String>, initialStatus: CharSequence, authToken: String = "") {
         currentPort = port
         currentIps = ips
+        currentAuthToken = authToken
         selectedIpIndex = 0
         statusMessage = initialStatus.toString()
         statusTone = StatusTone.Normal
@@ -531,7 +533,12 @@ class HudRemoteInputDialog(
 
     private fun buildCurrentUrl(): String? {
         val ip = currentIps.getOrNull(selectedIpIndex)
-        return if (ip != null && currentPort > 0) "http://$ip:$currentPort" else null
+        if (ip == null || currentPort <= 0) return null
+        return if (currentAuthToken.isNotBlank()) {
+            "http://$ip:$currentPort/?token=$currentAuthToken"
+        } else {
+            "http://$ip:$currentPort"
+        }
     }
 
     private fun refreshQrAsync() {

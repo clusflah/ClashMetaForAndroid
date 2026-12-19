@@ -209,6 +209,8 @@ class LanRemoteInputServer(
     private var serverSocket: ServerSocket? = null
     private var acceptJob: Job? = null
 
+    val sessionToken: String = generateSessionToken()
+
     var boundPort: Int = -1
         private set
 
@@ -290,7 +292,17 @@ class LanRemoteInputServer(
         }
 
         if (method == "OPTIONS") {
+            writeResponse(output, 403, "text/plain; charset=utf-8", "Forbidden".toByteArray(Charsets.UTF_8))
+            return
+        }
+
+        if (method == "GET" && path == "/favicon.ico") {
             writeResponse(output, 204, "text/plain; charset=utf-8", ByteArray(0))
+            return
+        }
+
+        if (!isAuthorized(fullPath, headers)) {
+            writeJson(output, 403, JSONObject().put("ok", false).put("error", "Unauthorized: missing or invalid session token"))
             return
         }
 
@@ -655,7 +667,8 @@ class LanRemoteInputServer(
             put("source", source)
             put("active", active)
             put("intervalMinutes", intervalMinutes)
-            put("ageSecretKey", ageSecretKey ?: "")
+            put("hasAgeSecretKey", !ageSecretKey.isNullOrBlank())
+            put("ageSecretKey", "")
         }
     }
 
@@ -780,6 +793,7 @@ class LanRemoteInputServer(
             200 -> "OK"
             204 -> "No Content"
             400 -> "Bad Request"
+            403 -> "Forbidden"
             404 -> "Not Found"
             else -> "Server Error"
         }
@@ -798,8 +812,47 @@ class LanRemoteInputServer(
         output.flush()
     }
 
+    private fun isAuthorized(fullPath: String, headers: Map<String, String>): Boolean {
+        val origin = headers["origin"]?.trim()
+        if (!origin.isNullOrEmpty()) {
+            val host = headers["host"]?.trim()?.lowercase(Locale.US)
+            val originHost = runCatching {
+                val u = java.net.URI(origin)
+                val h = u.host?.lowercase(Locale.US) ?: ""
+                if (u.port > 0) "$h:${u.port}" else h
+            }.getOrDefault("")
+            if (host.isNullOrEmpty() || originHost != host) return false
+        }
+        val queryToken = extractQueryToken(fullPath)
+        val headerToken = headers["x-session-token"]?.trim().orEmpty()
+        val candidate = headerToken.ifEmpty { queryToken }
+        if (candidate.isEmpty()) return false
+        return java.security.MessageDigest.isEqual(
+            candidate.toByteArray(Charsets.UTF_8),
+            sessionToken.toByteArray(Charsets.UTF_8)
+        )
+    }
+
+    private fun extractQueryToken(fullPath: String): String {
+        val query = fullPath.substringAfter('?', "")
+        if (query.isEmpty()) return ""
+        for (pair in query.split('&')) {
+            val eq = pair.indexOf('=')
+            if (eq > 0 && pair.substring(0, eq) == "token") {
+                return Uri.decode(pair.substring(eq + 1)).trim()
+            }
+        }
+        return ""
+    }
+
     companion object {
         private const val MAX_HEADER_BYTES = 16 * 1024
         private const val MAX_BODY_BYTES = 32 * 1024 * 1024
+
+        private fun generateSessionToken(): String {
+            val bytes = ByteArray(16)
+            java.security.SecureRandom().nextBytes(bytes)
+            return bytes.joinToString("") { "%02x".format(it) }
+        }
     }
 }

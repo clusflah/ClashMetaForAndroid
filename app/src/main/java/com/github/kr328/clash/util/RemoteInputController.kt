@@ -130,7 +130,7 @@ object RemoteInputController {
                                 name = submission.name.ifBlank { cur.name },
                                 source = if (cur.type != Profile.Type.File) submission.url else cur.source,
                                 interval = if (cur.type != Profile.Type.File) intervalMillis else cur.interval,
-                                ageSecretKey = submission.ageSecretKey,
+                                ageSecretKey = submission.ageSecretKey?.takeIf { it.isNotBlank() } ?: cur.ageSecretKey,
                             )
                         }
                         val msg = activity.getString(R.string.remote_input_filled, submission.name)
@@ -853,7 +853,9 @@ object RemoteInputController {
                                 newlyCreatedUuid = it
                             }
                         }
-                        patch(uuid, submission.name, submission.url, intervalMillis, submission.ageSecretKey)
+                        val effectiveAgeKey = submission.ageSecretKey?.takeIf { it.isNotBlank() }
+                            ?: if (!submission.replaceUuid.isNullOrBlank()) queryByUUID(uuid)?.ageSecretKey else null
+                        patch(uuid, submission.name, submission.url, intervalMillis, effectiveAgeKey)
                         coroutineScope {
                             commit(uuid) { status ->
                                 dialogProvider()?.updateStatus(formatFetchStatus(activity, status))
@@ -912,7 +914,9 @@ object RemoteInputController {
                             }
                         }
                         writeTempToProfileConfig(filesClient, uuid, tempFile)
-                        patch(uuid, submission.name, "", 0L, submission.ageSecretKey)
+                        val effectiveAgeKey = submission.ageSecretKey?.takeIf { it.isNotBlank() }
+                            ?: if (!submission.replaceUuid.isNullOrBlank()) queryByUUID(uuid)?.ageSecretKey else null
+                        patch(uuid, submission.name, "", 0L, effectiveAgeKey)
                         coroutineScope {
                             commit(uuid) { status ->
                                 dialogProvider()?.updateStatus(formatFetchStatus(activity, status))
@@ -1039,7 +1043,8 @@ object RemoteInputController {
                     dialog.show(
                         port = port,
                         ips = ips,
-                        initialStatus = activity.getString(R.string.remote_input_waiting)
+                        initialStatus = activity.getString(R.string.remote_input_waiting),
+                        authToken = server.sessionToken,
                     )
                 }
             }
