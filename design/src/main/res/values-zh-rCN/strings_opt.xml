@@ -289,6 +289,7 @@
 
     <!-- YAML Editor -->
     <string name="opt_yaml_lines">共 %1$d 行</string>
+    <string name="opt_yaml_large_preview">大文件预览模式（已关闭高亮，长行自动分段）</string>
     <string name="opt_yaml_readonly_suffix">（只读）</string>
     <string name="opt_yaml_two_spaces">2空格</string>
     <string name="opt_yaml_valid">YAML 语法校验通过</string>

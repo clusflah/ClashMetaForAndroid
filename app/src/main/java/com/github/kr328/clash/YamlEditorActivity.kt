@@ -14,6 +14,8 @@ import androidx.compose.foundation.gestures.BringIntoViewSpec
 import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -79,6 +81,8 @@ class YamlEditorActivity : BaseComposeActivity() {
     private var errorLineNumber by mutableStateOf<Int?>(null)
     private var indentWarnings by mutableStateOf<List<String>>(emptyList())
     private var loading by mutableStateOf(true)
+    private var largePreviewLines by mutableStateOf<List<String>?>(null)
+    private var previewLineCount by mutableStateOf(1)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -98,6 +102,8 @@ class YamlEditorActivity : BaseComposeActivity() {
                     validationError = validationError,
                     errorLineNumber = errorLineNumber,
                     indentWarnings = indentWarnings,
+                    largePreviewLines = largePreviewLines,
+                    previewLineCount = previewLineCount,
                     onBack = { finish() },
                     onValueChange = { next ->
                         val textChanged = next.text != editorValue.text
@@ -140,12 +146,19 @@ class YamlEditorActivity : BaseComposeActivity() {
         }
         launch {
             try {
-                val (text, initialWarnings) = withContext(Dispatchers.IO) {
+                val (text, initialWarnings, preview) = withContext(Dispatchers.IO) {
                     val loaded = contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() } ?: ""
                     val warns = if (readOnly) emptyList() else checkIndentation(loaded)
-                    loaded to warns
+                    Triple(loaded, warns, if (readOnly) buildLargePreview(loaded) else null)
                 }
-                editorValue = TextFieldValue(text)
+                if (preview != null) {
+                    // Huge / single-line read-only configs (e.g. some subscriptions) must not go
+                    // through BasicTextField: laying out one mega-line ANRs the app.
+                    previewLineCount = preview.first
+                    largePreviewLines = preview.second
+                } else {
+                    editorValue = TextFieldValue(text)
+                }
                 indentWarnings = initialWarnings
             } catch (e: Exception) {
                 Toast.makeText(
@@ -160,6 +173,10 @@ class YamlEditorActivity : BaseComposeActivity() {
     }
 
     private fun validateCurrentYaml() {
+        if (largePreviewLines != null) {
+            Toast.makeText(this, DesignR.string.opt_yaml_large_preview, Toast.LENGTH_SHORT).show()
+            return
+        }
         launch {
             val content = editorValue.text
             val err = runCatching {
@@ -279,6 +296,56 @@ class YamlEditorActivity : BaseComposeActivity() {
     }
 }
 
+private const val MAX_HIGHLIGHT_CHARS = 300_000
+private const val MAX_HIGHLIGHT_LINE_CHARS = 2_000
+private const val LARGE_PREVIEW_MIN_CHARS = 300_000
+private const val LARGE_PREVIEW_MIN_LINE_CHARS = 5_000
+private const val LARGE_PREVIEW_MAX_CHARS = 5_000_000
+private const val PREVIEW_CHUNK_CHARS = 1_000
+
+/**
+ * Returns (original line count, display lines) when a read-only document is too large
+ * or has a mega-line for BasicTextField, else null. Long lines are chunked so the
+ * LazyColumn preview never has to lay out one huge line. Runs on Dispatchers.IO.
+ */
+private fun buildLargePreview(text: String): Pair<Int, List<String>>? {
+    val lineCount = text.count { it == '\n' } + 1
+    var longest = 0
+    var start = 0
+    while (start <= text.length) {
+        val nl = text.indexOf('\n', start)
+        val end = if (nl >= 0) nl else text.length
+        if (end - start > longest) longest = end - start
+        if (nl < 0) break
+        start = nl + 1
+    }
+    if (text.length <= LARGE_PREVIEW_MIN_CHARS && longest <= LARGE_PREVIEW_MIN_LINE_CHARS) {
+        return null
+    }
+    val capped = if (text.length > LARGE_PREVIEW_MAX_CHARS) {
+        text.substring(0, LARGE_PREVIEW_MAX_CHARS)
+    } else {
+        text
+    }
+    val lines = ArrayList<String>()
+    capped.split('\n').forEach { line ->
+        if (line.length <= PREVIEW_CHUNK_CHARS) {
+            lines.add(line)
+        } else {
+            var i = 0
+            while (i < line.length) {
+                val end = minOf(i + PREVIEW_CHUNK_CHARS, line.length)
+                lines.add(line.substring(i, end))
+                i = end
+            }
+        }
+    }
+    if (capped.length < text.length) {
+        lines.add("… (preview truncated)")
+    }
+    return lineCount to lines
+}
+
 private class YamlHighlightTransformation(
     private val keyColor: Color,
     private val commentColor: Color,
@@ -294,10 +361,20 @@ private class YamlHighlightTransformation(
         if (raw == lastRawText) {
             lastTransformed?.let { return it }
         }
+        if (raw.length > MAX_HIGHLIGHT_CHARS) {
+            return TransformedText(AnnotatedString(raw), OffsetMapping.Identity).also {
+                lastRawText = raw
+                lastTransformed = it
+            }
+        }
         val annotated = buildAnnotatedString {
             append(raw)
             var offset = 0
             raw.split('\n').forEach { line ->
+                if (line.length > MAX_HIGHLIGHT_LINE_CHARS) {
+                    offset += line.length + 1
+                    return@forEach
+                }
                 val trimmed = line.trimStart()
                 val leading = line.length - trimmed.length
                 when {
@@ -330,10 +407,11 @@ private class YamlHighlightTransformation(
                             }
                             val valuePart = line.substring(colonIdx + 1, codeEnd).trim()
                             if (valuePart.isNotEmpty()) {
-                                val valStart = line.indexOf(valuePart, startIndex = colonIdx + 1)
-                                if (valStart >= 0) {
+                                var valStart = colonIdx + 1
+                                while (valStart < codeEnd && (line[valStart] == ' ' || line[valStart] == '\t')) valStart++
+                                if (valStart < codeEnd) {
                                     val styleColor = when {
-                                        valuePart == "true" || valuePart == "false" || valuePart == "null" || valuePart.toDoubleOrNull() != null -> boolNumColor
+                                        valuePart == "true" || valuePart == "false" || valuePart == "null" || (valuePart.length <= 32 && valuePart.toDoubleOrNull() != null) -> boolNumColor
                                         valuePart.startsWith("\"") || valuePart.startsWith("'") -> stringColor
                                         else -> null
                                     }
@@ -381,6 +459,8 @@ private fun YamlEditorScreen(
     validationError: String?,
     errorLineNumber: Int?,
     indentWarnings: List<String>,
+    largePreviewLines: List<String>?,
+    previewLineCount: Int,
     onBack: () -> Unit,
     onValueChange: (TextFieldValue) -> Unit,
     onInsertSnippet: (String) -> Unit,
@@ -389,7 +469,8 @@ private fun YamlEditorScreen(
     onOpenExtendedOverride: () -> Unit,
 ) {
     val extColors = LocalCmfaColors.current
-    val lineCount = remember(value.text) { value.text.count { it == '\n' } + 1 }
+    val editorLineCount = remember(value.text) { value.text.count { it == '\n' } + 1 }
+    val lineCount = if (largePreviewLines != null) previewLineCount else editorLineCount
     val primaryColor = MaterialTheme.colorScheme.primary
     val outlineColor = MaterialTheme.colorScheme.outline
     val tertiaryColor = MaterialTheme.colorScheme.tertiary
@@ -543,6 +624,30 @@ private fun YamlEditorScreen(
             if (loading) {
                 Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     CircularProgressIndicator()
+                }
+            } else if (largePreviewLines != null) {
+                Text(
+                    text = stringResource(DesignR.string.opt_yaml_large_preview),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp)
+                )
+                LazyColumn(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(horizontal = 12.dp, vertical = 6.dp)
+                ) {
+                    items(largePreviewLines) { line ->
+                        Text(
+                            text = line.ifEmpty { " " },
+                            style = HudMonoTextStyle.copy(
+                                fontSize = 13.sp,
+                                lineHeight = 20.sp,
+                                color = MaterialTheme.colorScheme.onSurface,
+                            ),
+                            softWrap = true,
+                        )
+                    }
                 }
             } else {
                 val vScroll = rememberScrollState()
